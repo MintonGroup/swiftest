@@ -446,9 +446,10 @@ def test_pure_arrow_ringmoons_simulation(tmp_path: Path):
         with pytest.raises(ValueError, match="arrows"):
             store.addon_stream("../frames.arrows")
 
-    # Fortran saves the integrator as "SyMBA-RINGMOONS"; a reopened run must still load as ringmoons, with its ring
+    # A reopened run must still load with Ringmoons on, and its ring
     with swiftest.Simulation(simdir=simdir, read_data=True, verbose=False) as reopened:
-        assert reopened.integrator == "ringmoons"
+        assert reopened.integrator == "symba"
+        assert reopened.param["RINGMOONS"]
         assert reopened.ring is not None
 
 

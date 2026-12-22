@@ -270,7 +270,7 @@ parameters:
     choices: [MERGE, BOUNCE, FRAGGLE]
     default: FRAGGLE
     section: collisions
-    integrators: [symba, ringmoons-symba, ias15]
+    integrators: [symba, ias15]
     description: How collisions between bodies are resolved
   - key: GMTINY
     swifter: true
@@ -279,7 +279,7 @@ parameters:
     default: 0.0
     units: DU**3 / TU**2
     section: collisions
-    integrators: [symba, ringmoons-symba]
+    integrators: [symba]
     description: Bodies with G*mass below this interact with larger bodies but not with each other
   - key: MIN_GMFRAG
     argument: minimum_fragment_gmass
@@ -287,35 +287,35 @@ parameters:
     default: -1.0
     units: DU**3 / TU**2
     section: collisions
-    integrators: [symba, ringmoons-symba, ias15]
+    integrators: [symba, ias15]
     description: The smallest G*mass of a collisional fragment; a negative value means GMTINY
   - key: NFRAG_REDUCTION
     argument: nfrag_reduction
     type: float
     default: 30.0
     section: collisions
-    integrators: [symba, ringmoons-symba, ias15]
+    integrators: [symba, ias15]
     description: The factor by which Fraggle reduces the number of fragments of a collision
   - key: COEFFICIENT_OF_RESTITUTION
     argument: coefficient_of_restitution
     type: float
     default: 1.0
     section: collisions
-    integrators: [symba, ringmoons-symba, ias15]
+    integrators: [symba, ias15]
     description: The ratio of separation to approach speed of a bounce, from 0 to 1
   - key: BOUNCE_MASS_RATIO
     argument: bounce_mass_ratio
     type: float
     default: 0.0
     section: collisions
-    integrators: [symba, ringmoons-symba, ias15]
+    integrators: [symba, ias15]
     description: Fraggle bounces disruptions whose smaller body has less than this fraction of the larger one's mass
   - key: NFRAG_MAX
     argument: nfrag_max
     type: int
     default: 100
     section: collisions
-    integrators: [symba, ringmoons-symba, ias15]
+    integrators: [symba, ias15]
     description: The most fragments a collision makes, when nfrag_reference_gmass is set
   - key: NFRAG_REF_GMASS
     argument: nfrag_reference_gmass
@@ -323,7 +323,7 @@ parameters:
     default: 0.0
     units: DU**3 / TU**2
     section: collisions
-    integrators: [symba, ringmoons-symba, ias15]
+    integrators: [symba, ias15]
     description: The G*mass of debris that makes nfrag_max fragments; 0 keeps the rule set by nfrag_reduction
   - key: ENCOUNTER_SAVE
     argument: encounter_save
@@ -402,8 +402,8 @@ parameters:
     type: bool
     default: false
     section: physics
-    integrators: [ringmoons, ringmoons-symba]
-    description: Apply the Yarkovsky-Schach (eclipse) torque to the ring
+    integrators: [symba]
+    description: Apply the Yarkovsky-Schach (eclipse) torque to the Ringmoons ring
   - key: RADIATION
     argument: radiation
     type: bool
@@ -569,13 +569,27 @@ parameters:
     description: How the perturbers' positions are interpolated within a step
 
   # ringmoons
+  - key: RINGMOONS
+    argument: ringmoons
+    type: bool
+    default: false
+    section: ringmoons
+    integrators: [symba]
+    description: Evolve a Ringmoons ring and seeds as an add-on to SyMBA (the ringmoons integrator names set it)
+  - key: RINGMOONS_CONVERSIONS
+    argument: ringmoons_conversions
+    type: bool
+    default: null
+    section: ringmoons
+    integrators: [symba]
+    description: Turn seeds that grow past MIN_GMFRAG into SyMBA bodies and back; unset means whenever MIN_GMFRAG is positive
   - key: RING_FILE
     argument: null
     type: str
     default: null
     internal: true
     section: ringmoons
-    integrators: [ringmoons, ringmoons-symba]
+    integrators: [symba]
     description: The file holding the ring
 
   # swifter

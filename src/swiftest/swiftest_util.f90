@@ -3326,10 +3326,14 @@ contains
       ! Internals
       logical :: lhandled
       integer(I4B) :: i
+      type(ringmoons_addon) :: rm_mold
 
       ! An extension may build the system itself (see swiftest_extension.f90)
       call swiftest_extension_construct_system(nbody_system, param, lhandled)
       if (.not. lhandled) call construct_integrator_system()
+
+      ! Ringmoons rides on the SyMBA system (or an extension's system built on it), after any add-on its factory made
+      if (param%lringmoons) call nbody_system%append_addon(rm_mold)
 
       ! The add-ons get ready before any body is read in
       if (allocated(nbody_system%addons)) then
@@ -3423,27 +3427,6 @@ contains
                allocate(symba_tp :: nbody_system%tp_discards)
                allocate(symba_pl :: nbody_system%pl_adds)
                allocate(symba_pl :: nbody_system%pl_discards)
-
-               allocate(symba_list_pltp     :: nbody_system%pltp_encounter)
-               allocate(symba_list_plpl     :: nbody_system%plpl_encounter)
-               allocate(collision_list_plpl :: nbody_system%plpl_collision)
-               allocate(collision_list_pltp :: nbody_system%pltp_collision)
-            end select
-         case (INT_RINGMOONS, INT_RINGMOONS_SYMBA)
-            ! A SyMBA system with the Ringmoons ring and seeds as its add-on
-            allocate(symba_nbody_system :: nbody_system)
-            select type(nbody_system)
-            class is (symba_nbody_system)
-               allocate(symba_cb :: nbody_system%cb)
-               allocate(symba_pl :: nbody_system%pl)
-               allocate(symba_tp :: nbody_system%tp)
-
-               allocate(symba_tp :: nbody_system%tp_discards)
-               allocate(symba_pl :: nbody_system%pl_adds)
-               allocate(symba_pl :: nbody_system%pl_discards)
-
-               allocate(nbody_system%addons(1))
-               allocate(ringmoons_addon :: nbody_system%addons(1)%item)
 
                allocate(symba_list_pltp     :: nbody_system%pltp_encounter)
                allocate(symba_list_plpl     :: nbody_system%plpl_encounter)

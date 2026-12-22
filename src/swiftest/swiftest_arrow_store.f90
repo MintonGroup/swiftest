@@ -248,6 +248,7 @@ contains
       write(iu, '(A)') '  "lgr": ' // bool_json(param%lgr) // ','
       write(iu, '(A)') '  "lrotation": ' // bool_json(param%lrotation) // ','
       write(iu, '(A)') '  "ltides": ' // bool_json(param%ltides) // ','
+      write(iu, '(A)') '  "lringmoons": ' // bool_json(param%lringmoons) // ','
       write(iu, '(A)') '  "tide_model": "' // trim(param%tide_model) // '",'
       write(iu, '(A)') '  "lyorp": ' // bool_json(param%lyorp) // ','
       write(iu, '(A)') '  "lyarkovsky": ' // bool_json(param%lyarkovsky) // ','

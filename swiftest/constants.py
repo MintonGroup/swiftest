@@ -33,6 +33,7 @@ __all__ = [
     "IntegratorName",
     "INTEGRATOR_NAMES",
     "SYMBA_FAMILY",
+    "RINGMOONS_ALIASES",
     "MINTON_BCL",
 ]
 
@@ -76,14 +77,19 @@ INTEGRATOR_FORTRAN_NAMES = {
 }
 
 # The integrators built into Swiftest, by the names the Python API uses: "symba" (SyMBA), "rmvs" (Regularized Mixed
-# Variable Symplectic), "whm" (Wisdom-Holman Method), "helio" (Democratic Heliocentric), "ringmoons" and
-# "ringmoons-symba" (SyMBA with a Ringmoons ring and seeds), "tu4" (T+U 4th order) and "ias15" (IAS15). Integrators
-# registered with swiftest.extensions.register_integrator are accepted as well, wherever an integrator name is.
+# Variable Symplectic), "whm" (Wisdom-Holman Method), "helio" (Democratic Heliocentric), "tu4" (T+U 4th order) and
+# "ias15" (IAS15). "ringmoons" and "ringmoons-symba" are aliases of SyMBA with the Ringmoons add-on (RINGMOONS_ALIASES).
+# Integrators registered with swiftest.extensions.register_integrator are accepted as well, wherever an integrator name
+# is.
 IntegratorName = typing.Literal["symba", "rmvs", "whm", "helio", "ringmoons", "ringmoons-symba", "tu4", "ias15"]
 INTEGRATOR_NAMES = typing.get_args(IntegratorName)
 
 # The built-in integrators built on SyMBA: they share its GMTINY split, collision models and conservation tracking
 SYMBA_FAMILY = frozenset({"symba", "ringmoons", "ringmoons-symba"})
+
+# The integrator names that stand for SyMBA with the Ringmoons add-on (RINGMOONS), mapped to whether seeds and SyMBA
+# bodies convert into each other (RINGMOONS_CONVERSIONS)
+RINGMOONS_ALIASES = {"ringmoons": False, "ringmoons-symba": True}
 
 # The default value is Prof. Minton's Brimley/Cocoon line crossing date (aka MBCL)
 _mbday = datetime.date.fromisoformat("1976-08-05")

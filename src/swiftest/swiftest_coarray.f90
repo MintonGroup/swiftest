@@ -195,6 +195,9 @@ contains
       call co_broadcast(param%sigma_sys, 1)
       call co_broadcast(param%yark_radius_threshold_sys, 1)
       call co_broadcast(param%ring_file, 1)
+      call co_broadcast(param%lringmoons, 1)
+      call co_broadcast(param%lringmoons_conversions, 1)
+      call co_broadcast(param%lringmoons_conversions_given, 1)
       call coclone(param%seed)
       call co_broadcast(param%lcoarray, 1)
 

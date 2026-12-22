@@ -712,8 +712,8 @@ contains
 
       ! Convert massive bodies that are too small or inside the rigid Roche limit to seeds, merge seeds into the bodies
       ! whose feeding zones they are in, then convert any sufficiently large seeds to massive bodies. Neither conversion
-      ! can undo the other in the same step. Only the ringmoons-symba integrator converts; plain ringmoons never does.
-      if (param%integrator == INT_RINGMOONS_SYMBA) then
+      ! can undo the other in the same step. Only runs with RINGMOONS_CONVERSIONS convert.
+      if (param%lringmoons_conversions) then
          if (nbody_system%pl%nbody > 0) call self%convert_to_seed(nbody_system, param, t + dt)
          ! A body that became a seed inside the rigid Roche limit is turned into ring material now, as seed%restructure
          ! does at the end of every sub-step, so that no seed is left inside the rigid Roche limit at the end of the step
@@ -885,11 +885,11 @@ contains
       real(DP), dimension(:), allocatable :: apl, mpl, apl_save, mpl_save
       real(DP)                            :: E_before, Lz_before
 
-      ! Under ringmoons-symba, the massive bodies feel the ring and the central body through the same Ringmoons torques and
+      ! With RINGMOONS_CONVERSIONS, the massive bodies feel the ring and the central body through the same Ringmoons torques and
       ! accretion as the seeds. ringmoons_step_ring_pl works on 1D copies of their semimajor axes and masses (apl, mpl), and
       ! pl itself is changed only once, by ringmoons_step_kick_pl after the half-step succeeds, so a failed sub-step never
       ! has to restore it.
-      lbodies = (param%integrator == INT_RINGMOONS_SYMBA) .and. (nbody_system%pl%nbody > 0)
+      lbodies = param%lringmoons_conversions .and. (nbody_system%pl%nbody > 0)
 
       ! The energy before the half-step. Its change over the half-step goes to the "ringmoons" ledger entry. Ring
       ! material that lands on the central body changes the central body's binding energy too, which is not part of te but

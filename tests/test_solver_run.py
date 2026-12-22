@@ -38,7 +38,7 @@ def test_ringmoons_symba_needs_min_gmfrag(tmp_path: Path):
     sim = swiftest.Simulation(simdir=tmp_path / "run", integrator="ringmoons-symba", verbose=False)
     with pytest.raises(ValueError, match="minimum_fragment_gmass"):
         sim.run(verbose=False)
-    assert sim.integrator == "ringmoons-symba"
+    assert sim.param["RINGMOONS_CONVERSIONS"] is True
 
 
 def test_run_in_non_ascii_directory(tmp_path: Path):

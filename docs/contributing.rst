@@ -127,7 +127,11 @@ Output of an add-on
 ~~~~~~~~~~~~~~~~~~~
 
 The Fortran side of such an integrator is an add-on (``swiftest_addon``, attached to the system in
-``nbody_system%addons``). Whatever it must keep between output frames, so that a run restarts from any frame, it saves
+``nbody_system%addons``). Its factory attaches it with ``call nbody_system%append_addon(mold)``, after any add-on the
+system already has, never by allocating ``addons`` itself, so that it stacks with others: Ringmoons (``RINGMOONS``) is
+appended after the extension's factory has run. Add-ons are called in order before the orbits and in reverse order after
+them, and a collision goes to the first add-on whose ``generate_collision`` claims it, so an add-on claims only the
+collisions that are its own. Whatever it must keep between output frames, so that a run restarts from any frame, it saves
 through the output hooks of ``swiftest_addon``, the same ones Ringmoons uses for its ring and seeds
 (``src/ringmoons/ringmoons_io.f90``). The defaults do nothing, so an add-on overrides only those it needs:
 
