@@ -293,7 +293,7 @@ contains
    ! Schema builders
    ! =========================================================================
 
-   subroutine build_frames_schema(schema, param, addon_cols, addon_bits, lenergy_cols, ldensity)
+   subroutine build_frames_schema(schema, param, addon_cols, addon_bits, lenergy_cols, ldensity, ldlmag)
       !! author: David A. Minton
       !!
       !! Schema of frames.arrows: one row per output frame with the body counts, offsets into the body streams, and the
@@ -311,6 +311,8 @@ contains
          !! Whether to include the conservation columns of format version 2 (see swiftest_storage%larrow_frames_energy)
       logical, intent(in) :: ldensity
          !! Whether to include the central body's density (see swiftest_storage%larrow_density)
+      logical, intent(in) :: ldlmag
+         !! Whether to include the change in the length of its spin (see swiftest_storage%larrow_cb_dLmag)
       integer(I4B) :: s_type, v3_type, ncols, c, k
 
       call arrow_float_types(param%out_type, s_type, v3_type)
@@ -321,6 +323,7 @@ contains
       if (ldensity) ncols = ncols + 1
       if (param%lenergy .or. param%lclose) ncols = ncols + 4 ! cb_GM0, cb_dGM, cb_R0, cb_dR
       if (param%lrotation) ncols = ncols + 5 ! cb_Ip, cb_rot, cb_rotphase, cb_L0, cb_dL
+      if (param%lrotation .and. ldlmag) ncols = ncols + 1 ! cb_dLmag
       if (lenergy_cols) ncols = ncols + 11 ! KE_orbit..GMescape, L_orbit, L_rot, L_escape
 
       call schema%init(ncols, "build_frames_schema")
@@ -360,6 +363,10 @@ contains
          c = c + 1; call schema%set_col(c, "cb_rotphase", s_type)
          c = c + 1; call schema%set_col(c, "cb_L0",       v3_type, NDIM)
          c = c + 1; call schema%set_col(c, "cb_dL",       v3_type, NDIM)
+         ! The change in the length of the spin, kept apart from cb_dL (see swiftest_obl_keep_cb_spin_length)
+         if (ldlmag) then
+            c = c + 1; call schema%set_col(c, "cb_dLmag",    s_type)
+         end if
       end if
       if (lenergy_cols) then
          c = c + 1; call schema%set_col(c, "KE_orbit",     s_type)
@@ -377,7 +384,7 @@ contains
    end subroutine build_frames_schema
 
 
-   subroutine build_conservation_schema(schema, param)
+   subroutine build_conservation_schema(schema, param, lsplit, lpe_ext)
       !! author: David A. Minton
       !!
       !! Schema of conservation.arrows: one row per output frame with the nbody_system's energy, angular momentum, and mass
@@ -387,10 +394,16 @@ contains
          !! Schema to build
       class(swiftest_parameters), intent(in) :: param
          !! Current run configuration parameters
+      logical, intent(in) :: lsplit
+         !! Whether to include dE_numerical and dE_modeled (see swiftest_storage%larrow_energy_split)
+      logical, intent(in) :: lpe_ext
+         !! Whether to include PE_external_perturbers in a run with external perturbers (see swiftest_storage%larrow_pe_ext)
       integer(I4B) :: s_type, v3_type, c
 
       call arrow_float_types(param%out_type, s_type, v3_type)
-      call schema%init(14_I4B, "build_conservation_schema")
+      ! A run with external perturbers also has the potential energy in their field (issue #288)
+      call schema%init(14_I4B + merge(2_I4B, 0_I4B, lsplit) + merge(1_I4B, 0_I4B, param%lext_pert .and. lpe_ext), &
+                       "build_conservation_schema")
       c = 0
       c = c + 1; call schema%set_col(c, "frame_id",     ARROW_INT64)
       c = c + 1; call schema%set_col(c, "time",         s_type)
@@ -406,6 +419,13 @@ contains
       c = c + 1; call schema%set_col(c, "L_orbit",      v3_type, NDIM)
       c = c + 1; call schema%set_col(c, "L_rot",        v3_type, NDIM)
       c = c + 1; call schema%set_col(c, "L_escape",     v3_type, NDIM)
+      if (lsplit) then
+         c = c + 1; call schema%set_col(c, "dE_numerical", s_type)
+         c = c + 1; call schema%set_col(c, "dE_modeled",   s_type)
+      end if
+      if (param%lext_pert .and. lpe_ext) then
+         c = c + 1; call schema%set_col(c, "PE_external_perturbers", s_type)
+      end if
    end subroutine build_conservation_schema
 
 
@@ -576,6 +596,7 @@ contains
       call get_scalar("KE_orbit",     nbody_system%ke_orbit)
       call get_scalar("KE_rot",       nbody_system%ke_rot)
       call get_scalar("PE",           nbody_system%pe)
+      call get_scalar("PE_external_perturbers", nbody_system%pe_ext)
       call get_scalar("BE",           nbody_system%be)
       call get_scalar("TE",           nbody_system%te)
       call get_scalar("E_collisions", nbody_system%E_collisions)
@@ -1984,6 +2005,10 @@ contains
       system_history%larrow_frames_energy = .false.
       ! New runs save the densities. A restart from older output may switch this off (swiftest_arrow_prepare_restart)
       system_history%larrow_density = .true.
+      ! New runs save these too. A restart from older output may switch them off (swiftest_arrow_prepare_restart)
+      system_history%larrow_cb_dLmag = .true.
+      system_history%larrow_energy_split = .true.
+      system_history%larrow_pe_ext = .true.
       ! A process that writes no output leaves the files to the one that does (see param%lno_output)
       if (param%lno_output) return
 
@@ -2017,7 +2042,8 @@ contains
                end if
             end if
 
-            call build_frames_schema(schema, param, addon_cols, addon_bits, lenergy_cols=.false., ldensity=.true.)
+            call build_frames_schema(schema, param, addon_cols, addon_bits, lenergy_cols=.false., ldensity=.true., &
+                                     ldlmag=.true.)
             call init_empty_stream(frames_path, schema, "init frames.arrows")
             call build_run_state_schema(schema)
             call init_empty_stream(join_path(outdir, "run_state.arrows"), schema, "init run_state.arrows")
@@ -2027,7 +2053,7 @@ contains
             end if
 
             if (param%lenergy) then
-               call build_conservation_schema(schema, param)
+               call build_conservation_schema(schema, param, lsplit=.true., lpe_ext=.true.)
                call init_empty_stream(join_path(outdir, "conservation.arrows"), schema, "init conservation.arrows")
                call build_ledger_schema(schema, param)
                call init_empty_stream(join_path(outdir, "ledger.arrows"), schema, "init ledger.arrows")
@@ -2159,6 +2185,8 @@ contains
             system_history%larrow_frames_energy = reader%has_col("KE_orbit")
             ! Output from before the densities were saved has none, in any of the streams
             system_history%larrow_density = reader%has_col("cb_density")
+            ! Output from before cb_dLmag was saved has cb_dL without it
+            system_history%larrow_cb_dLmag = reader%has_col("cb_dLmag") .or. .not. reader%has_col("cb_dL")
             outer_frames: do b = 1_I8B, nbatches
                call reader%read_batch(b, nrows, "prepare_restart frames")
                if (nrows <= 0_I8B) cycle
@@ -2184,7 +2212,16 @@ contains
 
             call arrow_io_truncate_rows(fpath, keep_frames, "truncate frames.arrows")
          end if
-         call truncate_by_time(join_path(outdir, "conservation.arrows"), tcut, tol, "truncate conservation.arrows", param%dt)
+         ! Output from before the energy split and the perturbers' potential were saved lacks their columns
+         fpath = join_path(outdir, "conservation.arrows")
+         inquire(file=fpath, exist=lexists)
+         if (lexists) then
+            call reader%open(fpath, nbatches, ncols, "prepare_restart conservation")
+            system_history%larrow_energy_split = reader%has_col("dE_numerical")
+            system_history%larrow_pe_ext = reader%has_col("PE_external_perturbers")
+            call reader%close()
+         end if
+         call truncate_by_time(fpath, tcut, tol, "truncate conservation.arrows", param%dt)
          call truncate_by_time(join_path(outdir, "ledger.arrows"), tcut, tol, "truncate ledger.arrows", param%dt)
          call truncate_by_time(join_path(outdir, "run_state.arrows"), tcut, tol, "truncate run_state.arrows", param%dt)
          call truncate_by_time(join_path(outdir, "ext_pert_states.arrows"), tcut, tol, "truncate ext_pert_states.arrows", param%dt)
@@ -2394,8 +2431,10 @@ contains
       integer(I8B), dimension(:), allocatable :: f_id, f_pl_off, f_tp_off
       integer(I4B), dimension(:), allocatable :: f_npl, f_ntp, f_nplm, f_cb_id
       real(DP), dimension(:), allocatable :: f_time, f_cb_Gmass, f_cb_mass, f_cb_radius, f_cb_density, f_cb_rotphase
+      real(DP), dimension(:), allocatable :: f_cb_dLmag
       real(DP), dimension(:), allocatable :: f_cb_j2, f_cb_j4, f_cb_GM0, f_cb_dGM, f_cb_R0, f_cb_dR
       real(DP), dimension(:), allocatable :: f_ke_orb, f_ke_rot, f_pe, f_be, f_te, f_ecoll, f_euntr, f_gmesc, f_gmbod
+      real(DP), dimension(:), allocatable :: f_peext, f_denum, f_demod
       real(DP), dimension(:,:), allocatable :: f_cb_rb, f_cb_vb, f_cb_Ip, f_cb_rot, f_cb_L0, f_cb_dL
       real(DP), dimension(:,:), allocatable :: f_L_orb, f_L_rot, f_L_esc
       character(len=NAMELEN), dimension(:), allocatable :: led_names
@@ -2482,10 +2521,10 @@ contains
       if (param%lmtiny_pl) allocate(f_nplm(nf))
       if (param%lenergy .or. param%lclose) allocate(f_cb_GM0(nf), f_cb_dGM(nf), f_cb_R0(nf), f_cb_dR(nf))
       if (param%lrotation) then
-         allocate(f_cb_Ip(NDIM, nf), f_cb_rot(NDIM, nf), f_cb_rotphase(nf), f_cb_L0(NDIM, nf), f_cb_dL(NDIM, nf))
+         allocate(f_cb_Ip(NDIM, nf), f_cb_rot(NDIM, nf), f_cb_rotphase(nf), f_cb_L0(NDIM, nf), f_cb_dL(NDIM, nf), f_cb_dLmag(nf))
       end if
       if (param%lenergy) then
-         allocate(f_ke_orb(nf), f_ke_rot(nf), f_pe(nf), f_be(nf), f_te(nf))
+         allocate(f_ke_orb(nf), f_ke_rot(nf), f_pe(nf), f_be(nf), f_te(nf), f_peext(nf), f_denum(nf), f_demod(nf))
          allocate(f_ecoll(nf), f_euntr(nf), f_gmesc(nf), f_gmbod(nf))
          allocate(f_L_orb(NDIM, nf), f_L_rot(NDIM, nf), f_L_esc(NDIM, nf))
          allocate(f_led_E(nf, size(led_names)), f_led_GM(nf, size(led_names)), f_led_L(NDIM, nf, size(led_names)))
@@ -2617,11 +2656,15 @@ contains
                f_cb_rotphase(iframe) = snap%cb%rotphase
                f_cb_L0(:, iframe)    = snap%cb%L0(:)
                f_cb_dL(:, iframe)    = snap%cb%dL(:)
+               f_cb_dLmag(iframe)    = snap%cb%dLmag
             end if
             if (param%lenergy) then
                f_ke_orb(iframe)   = snap%ke_orbit
                f_ke_rot(iframe)   = snap%ke_rot
                f_pe(iframe)       = snap%pe
+               f_peext(iframe)    = snap%pe_ext
+               f_denum(iframe)    = snap%dE_numerical
+               f_demod(iframe)    = snap%dE_modeled
                f_be(iframe)       = snap%be
                f_te(iframe)       = snap%te
                f_ecoll(iframe)    = snap%E_collisions
@@ -2765,7 +2808,8 @@ contains
       if (this_image() == 1 .or. .not. param%lcoarray) then
 #endif
          call build_frames_schema(schema, param, addon_cols, addon_bits, &
-                                  param%lenergy .and. system_history%larrow_frames_energy, system_history%larrow_density)
+                                  param%lenergy .and. system_history%larrow_frames_energy, system_history%larrow_density, &
+                                  system_history%larrow_cb_dLmag)
          call writer%open(join_path(outdir, "frames.arrows"), schema, lappend=.true., call_identifier="dump frames.arrows")
          call writer%begin_batch(int(nf, I8B), "dump frames.arrows")
          c = 0
@@ -2808,6 +2852,9 @@ contains
             c = c + 1; call writer%set_col(c, f_cb_rotphase, "dump frames.arrows")
             c = c + 1; call writer%set_col(c, f_cb_L0,       "dump frames.arrows")
             c = c + 1; call writer%set_col(c, f_cb_dL,       "dump frames.arrows")
+            if (system_history%larrow_cb_dLmag) then
+               c = c + 1; call writer%set_col(c, f_cb_dLmag,    "dump frames.arrows")
+            end if
          end if
          if (param%lenergy .and. system_history%larrow_frames_energy) then
             c = c + 1; call writer%set_col(c, f_ke_orb, "dump frames.arrows")
@@ -2829,7 +2876,7 @@ contains
          if (param%lenergy .and. .not. system_history%larrow_frames_energy) then
             rpath = join_path(outdir, "conservation.arrows")
             inquire(file=rpath, exist=lc_exists)
-            call build_conservation_schema(schema, param)
+            call build_conservation_schema(schema, param, system_history%larrow_energy_split, system_history%larrow_pe_ext)
             call writer%open(rpath, schema, lappend=lc_exists, call_identifier="dump conservation.arrows")
             call writer%begin_batch(int(nf, I8B), "dump conservation.arrows")
             c = 0
@@ -2847,6 +2894,13 @@ contains
             c = c + 1; call writer%set_col(c, f_L_orb,  "dump conservation.arrows")
             c = c + 1; call writer%set_col(c, f_L_rot,  "dump conservation.arrows")
             c = c + 1; call writer%set_col(c, f_L_esc,  "dump conservation.arrows")
+            if (system_history%larrow_energy_split) then
+               c = c + 1; call writer%set_col(c, f_denum,  "dump conservation.arrows")
+               c = c + 1; call writer%set_col(c, f_demod,  "dump conservation.arrows")
+            end if
+            if (param%lext_pert .and. system_history%larrow_pe_ext) then
+               c = c + 1; call writer%set_col(c, f_peext, "dump conservation.arrows")
+            end if
             call writer%write_batch("dump conservation.arrows")
             call writer%close("dump conservation.arrows")
 
@@ -4470,6 +4524,11 @@ contains
             else
                cb%dL(:) = 0.0_DP
             end if
+            if (reader%has_col("cb_dLmag")) then
+               call reader%get_col("cb_dLmag", r_buf, "read_frame cb_dLmag"); cb%dLmag = r_buf(f_row)
+            else
+               cb%dLmag = swiftest_obl_cb_spin_length_change(cb%L0, cb%dL)
+            end if
          end if
 
          if (param%lenergy) then
@@ -4760,6 +4819,7 @@ contains
                cb%L0(:) = Ip0(3) * mass0 * cb%R0**2 * rot0(:) * DEG2RAD
                Lcur(:)  = cb%Ip(3) * cb%mass * cb%radius**2 * cb%rot(:) * DEG2RAD
                cb%dL(:) = Lcur(:) - cb%L0(:)
+               cb%dLmag = swiftest_obl_cb_spin_length_change(cb%L0, cb%dL)
             end if
          end if
 

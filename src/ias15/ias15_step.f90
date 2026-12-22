@@ -253,10 +253,11 @@ contains
       real(DP) :: hn, tmp, gk, gkcs, err, errlast, maxak, maxb6ktmp, dt_done, dt_new, dt_ref, min_ts2, ts2
       real(DP) :: a0i, y2, y3, y4, xk, vk, dE
       real(DP), dimension(NDIM) :: dL
-      real(DP), dimension(0:7) :: Pext
          !! Power of the external perturbers' torque on the central body's spin, at each node
       real(DP), dimension(NDIM, 0:7) :: Text
          !! Torque of the external perturbers on the central body's spin, at each node
+      real(DP), dimension(NDIM) :: dLbefore
+         !! Change in the central body's spin angular momentum at the start of the sub-step
       logical :: lfound, lext
 
       associate(x0 => self%x0, v0 => self%v0, a0 => self%a0, at => self%at, csx => self%csx, csv => self%csv, &
@@ -275,7 +276,7 @@ contains
 
          ! The accelerations at the start
          call ias15_step_put(self, x0, v0, t0, lspin, Icb)
-         call ias15_step_accel(self, param, t0, a0, lspin, lext, Pext(0), Text(:, 0))
+         call ias15_step_accel(self, param, t0, a0, lspin, lext, Text(:, 0))
          nrec = 0
          if (param%lenergy .and. allocated(self%ledger_accel)) nrec = size(self%ledger_accel)
          ! The ledger's buffers are allocated again only when there are more ledger accelerations
@@ -330,7 +331,7 @@ contains
                   vn(k) = vk + v0(k)
                end do
                call ias15_step_put(self, xn, vn, t0 + dt * hn, lspin, Icb)
-               call ias15_step_accel(self, param, t0 + dt * hn, at, lspin, lext, Pext(n), Text(:, n))
+               call ias15_step_accel(self, param, t0 + dt * hn, at, lspin, lext, Text(:, n))
                if (nrec > 0) call ias15_step_ledger_rates(self, nrec, self%ledger_power(1:nrec, n), &
                                                           self%ledger_torque(:, 1:nrec, n))
 
@@ -420,6 +421,7 @@ contains
          end if
 
          ! The positions and velocities at the end. dt_done * dt_done is not precalculated, to avoid biased round-off.
+         if (lspin) dLbefore(:) = v0(n3 - NSPIN + 1:n3 - 1)
          do k = 1, n3
             call add_cs(x0(k), csx(k), b(k, 6) / 72.0_DP * dt_done * dt_done)
             call add_cs(x0(k), csx(k), b(k, 5) / 56.0_DP * dt_done * dt_done)
@@ -440,6 +442,13 @@ contains
             call add_cs(v0(k), csv(k), a0(k) * dt_done)
          end do
          call ias15_step_put(self, x0, v0, t0 + dt_done, lspin, Icb)
+         if (lspin) then
+            ! Keep the length of the spin from the sub-step's change alone, free of the round-off of adding it (see
+            ! swiftest_obl_keep_cb_spin_length), and go on from the corrected spin
+            call swiftest_obl_keep_cb_spin_length(self%cb, dLbefore)
+            v0(n3 - NSPIN + 1:n3 - 1) = self%cb%dL(:)
+            csv(n3 - NSPIN + 1:n3 - 1) = 0.0_DP
+         end if
 
          ! The work and torque of each non-gravitational force over the sub-step
          do k = 1, nrec
@@ -452,16 +461,16 @@ contains
             end do
             call self%book_ledger(self%ledger_accel(k)%id, dE=0.5_DP * dt_done * dE, dL=0.5_DP * dt_done * dL(:))
          end do
-         ! The work and torque of the external perturbers on the central body's spin
+         ! The torque of the external perturbers on the central body's spin. Its energy is not booked: the turn of the spin
+         ! changes the rotational energy and the potential energies in the central body's field (that of the perturbers
+         ! included, see swiftest_ext_pert_potential) by amounts that add up to zero (issue #288)
          if (lext .and. param%lenergy .and. allocated(self%ledger)) then
             if (self%ledger_id_ext_pert == 0) self%ledger_id_ext_pert = self%get_ledger_id("external_perturbers")
-            dE = 0.0_DP
             dL(:) = 0.0_DP
             do n = 0, 7
-               dE = dE + W(n) * Pext(n)
                dL(:) = dL(:) + W(n) * Text(:, n)
             end do
-            call self%book_ledger(self%ledger_id_ext_pert, dE=0.5_DP * dt_done * dE, dL=0.5_DP * dt_done * dL(:))
+            call self%book_ledger(self%ledger_id_ext_pert, dL=0.5_DP * dt_done * dL(:))
          end if
 
          self%br(:,:) = b(:,:)
@@ -628,18 +637,14 @@ contains
    end subroutine ias15_step_put
 
 
-   subroutine ias15_step_accel(self, param, t, a, lspin, lext, pext, text)
+   subroutine ias15_step_accel(self, param, t, a, lspin, lext, text)
       !! author: David A. Minton
       !!
       !! The accelerations of every body at time t, from where they are now (see swiftest_kick_accel_total_system), and the
       !! torque on the central body's spin, as the acceleration of its change in angular momentum, with the spin rate as
       !! that of its rotation phase. The torque is that of its non-spherical field on the massive bodies
       !! (swiftest_obl_cb_spin_torque) and that of the external perturbers on its figure (swiftest_ext_pert_torque_cb).
-      !! The perturbers' torque text is also returned on its own, with the rate pext at
-      !! which it changes the energy of the system: that of the central body's rotation, $\omega \cdot \tau_{ext}$,
-      !! and that of the massive bodies in its field, whose axis it turns at the angular velocity
-      !! $L \times \tau_{ext} / L^2$, against the torque $\tau_{pl}$ that they exert on the central body:
-      !! $-\tau_{pl} \cdot (L \times \tau_{ext}) / L^2$.
+      !! The perturbers' torque text is also returned on its own, for the angular momentum ledger.
       implicit none
       ! Arguments
       class(ias15_nbody_system),  target,     intent(inout) :: self
@@ -654,18 +659,15 @@ contains
          !! The central body's spin takes the torques on its figure
       logical,                                intent(out)   :: lext
          !! The external perturbers torque the central body's spin
-      real(DP),                               intent(out)   :: pext
-         !! Rate at which the perturbers' torque changes the energy of the system
       real(DP), dimension(NDIM),              intent(out)   :: text
          !! Torque of the perturbers on the central body's spin
       ! Internals
       integer(I4B) :: i, k, n3
-      real(DP), dimension(NDIM) :: torque, L
+      real(DP), dimension(NDIM) :: torque
       logical :: lactive
 
       call self%accel_total(param, t)
       lext = .false.
-      pext = 0.0_DP
       text(:) = 0.0_DP
       associate(cb => self%cb, pl => self%pl, tp => self%tp, npl => self%pl%nbody, ntp => self%tp%nbody)
          n3 = size(a)
@@ -693,9 +695,6 @@ contains
             if (.not. lactive) torque(:) = 0.0_DP
             call swiftest_ext_pert_torque_cb(self, param, t, cb%rotphase_at(t), text, lext)
             if (lext) then
-               L(:) = cb%L0(:) + cb%dL(:)
-               pext = dot_product(cb%rot(:) * DEG2RAD, text(:)) &
-                    - dot_product(torque(:), L(:) .cross. text(:)) / dot_product(L(:), L(:))
                a(n3 - NSPIN + 1:n3 - 1) = torque(:) + text(:)
             else
                a(n3 - NSPIN + 1:n3 - 1) = torque(:)
@@ -753,6 +752,9 @@ contains
                   P(k) = P(k) + pl%mass(i) * dot_product(pl%vh(:, i) - w(:), rec%ah(:, i))
                   Lr(:, k) = Lr(:, k) + pl%mass(i) * ((pl%rh(:, i) - c(:)) .cross. rec%ah(:, i))
                end do
+               ! A field whose potential is part of the energy changes it only explicitly in time (see
+               ! swiftest_util_set_ledger_rate_system)
+               if (rec%lrate) P(k) = rec%rate
             end associate
          end do
       end associate

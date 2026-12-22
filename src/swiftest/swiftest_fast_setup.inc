@@ -65,6 +65,7 @@
             lall(:) = .true.
          end if
          aex(:) = 0.0_DP; aey(:) = 0.0_DP; aez(:) = 0.0_DP
+         rext = 0.0_DP
          if (lext) then
             ! The part of the accelerations at the end of the last step that the perturbers gave, which the opening
             ! kick's ledger uses if they are not computed anew
@@ -76,6 +77,7 @@
                      aey(i) = self%ledger_accel(j)%ah(2, i)
                      aez(i) = self%ledger_accel(j)%ah(3, i)
                   end do
+                  if (self%ledger_accel(j)%lrate) rext = self%ledger_accel(j)%rate
                end do
             end if
          end if

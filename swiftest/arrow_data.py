@@ -609,8 +609,15 @@ CONSERVATION_COLUMNS = (
     "L_orbit",
     "L_rot",
     "L_escape",
+    "dE_numerical",
+    "dE_modeled",
+    "PE_external_perturbers",
 )
-"""Columns of ``conservation.arrows``, after ``frame_id`` and ``time``."""
+"""Columns of ``conservation.arrows``, after ``frame_id`` and ``time``. ``dE_numerical`` and ``dE_modeled`` split the change
+of the total energy since the start into numerical error and the change made by modeled sources and sinks; they are
+computed without the central body's spin energy at the start, so they keep a precision that ``TE`` loses when that energy
+is large. ``PE_external_perturbers``, the potential energy in the field of the external perturbers (part of ``TE``, not of
+``PE``), is there only in a run that has them."""
 
 
 def ledger_names(fields) -> list[str]:
@@ -1095,6 +1102,8 @@ class SwiftestArrowStore:
         - ``L_orbit``, ``L_rot`` (Vector3D): its angular momentum
         - ``GMbodies``: G times the mass of everything but the central body's initial mass
         - ``E_collisions``, ``E_untracked``, ``GMescape``, ``L_escape``: accumulated changes from collisions and escapes
+        - ``dE_numerical``, ``dE_modeled``: the change of ``TE`` since the start, split into numerical error and the change
+          made by modeled sources and sinks (collisions, escapes, the ledger processes), as the log reports them
 
         The changes made by other processes are in :attr:`ledger`. ``None`` if the run did not track energy.
         """

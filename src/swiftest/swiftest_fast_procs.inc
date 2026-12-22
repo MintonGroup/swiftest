@@ -47,6 +47,14 @@
                aez(l) = aez(l) - abar(3)
             end do
          end if
+         ! The rate at which the field changes the energy, booked by the kicks that use these accelerations
+         ! (swiftest_ext_pert_potential, which reads the bodies' positions from the system)
+         if (lbook_ext) then
+            do l = 1, n
+               self%pl%rh(1, l) = rx(l); self%pl%rh(2, l) = ry(l); self%pl%rh(3, l) = rz(l)
+            end do
+            call swiftest_ext_pert_potential(self, param, tacc, dUdt=rext)
+         end if
       end subroutine ext_accelerations
 
 
@@ -155,43 +163,34 @@
       end subroutine add_pairwise
 
 
-      subroutine book_ext_kick(ux, uy, uz)
+      subroutine book_ext_kick()
          !! The energy and angular momentum of the perturbers' part of the kick just taken
-         !! (swiftest_util_book_ledger_kick_system): of heliocentric velocities, or of barycentric ones (LBARY)
+         !! (swiftest_util_book_ledger_kick_system): the energy by the explicit rate of change of their potential, the
+         !! angular momentum by the torque of their accelerations, about the central body for barycentric velocities
+         !! (LBARY) and about the barycenter for heliocentric ones
          implicit none
-         real(DP), dimension(NL), intent(in) :: ux, uy, uz
-            !! The velocities after the kick
          integer(I4B) :: l
-         real(DP) :: gsum, de
-         real(DP), dimension(NDIM) :: wsum, csum, wv, cv, vrel, dv, rl
+         real(DP) :: gsum
+         real(DP), dimension(NDIM) :: csum, cv, dv, rl
 
-         gsum = 0.0_DP
-         wsum(:) = 0.0_DP
-         csum(:) = 0.0_DP
-         do l = 1, n
-            vrel(:) = [ux(l), uy(l), uz(l)] - 0.5_DP * [ax(l), ay(l), az(l)] * dth
-            gsum = gsum + gm(l)
-            wsum(:) = wsum(:) + gm(l) * vrel(:)
-            csum(:) = csum(:) + gm(l) * [rx(l), ry(l), rz(l)]
-         end do
-         if (LBARY) then
-            wv(:) = -wsum(:) / gmcb
-            cv(:) = 0.0_DP
-         else
-            wv(:) = wsum(:) / (gmcb + gsum)
+         cv(:) = 0.0_DP
+         if (.not. LBARY) then
+            gsum = 0.0_DP
+            csum(:) = 0.0_DP
+            do l = 1, n
+               gsum = gsum + gm(l)
+               csum(:) = csum(:) + gm(l) * [rx(l), ry(l), rz(l)]
+            end do
             cv(:) = csum(:) / (gmcb + gsum)
          end if
-         de = 0.0_DP
          do l = 1, n
-            vrel(:) = [ux(l), uy(l), uz(l)] - 0.5_DP * [ax(l), ay(l), az(l)] * dth
             dv(:) = [aex(l), aey(l), aez(l)] * dth
             rl(:) = [rx(l), ry(l), rz(l)] - cv(:)
-            de = de + self%pl%mass(l) * dot_product(vrel(:) - wv(:), dv(:))
             dlext(1) = dlext(1) + self%pl%mass(l) * (rl(2) * dv(3) - rl(3) * dv(2))
             dlext(2) = dlext(2) + self%pl%mass(l) * (rl(3) * dv(1) - rl(1) * dv(3))
             dlext(3) = dlext(3) + self%pl%mass(l) * (rl(1) * dv(2) - rl(2) * dv(1))
          end do
-         dEext = dEext + de
+         dEext = dEext + rext * dth
       end subroutine book_ext_kick
 
 
@@ -249,8 +248,10 @@
          sx(:) = sx0(:); sy(:) = sy0(:); sz(:) = sz0(:); pend = pend0; dlspin(:) = dlspin0(:)
          theat = theat0
          aex(:) = aex0(:); aey(:) = aey0(:); aez(:) = aez0(:); dEext = dEext0; dlext(:) = dlext0(:)
+         rext = rext0
          if (lbook_ext) self%ledger(id_ext) = ledext0
          self%cb%rot(:) = rot0(:); self%cb%dL(:) = dl0(:); self%cb%rotaxis(:) = rotaxis0(:)
+         self%cb%dLmag = dlmag0
          self%cb%rotphase = rotphase0; self%cb%rotphase_end = rotphase_end0
          self%cb%rotphase_t = rotphase_t0; self%cb%rotphase_end_t = rotphase_end_t0
          self%cb%rotkbeg(:) = rotkbeg0(:); self%cb%rotkend(:) = rotkend0(:); self%cb%tkbeg = tkbeg0; self%cb%tkend = tkend0
@@ -264,6 +265,7 @@
          !! Keep the central body's state at the start of the step, to undo it
          implicit none
          rot0(:) = self%cb%rot(:); dl0(:) = self%cb%dL(:); rotaxis0(:) = self%cb%rotaxis(:)
+         dlmag0 = self%cb%dLmag
          rotphase0 = self%cb%rotphase; rotphase_end0 = self%cb%rotphase_end
          rotphase_t0 = self%cb%rotphase_t; rotphase_end_t0 = self%cb%rotphase_end_t
          rotkbeg0(:) = self%cb%rotkbeg(:); rotkend0(:) = self%cb%rotkend(:); tkbeg0 = self%cb%tkbeg; tkend0 = self%cb%tkend
@@ -390,7 +392,7 @@
             self%cb%aoblend(:) = aocb(:)
          end if
          self%cb%dL(:) = dlb(:) + dth * torque(:)
-         call swiftest_obl_set_cb_rot(self%cb)
+         call swiftest_obl_keep_cb_spin_length(self%cb, dlb)
          call set_pole()
       end subroutine cb_kick
 
@@ -438,8 +440,7 @@
                end do
             end if
             if (l == 0) then
-               self%cb%dL(:) = self%cb%dL(:) + dsm(:)
-               call swiftest_obl_set_cb_rot(self%cb)
+               call swiftest_obl_add_cb_spin(self%cb, dsm)
             else
                sx(l) = sx(l) + (spn(1) - spn0(1)) * RAD2DEG
                sy(l) = sy(l) + (spn(2) - spn0(2)) * RAD2DEG

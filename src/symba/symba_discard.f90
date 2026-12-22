@@ -200,9 +200,8 @@ contains
          param%rmin = max(param%rmin, cb%radius)
 
          ! Add planet angular momentum to central body accumulator
-         cb%dL(:) = Lpl(:) + cb%dL(:) + Lcb(:)
-         ! Update rotation of central body to by consistent with its angular momentum
-         call swiftest_obl_set_cb_rot(cb)
+         ! Add the planet's angular momentum to the central body's, and set its rotation from it
+         call swiftest_obl_add_cb_spin(cb, Lpl(:) + Lcb(:))
          cb%rb(:) = xcom(:)
          cb%vb(:) = vcom(:)
          ke_orbit = ke_orbit - 0.5_DP * cb%mass * dot_product(cb%vb(:), cb%vb(:))

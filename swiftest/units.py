@@ -262,7 +262,20 @@ DATA_UNITS: Mapping[str, str] = {
     "discard_time": "TU",
     # Conservation diagnostics of the output
     **dict.fromkeys(
-        ["KE_orbit", "KE_rot", "PE", "BE", "TE", "E_collisions", "E_untracked", "E_spin_precession"], "MU * DU**2 / TU**2"
+        [
+            "KE_orbit",
+            "KE_rot",
+            "PE",
+            "PE_external_perturbers",
+            "dE_numerical",
+            "dE_modeled",
+            "BE",
+            "TE",
+            "E_collisions",
+            "E_untracked",
+            "E_spin_precession",
+        ],
+        "MU * DU**2 / TU**2",
     ),
     **dict.fromkeys(["L_orbit", "L_rot", "L_escape", "L_spin_precession"], "MU * DU**2 / TU"),
     **dict.fromkeys(["GMescape", "GMbodies", "GM_spin_precession"], "DU**3 / TU**2"),

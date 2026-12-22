@@ -119,7 +119,7 @@
                vy(j) = vy(j) + ay(j) * dth
                vz(j) = vz(j) + az(j) * dth
             end do
-            if (lbook_ext) call book_ext_kick(vx, vy, vz)
+            if (lbook_ext) call book_ext_kick()
 
             ! Heliocentric to Jacobi velocities (whm_coord_vh2vj_pl)
             vjx(1) = vx(1); vjy(1) = vy(1); vjz(1) = vz(1)
@@ -179,7 +179,7 @@
                vy(j) = vy(j) + ay(j) * dth
                vz(j) = vz(j) + az(j) * dth
             end do
-            if (lbook_ext) call book_ext_kick(vx, vy, vz)
+            if (lbook_ext) call book_ext_kick()
 
             ! The closing half-step of the tides
             if (ltide) call tides(.false.)

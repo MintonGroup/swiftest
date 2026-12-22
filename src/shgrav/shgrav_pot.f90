@@ -46,7 +46,7 @@ contains
       return
    end subroutine shgrav_pot_system
 
-   function shgrav_pot_one(GMcb, Mpl, r_0, phi_cb, rh, c_lm, rot) result(oblpot)
+   module function shgrav_pot_one(GMcb, Mpl, r_0, phi_cb, rh, c_lm, rot) result(oblpot)
       !! author: Kaustub P. Anand
       !!
       !! Calculate the gravitational potential energy for one pair of bodies given c_lm, theta, phi, r

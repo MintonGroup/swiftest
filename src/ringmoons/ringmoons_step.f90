@@ -808,8 +808,7 @@ contains
             seed%ringbin(i) = self%ring%find_bin(seed%a(i))
          end do
          ! The spin is kept as its value at the start plus the change since then (see swiftest_obl_set_cb_rot)
-         cb%dL(:) = cb%dL(:) + delta_spin_momentum(:)
-         call swiftest_obl_set_cb_rot(cb)
+         call swiftest_obl_add_cb_spin(cb, delta_spin_momentum)
       end associate
 
       if (param%lenergy) then
