@@ -91,6 +91,11 @@ class TestLegacyDetectionAndUnits:
         cu = legacy.resolve_unit_scales(1.0, MU2KG=2.0, DU2M=3.0, TU2S=4.0)
         assert cu == (2.0, 3.0, 4.0, "custom")
 
+        # The presets the scale-free warning suggests are accepted
+        for gm_cb, label in ((4 * np.pi**2, "MSun-AU-yr"), (2.959122082855911e-4, "MSun-AU-day")):
+            suggestion = swiftest.units.suggest_units(gm_cb)
+            assert legacy.resolve_unit_scales(gm_cb, units=suggestion)[3] == label
+
 
 class TestLegacyReaders:
     def test_read_swift_param_pl_tp_and_binary(self):

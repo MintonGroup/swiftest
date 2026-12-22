@@ -20,7 +20,6 @@ def simulate(field, dt, tracer, *, orbiting_spin=False):
             tstop=0.2,
             dt=dt,
             istep_out=round(0.002 / dt),
-            dump_cadence=0,
             compute_conservation_values=True,
             verbose=False,
         )

@@ -50,8 +50,9 @@ sim.add_ring(
     },
 )
 
-# Remove ring material in the region beyond Deimos. We still have bins there in case material spreads out that far.
-sim.ring["sigma"] = xr.where(sim.ring.r < 6.4 * r_cb, sim.ring.sigma, xr.zeros_like(sim.ring.sigma))
+# Remove ring material beyond Deimos (6.4 Mars radii, the distance unit). We still have bins there in case material
+# spreads out that far.
+sim.ring["sigma"] = xr.where(sim.ring.r < 6.4, sim.ring.sigma, xr.zeros_like(sim.ring.sigma))
 
 # The step is 1/20 of the orbital period at the fluid Roche limit (Ringmoons sets FRL = 2.456 R (rho_Mars / rho_p)^(1/3))
 rho_cb = 1.0 / (4.0 / 3.0 * np.pi)  # Mars has unit mass and radius in these units
@@ -65,7 +66,6 @@ sim.set_parameter(
     tstop=args.tstop,
     dt=dt,
     tstep_out=args.tstep_out,
-    dump_cadence=1,
     minimum_fragment_gmass=gm_frag,
     gmtiny=gm_frag,
     seed=args.seed,

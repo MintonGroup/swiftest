@@ -72,7 +72,7 @@ radii_km = [260.0, 320.0, 391.0]
 tp_names = [f"Ring_{int(r)}km" for r in radii_km]
 
 with tempfile.TemporaryDirectory() as tmpdir:
-    sim_tri = swiftest.Simulation(simdir=f"{tmpdir}/triaxial", DU2M=1e3, TU="d", MU="kg", integrator="symba", verbose=False)
+    sim_tri = swiftest.Simulation(simdir=f"{tmpdir}/triaxial", DU="km", TU="d", MU="kg", integrator="symba", verbose=False)
     sim_tri.add_body(
         name="Chariklo",
         mass=cb_mass,
@@ -91,7 +91,7 @@ with tempfile.TemporaryDirectory() as tmpdir:
         omega=[0.0, 0.0, 0.0],
         capm=[0.0, 90.0, 180.0],
     )
-    sim_tri.run(tstart=0.0, tstop=10.0, dt=0.005, tstep_out=0.05, dump_cadence=0)
+    sim_tri.run(tstart=0.0, tstop=10.0, dt=0.005, tstep_out=0.05)
 
     trajs = {}
     for name in tp_names:

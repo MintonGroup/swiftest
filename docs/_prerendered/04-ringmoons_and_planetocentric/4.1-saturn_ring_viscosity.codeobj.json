@@ -727,9 +727,9 @@
   {
    "is_class": false,
    "is_explicit": false,
-   "module": "numpy",
-   "module_short": "numpy",
-   "name": "longdouble"
+   "module": "builtins",
+   "module_short": "builtins",
+   "name": "float"
   }
  ],
  "np.linspace": [
@@ -857,9 +857,9 @@
   {
    "is_class": false,
    "is_explicit": false,
-   "module": "numpy",
-   "module_short": "numpy",
-   "name": "longdouble"
+   "module": "builtins",
+   "module_short": "builtins",
+   "name": "float"
   }
  ],
  "r_vals": [
@@ -884,9 +884,9 @@
   {
    "is_class": false,
    "is_explicit": false,
-   "module": "numpy",
-   "module_short": "numpy",
-   "name": "longdouble"
+   "module": "builtins",
+   "module_short": "builtins",
+   "name": "float"
   }
  ],
  "ring": [

@@ -11,6 +11,8 @@ classic prediction of :math:`42.98''/\mathrm{century}`.
 
 import tempfile
 
+import astropy.constants as const
+import astropy.units as u
 import awkward as ak
 import matplotlib.pyplot as plt
 import numpy as np
@@ -28,7 +30,6 @@ run_args = {
     "tstop": 2000.0,
     "dt": 0.01,
     "tstep_out": 20.0,
-    "dump_cadence": 0,
     "integrator": "whm",
     "compute_conservation_values": True,
 }
@@ -49,8 +50,8 @@ with tempfile.TemporaryDirectory() as tmpdir:
     tr_nogr = sim_nogr.trajectory("Mercury", compute_elements=True)
 
     t_yr = ak.to_numpy(tr_gr.time)
-    varpi_gr = np.rad2deg(np.unwrap(np.deg2rad(ak.to_numpy(tr_gr.capom) + ak.to_numpy(tr_gr.omega))))
-    varpi_nogr = np.rad2deg(np.unwrap(np.deg2rad(ak.to_numpy(tr_nogr.capom) + ak.to_numpy(tr_nogr.omega))))
+    varpi_gr = np.unwrap(ak.to_numpy(tr_gr.varpi), period=360.0)
+    varpi_nogr = np.unwrap(ak.to_numpy(tr_nogr.varpi), period=360.0)
 
     # Relative precession in arcseconds
     dvarpi_gr_arcsec = (varpi_gr - varpi_gr[0]) * 3600.0
@@ -65,7 +66,7 @@ with tempfile.TemporaryDirectory() as tmpdir:
     # Analytical Einstein formula: d(varpi)/dt = 6 * pi * GM / (c^2 * a * (1 - e^2) * P)
     a0 = float(tr_gr.a[0])
     e0 = float(tr_gr.e[0])
-    c_au_yr = 299792458.0 * sim_gr.M2DU / sim_gr.S2TU
+    c_au_yr = const.c.to_value(u.au / u.yr)
     period_yr = 2.0 * np.pi * np.sqrt(a0**3 / sim_gr.GU)
     einstein_arcsec_century = (
         (6.0 * np.pi * sim_gr.GU / (c_au_yr**2 * a0 * (1.0 - e0**2)))

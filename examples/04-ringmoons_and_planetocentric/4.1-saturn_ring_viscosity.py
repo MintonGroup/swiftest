@@ -49,7 +49,7 @@ with tempfile.TemporaryDirectory() as tmpdir:
         },
     )
 
-    sim.run(tstart=0.0, tstop=1.0e5, dt=100.0, istep_out=10, dump_cadence=0)
+    sim.run(tstart=0.0, tstop=1.0e5, dt=100.0, istep_out=10)
 
     ring = sim.ring
     t_kyr = ring["time"].values * 1e-3

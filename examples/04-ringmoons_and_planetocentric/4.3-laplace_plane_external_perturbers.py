@@ -20,7 +20,7 @@ axis given by their Eq. 23,
 
 where :math:`\varepsilon` is the planet's obliquity.
 
-Here Mars and a set of test particles make up the main simulation, with a step set by the particles' orbits, while
+Here Mars, from the catalogue, and a set of test particles make up the main simulation, with a step set by the particles' orbits, while
 the Sun is an *external perturber* in a simulation of its own with a step set by Mars's orbit
 (:meth:`~swiftest.Simulation.add_external_perturbers`). Particles started on their local Laplace plane should stay on
 it, and a particle started a few degrees off it should precess around it at a constant tilt. The Sun also torques
@@ -33,30 +33,38 @@ References
 """
 
 import tempfile
+from pathlib import Path
 
 import matplotlib.pyplot as plt
 import numpy as np
-from swiftest.core import el2xv
 
 import swiftest
 
 # %%
 # Mars and the Laplace radius
 # ---------------------------
-# Units are AU, days, and solar masses for both simulations. Mars's orbit lies in the reference plane, and its spin
-# axis is tilted by its obliquity toward the :math:`y` axis.
+# Units are AU, days, and solar masses. Mars comes from the catalogue with its mass, radius, oblateness and spin axis.
+# Its heliocentric orbit, from the catalogue too, gives the orbit normal and the elements in the Laplace radius.
 
-AU = swiftest.constants.AU2M
-GMSUN = swiftest.constants.GMSun * 86400**2 / AU**3
-MARS_M = 6.4171e23 / swiftest.constants.MSun
-R_MARS = 3389.5e3 / AU
-J2 = 1.9555e-3
-A_MARS, E_MARS = 1.5237, 0.0934
-OBLIQUITY = np.deg2rad(25.19)
-spin_hat = np.array([0.0, np.sin(OBLIQUITY), np.cos(OBLIQUITY)])
+units = {"MU": "Msun", "DU": "AU", "TU": "d", "verbose": False}
+workdir = tempfile.TemporaryDirectory()
+heliocentric = swiftest.Simulation(simdir=Path(workdir.name) / "heliocentric", **units)
+heliocentric.add_solar_system_body(["Sun", "Mars"])
+orbit = heliocentric.init_cond.sel(name="Mars").isel(time=0)
+orbit_normal = np.cross(orbit.rh.values, orbit.vh.values)
+orbit_normal /= np.linalg.norm(orbit_normal)
 
-r_laplace = (J2 * R_MARS**2 * A_MARS**3 * (1 - E_MARS**2) ** 1.5 * MARS_M) ** 0.2
-print(f"Laplace radius: {r_laplace / R_MARS:.2f} Mars radii")
+sim = swiftest.Simulation(simdir=Path(workdir.name) / "mars", integrator="whm", rotation=True, **units)
+sim.add_solar_system_body("Mars")
+mars = sim.init_cond.sel(name="Mars").isel(time=0)
+spin_hat = mars.rot.values / np.linalg.norm(mars.rot.values)
+OBLIQUITY = np.arccos(spin_hat @ orbit_normal)
+R_MARS = float(mars.radius)
+J2 = float(mars.j2rp2) / R_MARS**2
+MASS_RATIO = float(mars.Gmass) / float(heliocentric.init_cond.Gmass.sel(name="Sun").isel(time=0))
+
+r_laplace = (J2 * R_MARS**2 * float(orbit.a) ** 3 * (1 - float(orbit.e) ** 2) ** 1.5 * MASS_RATIO) ** 0.2
+print(f"Obliquity: {np.rad2deg(OBLIQUITY):.2f} deg; Laplace radius: {r_laplace / R_MARS:.2f} Mars radii")
 
 
 def laplace_tilt(r, obliquity=OBLIQUITY):
@@ -64,81 +72,65 @@ def laplace_tilt(r, obliquity=OBLIQUITY):
     return 0.5 * np.arctan2(np.sin(2 * obliquity), np.cos(2 * obliquity) + 2 * (r_laplace / r) ** 5)
 
 
+def laplace_normal(r, spin, normal, obliquity=OBLIQUITY):
+    """Normal of the local Laplace plane at radius r, between the spin axis and the orbit normal."""
+    phi = laplace_tilt(r, obliquity)
+    return (np.sin(obliquity - phi) * spin + np.sin(phi) * normal) / np.sin(obliquity)
+
+
 # %%
 # Satellites on their local Laplace planes
 # ----------------------------------------
 # Three test particles on circular orbits at 0.5, 1, and 2 Laplace radii start on their local Laplace planes. A fourth,
-# at the Laplace radius, starts 5 degrees off it. A plane whose normal is tilted by :math:`\theta` from the reference
-# pole toward :math:`+y` has an inclination of :math:`\theta` and a node at 180 degrees.
+# at the Laplace radius, starts 5 degrees off it, its orbit tilted about the line where the Laplace plane meets the
+# equator. A plane's normal gives its inclination and node.
 
 radii = np.array([0.5, 1.0, 2.0, 1.0]) * r_laplace
-offsets = np.array([0.0, 0.0, 0.0, 5.0])
+offsets = np.deg2rad([0.0, 0.0, 0.0, 5.0])
 names = ["0.5 r_L", "1 r_L", "2 r_L", "1 r_L, tilted 5 deg"]
-inc = np.rad2deg(OBLIQUITY - laplace_tilt(radii)) + offsets
-period_laplace = 2 * np.pi * np.sqrt(r_laplace**3 / (GMSUN * MARS_M))
+normals = []
+for r, offset in zip(radii, offsets, strict=True):
+    n = laplace_normal(r, spin_hat, orbit_normal)
+    axis = np.cross(spin_hat, n) / np.linalg.norm(np.cross(spin_hat, n))
+    normals.append(n * np.cos(offset) + np.cross(axis, n) * np.sin(offset))
+normals = np.array(normals)
+inc = np.rad2deg(np.arccos(normals[:, 2]))
+capom = np.rad2deg(np.arctan2(normals[:, 0], -normals[:, 1]))
+period_laplace = 2 * np.pi * np.sqrt(r_laplace**3 / sim.init_cond.Gmass.sel(name="Mars").item())
 norbits = 1e5
 tstop = norbits * period_laplace
 print(f"Orbital period at the Laplace radius: {period_laplace:.2f} d; run length: {tstop / 365.25:.0f} y")
 
-with tempfile.TemporaryDirectory() as tmpdir:
-    sim = swiftest.Simulation(
-        simdir=tmpdir,
-        integrator="whm",
-        MU="Msun",
-        DU="AU",
-        TU="d",
-        tstop=tstop,
-        tstep_out=tstop / 2000,
-        rotation=True,
-        verbose=False,
-    )
-    sim.add_body(
-        name="Mars",
-        mass=MARS_M,
-        radius=R_MARS,
-        rh=[0.0, 0.0, 0.0],
-        vh=[0.0, 0.0, 0.0],
-        j2rp2=J2 * R_MARS**2,
-        rot=spin_hat * 360.0 / 1.025957,
-        Ip=[0.366, 0.366, 0.366],
-    )
-    sim.add_body(name=names, a=radii, e=np.zeros(4), inc=inc, capom=np.full(4, 180.0), omega=np.zeros(4),
-                 capm=np.linspace(0.0, 270.0, 4))  # fmt: skip
+sim.add_body(name=names, a=radii, e=np.zeros(4), inc=inc, capom=capom, omega=np.zeros(4), capm=np.linspace(0.0, 270.0, 4))
+dt = sim.suggest_dt()  # set by the innermost orbit
+sim.set_parameter(tstop=tstop, dt=dt, istep_out=round(tstop / 2000 / dt), verbose=False)
 
-    # %%
-    # The Sun as an external perturber
-    # --------------------------------
-    # The perturber simulation holds the Sun and a single body standing for the Mars system, placed on Mars's orbit.
-    # Its step is 1/20 of Mars's orbital period, and it runs one step ahead of the main simulation, whose steps
-    # interpolate the Sun's position across it.
-    mu = np.array([GMSUN * (1.0 + MARS_M)])
-    mars_rh, mars_vh = el2xv(mu, np.array([A_MARS]), np.array([E_MARS]), np.zeros(1), np.zeros(1), np.zeros(1),
-                             np.zeros(1))  # fmt: skip
-    child = sim.add_external_perturbers(host_rh=np.ravel(mars_rh)[:3], host_vh=np.ravel(mars_vh)[:3], verbose=False)
-    child.add_body(name="Sun", mass=1.0, radius=6.957e8 / AU, rh=[0.0, 0.0, 0.0], vh=[0.0, 0.0, 0.0])
-    sim.run()
+# %%
+# The Sun as an external perturber
+# --------------------------------
+# The Sun moves about Mars in a simulation of its own, with a step of 1/20 of Mars's orbital period, which runs one step
+# ahead of the main simulation; the main simulation's steps interpolate the Sun's position across it.
+child = sim.add_external_perturbers(name="Sun", verbose=False)
+sim.run()
 
-    print(f"Main step: {sim.param['DT']:.4f} d; perturber step: {child.param['DT']:.2f} d "
-          f"({sim.param['EXT_PERT_NSUB']} main steps)")  # fmt: skip
+print(f"Main step: {sim.param['DT']:.4f} d; perturber step: {child.param['DT']:.2f} d "
+      f"({sim.param['EXT_PERT_NSUB']} main steps)")  # fmt: skip
 
-    ds = sim.to_xarray("data")
-    t = ds.time.values / 365.25
-    # Mars's spin axis precesses under the Sun's torque, so the Laplace plane is rebuilt from the current axis
-    s_hat = ds.rot.sel(name="Mars").values
-    s_hat /= np.linalg.norm(s_hat, axis=1)[:, None]
-    pole = np.array([0.0, 0.0, 1.0])
-    eps = np.arccos(np.clip(s_hat @ pole, -1.0, 1.0))
-    print(f"Mars's spin axis moved {np.rad2deg(np.arccos(np.clip(s_hat[0] @ s_hat[-1], -1.0, 1.0))):.3f} deg")
-    tilt = {}
-    for name, r in zip(names, radii, strict=True):
-        rh = ds.rh.sel(name=name).values
-        vh = ds.vh.sel(name=name).values
-        h = np.cross(rh, vh)
-        h /= np.linalg.norm(h, axis=1)[:, None]
-        phi = laplace_tilt(r, eps)[:, None]
-        n_laplace = (np.sin(eps[:, None] - phi) * s_hat + np.sin(phi) * pole) / np.sin(eps)[:, None]
-        tilt[name] = np.rad2deg(np.arccos(np.clip(np.sum(h * n_laplace, axis=1), -1.0, 1.0)))
-        print(f"{name:>20}: tilt from the local Laplace plane {tilt[name].min():.3f} to {tilt[name].max():.3f} deg")
+ds = sim.to_xarray("data")
+t = ds.time.values / 365.25
+# Mars's spin axis precesses under the Sun's torque, so the Laplace plane is rebuilt from the current axis
+s_hat = ds.rot.sel(name="Mars").values
+s_hat /= np.linalg.norm(s_hat, axis=1)[:, None]
+eps = np.arccos(np.clip(s_hat @ orbit_normal, -1.0, 1.0))
+print(f"Mars's spin axis moved {np.rad2deg(np.arccos(np.clip(s_hat[0] @ s_hat[-1], -1.0, 1.0))):.3f} deg")
+tilt = {}
+for name, r in zip(names, radii, strict=True):
+    h = np.cross(ds.rh.sel(name=name).values, ds.vh.sel(name=name).values)
+    h /= np.linalg.norm(h, axis=1)[:, None]
+    n_laplace = laplace_normal(r, s_hat, orbit_normal, eps[:, None])
+    tilt[name] = np.rad2deg(np.arccos(np.clip(np.sum(h * n_laplace, axis=1), -1.0, 1.0)))
+    print(f"{name:>20}: tilt from the local Laplace plane {tilt[name].min():.3f} to {tilt[name].max():.3f} deg")
+workdir.cleanup()
 
 # %%
 # Tilt from the local Laplace plane

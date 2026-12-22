@@ -89,7 +89,7 @@ inside the solar photosphere).
             Ip=[0.4, 0.4, 0.4],
             rot=[0.0, 0.0, 360.0 * 365.25],
         )
-        sim_pl.run(tstart=0.0, tstop=0.025, dt=1e-4, istep_out=1, dump_cadence=0)
+        sim_pl.run(tstart=0.0, tstop=0.025, dt=1e-4, istep_out=1)
 
         # Massless test-particle sundiver on the identical initial orbit
         sim_tp = swiftest.Simulation(
@@ -100,7 +100,7 @@ inside the solar photosphere).
         )
         sim_tp.add_solar_system_body(["Sun", "Mercury", "Venus", "Earth", "Mars", "Jupiter"])
         sim_tp.add_body(name="Sundiver", a=a, e=e, inc=0.0, capom=0.0, omega=0.0, capm=180.0)
-        sim_tp.run(tstart=0.0, tstop=0.025, dt=1e-4, istep_out=1, dump_cadence=0)
+        sim_tp.run(tstart=0.0, tstop=0.025, dt=1e-4, istep_out=1)
 
         # %%
         # Inspect Trajectories and Discard Metadata
@@ -191,7 +191,7 @@ Plot the Plunging Trajectory and Heliocentric Distance to Impact
 
 .. rst-class:: sphx-glr-timing
 
-   **Total running time of the script:** (0 minutes 1.393 seconds)
+   **Total running time of the script:** (0 minutes 0.464 seconds)
 
 
 .. _sphx_glr_download_auto_examples_01-basic_simulations_1.2-solar_impact_sundiver.py:

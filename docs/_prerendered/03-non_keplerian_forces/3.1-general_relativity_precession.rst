@@ -27,13 +27,15 @@ extracts Mercury's apsidal precession rate via ``sim.trajectory("Mercury", compu
 Taking the difference isolates the relativistic contribution directly, recovering Einstein's
 classic prediction of :math:`42.98''/\mathrm{century}`.
 
-.. GENERATED FROM PYTHON SOURCE LINES 11-20
+.. GENERATED FROM PYTHON SOURCE LINES 11-22
 
 .. code-block:: Python
 
 
     import tempfile
 
+    import astropy.constants as const
+    import astropy.units as u
     import awkward as ak
     import matplotlib.pyplot as plt
     import numpy as np
@@ -47,14 +49,14 @@ classic prediction of :math:`42.98''/\mathrm{century}`.
 
 
 
-.. GENERATED FROM PYTHON SOURCE LINES 21-25
+.. GENERATED FROM PYTHON SOURCE LINES 23-27
 
 Run Paired Solar System Integrations (GR On vs. GR Off)
 -------------------------------------------------------
 Both simulations share identical JPL Horizons initial conditions for the Sun and all eight
 planets, differing only in the ``general_relativity`` flag.
 
-.. GENERATED FROM PYTHON SOURCE LINES 25-82
+.. GENERATED FROM PYTHON SOURCE LINES 27-83
 
 .. code-block:: Python
 
@@ -64,7 +66,6 @@ planets, differing only in the ``general_relativity`` flag.
         "tstop": 2000.0,
         "dt": 0.01,
         "tstep_out": 20.0,
-        "dump_cadence": 0,
         "integrator": "whm",
         "compute_conservation_values": True,
     }
@@ -85,8 +86,8 @@ planets, differing only in the ``general_relativity`` flag.
         tr_nogr = sim_nogr.trajectory("Mercury", compute_elements=True)
 
         t_yr = ak.to_numpy(tr_gr.time)
-        varpi_gr = np.rad2deg(np.unwrap(np.deg2rad(ak.to_numpy(tr_gr.capom) + ak.to_numpy(tr_gr.omega))))
-        varpi_nogr = np.rad2deg(np.unwrap(np.deg2rad(ak.to_numpy(tr_nogr.capom) + ak.to_numpy(tr_nogr.omega))))
+        varpi_gr = np.unwrap(ak.to_numpy(tr_gr.varpi), period=360.0)
+        varpi_nogr = np.unwrap(ak.to_numpy(tr_nogr.varpi), period=360.0)
 
         # Relative precession in arcseconds
         dvarpi_gr_arcsec = (varpi_gr - varpi_gr[0]) * 3600.0
@@ -101,7 +102,7 @@ planets, differing only in the ``general_relativity`` flag.
         # Analytical Einstein formula: d(varpi)/dt = 6 * pi * GM / (c^2 * a * (1 - e^2) * P)
         a0 = float(tr_gr.a[0])
         e0 = float(tr_gr.e[0])
-        c_au_yr = 299792458.0 * sim_gr.M2DU / sim_gr.S2TU
+        c_au_yr = const.c.to_value(u.au / u.yr)
         period_yr = 2.0 * np.pi * np.sqrt(a0**3 / sim_gr.GU)
         einstein_arcsec_century = (
             (6.0 * np.pi * sim_gr.GU / (c_au_yr**2 * a0 * (1.0 - e0**2)))
@@ -123,20 +124,20 @@ planets, differing only in the ``general_relativity`` flag.
 
  .. code-block:: none
 
-    Total precession (GR on)      :  570.75 arcsec/century
-    Total precession (GR off)     :  527.85 arcsec/century
+    Total precession (GR on)      :  570.79 arcsec/century
+    Total precession (GR off)     :  527.89 arcsec/century
     Isolated GR precession        :   42.90 arcsec/century
     Analytical Einstein prediction:   42.98 arcsec/century
 
 
 
 
-.. GENERATED FROM PYTHON SOURCE LINES 83-85
+.. GENERATED FROM PYTHON SOURCE LINES 84-86
 
 Plot Total and Relativistic-Only Perihelion Precession
 ------------------------------------------------------
 
-.. GENERATED FROM PYTHON SOURCE LINES 85-112
+.. GENERATED FROM PYTHON SOURCE LINES 86-113
 
 .. code-block:: Python
 
@@ -182,7 +183,7 @@ Plot Total and Relativistic-Only Perihelion Precession
 
 .. rst-class:: sphx-glr-timing
 
-   **Total running time of the script:** (0 minutes 2.212 seconds)
+   **Total running time of the script:** (0 minutes 1.177 seconds)
 
 
 .. _sphx_glr_download_auto_examples_03-non_keplerian_forces_3.1-general_relativity_precession.py:

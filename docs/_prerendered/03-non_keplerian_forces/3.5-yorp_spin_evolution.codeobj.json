@@ -235,7 +235,7 @@
    "name": "Artist.set"
   }
  ],
- "axial_rate": [
+ "axial_coefficient": [
   {
    "is_class": false,
    "is_explicit": false,
@@ -337,6 +337,15 @@
    "name": "Figure"
   }
  ],
+ "flux": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "builtins",
+   "module_short": "builtins",
+   "name": "float"
+  }
+ ],
  "g": [
   {
    "is_class": false,
@@ -380,6 +389,15 @@
    "module": "numpy",
    "module_short": "numpy",
    "name": "float64"
+  }
+ ],
+ "mass": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "builtins",
+   "module_short": "builtins",
+   "name": "float"
   }
  ],
  "np.abs": [
@@ -756,6 +774,38 @@
    "name": "ndarray"
   }
  ],
+ "swiftest.AU2M": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "builtins",
+   "module_short": "builtins",
+   "name": "float"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "swiftest",
+   "module_short": "swiftest",
+   "name": "AU2M"
+  }
+ ],
+ "swiftest.L_SUN": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "builtins",
+   "module_short": "builtins",
+   "name": "float"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "swiftest",
+   "module_short": "swiftest",
+   "name": "L_SUN"
+  }
+ ],
  "swiftest.Simulation": [
   {
    "is_class": true,
@@ -777,6 +827,22 @@
    "module": "swiftest",
    "module_short": "swiftest",
    "name": "Simulation"
+  }
+ ],
+ "swiftest.einsteinC": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "builtins",
+   "module_short": "builtins",
+   "name": "float"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "swiftest",
+   "module_short": "swiftest",
+   "name": "einsteinC"
   }
  ],
  "tempfile.TemporaryDirectory": [
@@ -804,7 +870,7 @@
    "name": "ndarray"
   }
  ],
- "tilt_rate": [
+ "tilt_coefficient": [
   {
    "is_class": false,
    "is_explicit": false,

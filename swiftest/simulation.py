@@ -4450,8 +4450,9 @@ class Simulation:
             properties and spin) for the non-gravitational forces; a radius of zero makes it a point. Its radius
             never gives it mass, gravity or collisions.
         density : float or array-like of float, optional
-            Bulk density in MU / DU**3. Test particles with a positive radius need one. A massive body's density is
-            otherwise the one its mass and radius imply.
+            Bulk density in MU / DU**3. Test particles with a positive radius need one. A massive body given a mass and
+            a density but no radius gets the radius they imply; its density is otherwise the one its mass and radius
+            imply.
         tau_a : float or array-like of float, optional
             Migration timescale of a test particle in TU: the e-folding time of its semimajor axis under the drag
             ``-v / (2 tau_a)``, relative to the central body. Positive moves it inward, negative outward; zero or NaN
@@ -4595,6 +4596,8 @@ class Simulation:
             mass = Gmass / self.GU
         elif mass is not None:
             Gmass = mass * self.GU  # derive only the form that was not given, so the given one is kept exactly
+        if radius is None and density is not None and mass is not None:
+            radius = np.cbrt(3.0 * mass / (4.0 * np.pi * density))  # a massive body's mass and density give its radius
         if self.param["CHK_CLOSE"] and Gmass is not None and radius is None:
             raise ValueError("Massive bodies need a radius when close_encounter_check is on: pass radius")
         if tau_a is not None and Gmass is not None:

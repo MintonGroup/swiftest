@@ -1,5 +1,7 @@
 c Compare the three force kernels with no orbital stepping.
 c Supply the same heliocentric state in au and days for all.
+c Links swiftest_yarkovsky_getacch_pl_all: build Swiftest at commit 3e448d8c or
+c earlier (see YARKOVSKY.md).
       program forces
       use swiftest, only: sw_force=>swiftest_yarkovsky_getacch_pl_all
       include 'swift.inc'

@@ -1,5 +1,4 @@
 import numpy as np
-from matplotlib import pyplot as plt
 import xarray as xr
 
 import swiftest
@@ -30,12 +29,13 @@ sim.add_ring(
     },
 )
 
-# Remove ring material in the region beyond Deimos. We still have bins there in case material spreads out that far.
-sim.ring["sigma"] = xr.where(sim.ring.r < 6.4*r_cb, sim.ring.sigma, xr.zeros_like(sim.ring.sigma))
+# Remove ring material beyond Deimos (6.4 Mars radii, the distance unit). We still have bins there in case material
+# spreads out that far.
+sim.ring["sigma"] = xr.where(sim.ring.r < 6.4, sim.ring.sigma, xr.zeros_like(sim.ring.sigma))
 
 tstep_out = 10000.0
 dt = 100.0
 tstop = 3e8
 
-sim.set_parameter(tstop=tstop, dt=dt, tstep_out=tstep_out, dump_cadence=1)
+sim.set_parameter(tstop=tstop, dt=dt, tstep_out=tstep_out)
 sim.run()

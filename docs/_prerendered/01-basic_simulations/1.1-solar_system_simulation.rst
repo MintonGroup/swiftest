@@ -26,7 +26,7 @@ user-defined massive asteroids and massless test particles, integrates the syste
 ``symba`` integrator, and analyzes the resulting Arrow IPC dataset via Swiftest's zero-copy
 Awkward Array and Vector API (``sim.frames``, ``sim.bodies``, and ``sim.trajectory()``).
 
-.. GENERATED FROM PYTHON SOURCE LINES 10-19
+.. GENERATED FROM PYTHON SOURCE LINES 10-20
 
 .. code-block:: Python
 
@@ -34,6 +34,7 @@ Awkward Array and Vector API (``sim.frames``, ``sim.bodies``, and ``sim.trajecto
     import tempfile
 
     import awkward as ak
+    import astropy.units as u
     import matplotlib.pyplot as plt
     import numpy as np
 
@@ -46,7 +47,7 @@ Awkward Array and Vector API (``sim.frames``, ``sim.bodies``, and ``sim.trajecto
 
 
 
-.. GENERATED FROM PYTHON SOURCE LINES 20-25
+.. GENERATED FROM PYTHON SOURCE LINES 21-26
 
 Initialize the Solar System and Custom Populations
 --------------------------------------------------
@@ -54,7 +55,7 @@ We place the simulation inside a temporary working directory so the example leav
 files behind. We add the Sun, the eight planets, and three large main-belt asteroids from JPL
 Horizons, plus 5 synthetic massive planetesimals and 10 massless test particles.
 
-.. GENERATED FROM PYTHON SOURCE LINES 25-107
+.. GENERATED FROM PYTHON SOURCE LINES 26-103
 
 .. code-block:: Python
 
@@ -71,9 +72,7 @@ Horizons, plus 5 synthetic massive planetesimals and 10 massless test particles.
 
         # Add 5 user-defined massive planetesimals in the inner Solar System
         npl = 5
-        density_pl = 3000.0 * sim.KG2MU / sim.M2DU**3
-        m_pl = np.array([6e20, 8e20, 1e21, 3e21, 5e21]) * sim.KG2MU
-        r_pl = (3.0 * m_pl / (4.0 * np.pi * density_pl)) ** (1.0 / 3.0)
+        m_pl = np.array([6e20, 8e20, 1e21, 3e21, 5e21]) * u.kg
 
         sim.add_body(
             name=[f"SemiBody_{i + 1:02d}" for i in range(npl)],
@@ -84,9 +83,7 @@ Horizons, plus 5 synthetic massive planetesimals and 10 massless test particles.
             omega=rng.uniform(0.0, 360.0, npl),
             capm=rng.uniform(0.0, 360.0, npl),
             mass=m_pl,
-            radius=r_pl,
-            Ip=np.full((npl, 3), 0.4),
-            rot=np.zeros((npl, 3)),
+            density=np.full(npl, 3000.0) * u.kg / u.m**3,
         )
 
         # Add 10 massless test particles in the main asteroid belt
@@ -107,9 +104,8 @@ Horizons, plus 5 synthetic massive planetesimals and 10 massless test particles.
             tstop=200.0,
             dt=0.01,
             tstep_out=0.5,
-            dump_cadence=0,
             compute_conservation_values=True,
-            mtiny=1.1 * float(np.max(m_pl)),
+            mtiny=1.1 * m_pl.max(),
         )
 
         # %%
@@ -150,17 +146,17 @@ Horizons, plus 5 synthetic massive planetesimals and 10 massless test particles.
 
     Total registered bodies : 27
     Output frames recorded  : 401 (t = 0.0 to 200.0 yr)
-    Max |dE / E0|           : 3.450e-09
+    Max |dE / E0|           : 3.438e-09
 
 
 
 
-.. GENERATED FROM PYTHON SOURCE LINES 108-110
+.. GENERATED FROM PYTHON SOURCE LINES 104-106
 
 Visualize Orbits, Test-Particle Evolution, and Energy Conservation
 ------------------------------------------------------------------
 
-.. GENERATED FROM PYTHON SOURCE LINES 110-147
+.. GENERATED FROM PYTHON SOURCE LINES 106-143
 
 .. code-block:: Python
 
@@ -216,7 +212,7 @@ Visualize Orbits, Test-Particle Evolution, and Energy Conservation
 
 .. rst-class:: sphx-glr-timing
 
-   **Total running time of the script:** (0 minutes 2.056 seconds)
+   **Total running time of the script:** (0 minutes 0.799 seconds)
 
 
 .. _sphx_glr_download_auto_examples_01-basic_simulations_1.1-solar_system_simulation.py:

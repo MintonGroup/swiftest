@@ -27,7 +27,7 @@ continues bit-for-bit from its last frame with ``restart=True``, or from an earl
 ``restart_from``. This example runs a two-stage integration and verifies seamless trajectory
 continuity across the restart epoch.
 
-.. GENERATED FROM PYTHON SOURCE LINES 11-20
+.. GENERATED FROM PYTHON SOURCE LINES 11-19
 
 .. code-block:: Python
 
@@ -36,7 +36,6 @@ continuity across the restart epoch.
 
     import awkward as ak
     import matplotlib.pyplot as plt
-    import numpy as np
 
     import swiftest
 
@@ -47,13 +46,13 @@ continuity across the restart epoch.
 
 
 
-.. GENERATED FROM PYTHON SOURCE LINES 21-24
+.. GENERATED FROM PYTHON SOURCE LINES 20-23
 
 Stage 1: Initial 50-Year Integration
 ------------------------------------
-``dump_cadence=10`` writes the frames to disk ten at a time.
+The frames are written to disk as the run goes, so a later session can continue from the last of them.
 
-.. GENERATED FROM PYTHON SOURCE LINES 24-66
+.. GENERATED FROM PYTHON SOURCE LINES 23-65
 
 .. code-block:: Python
 
@@ -73,7 +72,7 @@ Stage 1: Initial 50-Year Integration
             capm=10.0,
         )
 
-        sim_stage1.run(tstart=0.0, tstop=50.0, dt=0.05, tstep_out=0.5, dump_cadence=10)
+        sim_stage1.run(tstart=0.0, tstop=50.0, dt=0.05, tstep_out=0.5)
         t_stage1 = ak.to_numpy(sim_stage1.frames.time)
         print(f"Stage 1 frames : {len(t_stage1)} (t = {t_stage1[0]:.1f} -> {t_stage1[-1]:.1f} yr)")
 
@@ -113,12 +112,12 @@ Stage 1: Initial 50-Year Integration
 
 
 
-.. GENERATED FROM PYTHON SOURCE LINES 67-69
+.. GENERATED FROM PYTHON SOURCE LINES 66-68
 
 Verify Continuous Orbital Evolution Across the Restart Epoch
 ------------------------------------------------------------
 
-.. GENERATED FROM PYTHON SOURCE LINES 69-91
+.. GENERATED FROM PYTHON SOURCE LINES 68-90
 
 .. code-block:: Python
 
@@ -159,7 +158,7 @@ Verify Continuous Orbital Evolution Across the Restart Epoch
 
 .. rst-class:: sphx-glr-timing
 
-   **Total running time of the script:** (0 minutes 0.329 seconds)
+   **Total running time of the script:** (0 minutes 0.372 seconds)
 
 
 .. _sphx_glr_download_auto_examples_01-basic_simulations_1.4-restarting_a_simulation.py:

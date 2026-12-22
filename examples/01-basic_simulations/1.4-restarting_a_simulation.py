@@ -13,14 +13,13 @@ import tempfile
 
 import awkward as ak
 import matplotlib.pyplot as plt
-import numpy as np
 
 import swiftest
 
 # %%
 # Stage 1: Initial 50-Year Integration
 # ------------------------------------
-# ``dump_cadence=10`` writes the frames to disk ten at a time.
+# The frames are written to disk as the run goes, so a later session can continue from the last of them.
 
 with tempfile.TemporaryDirectory() as tmpdir:
     sim_stage1 = swiftest.Simulation(simdir=tmpdir, integrator="symba", verbose=False)
@@ -37,7 +36,7 @@ with tempfile.TemporaryDirectory() as tmpdir:
         capm=10.0,
     )
 
-    sim_stage1.run(tstart=0.0, tstop=50.0, dt=0.05, tstep_out=0.5, dump_cadence=10)
+    sim_stage1.run(tstart=0.0, tstop=50.0, dt=0.05, tstep_out=0.5)
     t_stage1 = ak.to_numpy(sim_stage1.frames.time)
     print(f"Stage 1 frames : {len(t_stage1)} (t = {t_stage1[0]:.1f} -> {t_stage1[-1]:.1f} yr)")
 

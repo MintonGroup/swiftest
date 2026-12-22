@@ -72,7 +72,7 @@ We construct a flattened oblate body (units: km, days, kg) and compute its unnor
     a0, e0, inc0 = 400.0, 0.05, 15.0  # km, -, deg
 
     with tempfile.TemporaryDirectory() as tmpdir:
-        sim_j2 = swiftest.Simulation(simdir=f"{tmpdir}/j2", DU2M=1e3, TU="d", MU="kg", integrator="symba", verbose=False)
+        sim_j2 = swiftest.Simulation(simdir=f"{tmpdir}/j2", DU="km", TU="d", MU="kg", integrator="symba", verbose=False)
         sim_j2.add_body(
             name="OblateBody",
             mass=cb_mass,
@@ -83,9 +83,9 @@ We construct a flattened oblate body (units: km, days, kg) and compute its unnor
             j2rp2=j2rp2,
         )
         sim_j2.add_body(name="Orbiter", a=a0, e=e0, inc=inc0, capom=0.0, omega=0.0, capm=0.0)
-        sim_j2.run(tstart=0.0, tstop=30.0, dt=0.01, tstep_out=0.2, dump_cadence=0)
+        sim_j2.run(tstart=0.0, tstop=30.0, dt=0.01, tstep_out=0.2)
 
-        sim_sh = swiftest.Simulation(simdir=f"{tmpdir}/sh", DU2M=1e3, TU="d", MU="kg", integrator="symba", verbose=False)
+        sim_sh = swiftest.Simulation(simdir=f"{tmpdir}/sh", DU="km", TU="d", MU="kg", integrator="symba", verbose=False)
         sim_sh.add_body(
             name="OblateBody",
             mass=cb_mass,
@@ -96,7 +96,7 @@ We construct a flattened oblate body (units: km, days, kg) and compute its unnor
             c_lm=c_lm,
         )
         sim_sh.add_body(name="Orbiter", a=a0, e=e0, inc=inc0, capom=0.0, omega=0.0, capm=0.0)
-        sim_sh.run(tstart=0.0, tstop=30.0, dt=0.01, tstep_out=0.2, dump_cadence=0)
+        sim_sh.run(tstart=0.0, tstop=30.0, dt=0.01, tstep_out=0.2)
 
         tr_j2 = sim_j2.trajectory("Orbiter", compute_elements=True)
         tr_sh = sim_sh.trajectory("Orbiter", compute_elements=True)
@@ -137,7 +137,7 @@ We construct a flattened oblate body (units: km, days, kg) and compute its unnor
 
     Analytical dOmega/dt        : -4.349 deg/day
     Analytical domega/dt        : +8.251 deg/day
-    Max |j2rp2 - c_lm| angle err: 2.437e-06 deg
+    Max |j2rp2 - c_lm| angle err: 3.399e-09 deg
 
 
 
@@ -189,7 +189,7 @@ Visualize Nodal Regression and Apsidal Advance
 
 .. rst-class:: sphx-glr-timing
 
-   **Total running time of the script:** (0 minutes 0.562 seconds)
+   **Total running time of the script:** (0 minutes 0.403 seconds)
 
 
 .. _sphx_glr_download_auto_examples_03-non_keplerian_forces_3.2-oblate_central_body_j2.py:
