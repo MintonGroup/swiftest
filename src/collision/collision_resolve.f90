@@ -460,6 +460,7 @@ contains
                plnew%emissivity = pl%emissivity(ibiggest)
                plnew%rot_k = pl%rot_k(ibiggest)
                plnew%gamma = pl%gamma(ibiggest)
+               plnew%heat_capacity = pl%heat_capacity(ibiggest)
             end if
 
             do i = 1, nfrag
@@ -521,6 +522,7 @@ contains
                   plnew%emissivity(2:nfrag) = pl%emissivity(irunner)
                   plnew%rot_k(2:nfrag) = pl%rot_k(irunner)
                   plnew%gamma(2:nfrag) = pl%gamma(irunner)
+                  plnew%heat_capacity(2:nfrag) = pl%heat_capacity(irunner)
                end if
                call plnew%info(1)%copy(pl%info(ibiggest))
                if (nfrag >= 2) call plnew%info(2)%copy(pl%info(irunner))

@@ -118,6 +118,8 @@ contains
          if (param%lext_pert) call swiftest_ext_pert_setup(ext_pert_child, nbody_system, param)
          if (param%lyarkovsky_schach) call swiftest_radiation_check_eclipse_sources(nbody_system, param)
          if (param%lradiation .or. param%lyarkovsky) call swiftest_radiation_check_sources(nbody_system, param)
+         ! Set up the thermal states that the initial conditions do not have, at the start time
+         if (param%lyarkovsky) call swiftest_yarkovsky_thermal_step(nbody_system, param)
 #ifdef COARRAY
          ! Distribute test particles to the various images
          if (param%lcoarray) call nbody_system%coarray_distribute(param)

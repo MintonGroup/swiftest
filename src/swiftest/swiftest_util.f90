@@ -256,9 +256,11 @@ contains
          call util_append(self%emissivity, source%emissivity, lsource_mask=lsource_mask)
          call util_append(self%rot_k, source%rot_k, lsource_mask=lsource_mask)
          call util_append(self%gamma, source%gamma, lsource_mask=lsource_mask)
+         call util_append(self%heat_capacity, source%heat_capacity, lsource_mask=lsource_mask)
          call util_append(self%luminosity, source%luminosity, lsource_mask=lsource_mask)
          call util_append(self%Ip, source%Ip, lsource_mask=lsource_mask)
          call util_append(self%rot, source%rot, lsource_mask=lsource_mask)
+         call util_append(self%thermal, source%thermal, lsource_mask=lsource_mask)
          call util_append(self%k2, source%k2, lsource_mask=lsource_mask)
          call util_append(self%Q, source%Q, lsource_mask=lsource_mask)
          call util_append(self%tlag, source%tlag, lsource_mask=lsource_mask)
@@ -302,7 +304,9 @@ contains
          call util_append(self%emissivity, source%emissivity, lsource_mask=lsource_mask)
          call util_append(self%rot_k, source%rot_k, lsource_mask=lsource_mask)
          call util_append(self%gamma, source%gamma, lsource_mask=lsource_mask)
+         call util_append(self%heat_capacity, source%heat_capacity, lsource_mask=lsource_mask)
          call util_append(self%rot, source%rot, lsource_mask=lsource_mask)
+         call util_append(self%thermal, source%thermal, lsource_mask=lsource_mask)
          call util_append(self%tau_a, source%tau_a, lsource_mask=lsource_mask)
 
          call swiftest_util_append_body(self, source, lsource_mask)
@@ -872,12 +876,14 @@ contains
       if (allocated(self%emissivity)) deallocate(self%emissivity)
       if (allocated(self%rot_k)) deallocate(self%rot_k)
       if (allocated(self%gamma)) deallocate(self%gamma)
+      if (allocated(self%heat_capacity)) deallocate(self%heat_capacity)
       if (allocated(self%luminosity)) deallocate(self%luminosity)
       if (allocated(self%rbeg)) deallocate(self%rbeg)
       if (allocated(self%rend)) deallocate(self%rend)
       if (allocated(self%vbeg)) deallocate(self%vbeg)
       if (allocated(self%Ip)) deallocate(self%Ip)
       if (allocated(self%rot)) deallocate(self%rot)
+      if (allocated(self%thermal)) deallocate(self%thermal)
       if (allocated(self%k2)) deallocate(self%k2)
       if (allocated(self%Q)) deallocate(self%Q)
       if (allocated(self%tlag)) deallocate(self%tlag)
@@ -1024,7 +1030,9 @@ contains
       if (allocated(self%emissivity)) deallocate(self%emissivity)
       if (allocated(self%rot_k)) deallocate(self%rot_k)
       if (allocated(self%gamma)) deallocate(self%gamma)
+      if (allocated(self%heat_capacity)) deallocate(self%heat_capacity)
       if (allocated(self%rot)) deallocate(self%rot)
+      if (allocated(self%thermal)) deallocate(self%thermal)
       if (allocated(self%tau_a)) deallocate(self%tau_a)
 
       call swiftest_util_dealloc_body(self)
@@ -1156,9 +1164,11 @@ contains
             call util_fill(keeps%emissivity, inserts%emissivity, lfill_list)
             call util_fill(keeps%rot_k,      inserts%rot_k,      lfill_list)
             call util_fill(keeps%gamma,      inserts%gamma,      lfill_list)
+            call util_fill(keeps%heat_capacity,      inserts%heat_capacity,      lfill_list)
             call util_fill(keeps%luminosity, inserts%luminosity, lfill_list)
             call util_fill(keeps%Ip,      inserts%Ip,      lfill_list)
             call util_fill(keeps%rot,     inserts%rot,     lfill_list)
+            call util_fill(keeps%thermal, inserts%thermal, lfill_list)
             call util_fill(keeps%k2,      inserts%k2,      lfill_list)
             call util_fill(keeps%Q,       inserts%Q,       lfill_list)
             call util_fill(keeps%tlag,    inserts%tlag,    lfill_list)
@@ -1200,7 +1210,9 @@ contains
             call util_fill(keeps%emissivity, inserts%emissivity, lfill_list)
             call util_fill(keeps%rot_k, inserts%rot_k, lfill_list)
             call util_fill(keeps%gamma, inserts%gamma, lfill_list)
+            call util_fill(keeps%heat_capacity, inserts%heat_capacity, lfill_list)
             call util_fill(keeps%rot, inserts%rot, lfill_list)
+            call util_fill(keeps%thermal, inserts%thermal, lfill_list)
             call util_fill(keeps%tau_a, inserts%tau_a, lfill_list)
 
             call swiftest_util_fill_body(keeps, inserts, lfill_list)
@@ -2560,9 +2572,11 @@ contains
       call util_resize(self%emissivity, nnew)
       call util_resize(self%rot_k, nnew)
       call util_resize(self%gamma, nnew)
+      call util_resize(self%heat_capacity, nnew)
       call util_resize(self%luminosity, nnew)
       call util_resize(self%Ip, nnew)
       call util_resize(self%rot, nnew)
+      if (allocated(self%thermal)) call util_resize(self%thermal, nnew)
       call util_resize(self%k2, nnew)
       call util_resize(self%Q, nnew)
       call util_resize(self%tlag, nnew)
@@ -2601,7 +2615,9 @@ contains
       if (allocated(self%emissivity)) call util_resize(self%emissivity, nnew)
       if (allocated(self%rot_k)) call util_resize(self%rot_k, nnew)
       if (allocated(self%gamma)) call util_resize(self%gamma, nnew)
+      if (allocated(self%heat_capacity)) call util_resize(self%heat_capacity, nnew)
       if (allocated(self%rot)) call util_resize(self%rot, nnew)
+      if (allocated(self%thermal)) call util_resize(self%thermal, nnew)
       if (allocated(self%tau_a)) call util_resize(self%tau_a, nnew)
 
       return
@@ -2917,6 +2933,7 @@ contains
       if (allocated(self%emissivity)) deallocate(self%emissivity)
       if (allocated(self%rot_k)) deallocate(self%rot_k)
       if (allocated(self%gamma)) deallocate(self%gamma)
+      if (allocated(self%heat_capacity)) deallocate(self%heat_capacity)
       if (allocated(self%luminosity)) deallocate(self%luminosity)
       if (allocated(self%k2)) deallocate(self%k2)
       if (allocated(self%Q)) deallocate(self%Q)
@@ -3035,7 +3052,7 @@ contains
 
 
    module subroutine swiftest_util_upsert_body_registry(self, id, info, albedo, emissivity, rot_k, gamma, k2, Q, tlag, &
-                                                        luminosity)
+                                                        luminosity, heat_capacity)
       !! author: David A. Minton
       !!
       !! Inserts a body into the registry, or updates it if its id is already there, growing the
@@ -3064,6 +3081,8 @@ contains
          !! Tidal time lag of the body in simulation time units
       real(DP), optional,            intent(in)    :: luminosity
          !! Luminosity of the body
+      real(DP), optional,            intent(in)    :: heat_capacity
+         !! Specific heat capacity of the body for the Yarkovsky thermal model
       ! Internals
       integer(I4B) :: idx, new_cap, i
       integer(I4B),                 dimension(:), allocatable :: id_tmp
@@ -3107,6 +3126,10 @@ contains
             call move_alloc(r_tmp, self%gamma)
 
             allocate(r_tmp(new_cap)); r_tmp = 0.0_DP
+            if (self%n > 0) r_tmp(1:self%n) = self%heat_capacity(1:self%n)
+            call move_alloc(r_tmp, self%heat_capacity)
+
+            allocate(r_tmp(new_cap)); r_tmp = 0.0_DP
             if (self%n > 0) r_tmp(1:self%n) = self%k2(1:self%n)
             call move_alloc(r_tmp, self%k2)
 
@@ -3131,6 +3154,7 @@ contains
       if (present(emissivity)) self%emissivity(idx) = emissivity
       if (present(rot_k))      self%rot_k(idx)      = rot_k
       if (present(gamma))      self%gamma(idx)      = gamma
+      if (present(heat_capacity)) self%heat_capacity(idx) = heat_capacity
       if (present(luminosity)) self%luminosity(idx) = luminosity
       if (present(k2))         self%k2(idx)         = k2
       if (present(Q))          self%Q(idx)          = Q
@@ -3167,18 +3191,19 @@ contains
       class(swiftest_pl),           intent(in)    :: pl !! Swiftest massive body object to record
       class(swiftest_parameters),   intent(in)    :: param !! Current run configuration parameters
       integer(I4B) :: i
-      real(DP) :: alb, emis, rk, gam, k2v, qv, tlagv, lumv
+      real(DP) :: alb, emis, rk, gam, cp, k2v, qv, tlagv, lumv
 
       if (pl%nbody <= 0) return
       do i = 1, pl%nbody
          alb = 0.0_DP; emis = 0.0_DP; rk = 0.0_DP; gam = 0.0_DP; k2v = 0.0_DP; qv = 0.0_DP; tlagv = 0.0_DP
-         lumv = 0.0_DP
+         lumv = 0.0_DP; cp = 0.0_DP
          if (allocated(pl%luminosity)) lumv = pl%luminosity(i)
          if (param%lthermal_pl) then
             if (allocated(pl%albedo))     alb  = pl%albedo(i)
             if (allocated(pl%emissivity)) emis = pl%emissivity(i)
             if (allocated(pl%rot_k))      rk   = pl%rot_k(i)
             if (allocated(pl%gamma))      gam  = pl%gamma(i)
+            if (allocated(pl%heat_capacity)) cp = pl%heat_capacity(i)
          end if
          if (param%ltides) then
             if (allocated(pl%k2)) k2v = pl%k2(i)
@@ -3187,7 +3212,7 @@ contains
          end if
          call self%body_registry%upsert(pl%id(i), pl%info(i), &
                                         albedo=alb, emissivity=emis, rot_k=rk, gamma=gam, k2=k2v, Q=qv, tlag=tlagv, &
-                                        luminosity=lumv)
+                                        luminosity=lumv, heat_capacity=cp)
       end do
    end subroutine swiftest_util_record_pl_system
 
@@ -3206,7 +3231,8 @@ contains
          if (allocated(tp%albedo)) then
             ! Thermal properties of test particles with physical properties (#218)
             call self%body_registry%upsert(tp%id(i), tp%info(i), albedo=tp%albedo(i), emissivity=tp%emissivity(i), &
-                                           rot_k=tp%rot_k(i), gamma=tp%gamma(i))
+                                           rot_k=tp%rot_k(i), gamma=tp%gamma(i), &
+                                           heat_capacity=tp%heat_capacity(i))
          else
             call self%body_registry%upsert(tp%id(i), tp%info(i))
          end if
@@ -3791,10 +3817,17 @@ contains
          allocate(self%emissivity(n))
          allocate(self%rot_k(n))
          allocate(self%gamma(n))
+         allocate(self%heat_capacity(n))
          self%albedo(:) = 0.0_DP
          self%emissivity(:) = 0.0_DP
          self%rot_k(:) = 0.0_DP
          self%gamma(:) = 0.0_DP
+         self%heat_capacity(:) = 0.0_DP
+      end if
+      ! The thermal state starts unset (surface layer of zero thickness) and is set up at its first step
+      if (param%lyarkovsky .and. (param%iyarkovsky_model == YARKOVSKY_MODEL_VOKROUHLICKY)) then
+         allocate(self%thermal(THERMAL_U - 1 + param%yarkovsky_nlayer, n))
+         self%thermal(:,:) = 0.0_DP
       end if
 
       return
@@ -3828,6 +3861,7 @@ contains
          allocate(self%emissivity(n))
          allocate(self%rot_k(n))
          allocate(self%gamma(n))
+         allocate(self%heat_capacity(n))
          allocate(self%rot(NDIM, n))
          self%radius(:) = 0.0_DP
          self%density(:) = 0.0_DP
@@ -3835,7 +3869,12 @@ contains
          self%emissivity(:) = 0.0_DP
          self%rot_k(:) = 0.0_DP
          self%gamma(:) = 0.0_DP
+         self%heat_capacity(:) = 0.0_DP
          self%rot(:,:) = 0.0_DP
+         if (param%lyarkovsky .and. (param%iyarkovsky_model == YARKOVSKY_MODEL_VOKROUHLICKY)) then
+            allocate(self%thermal(THERMAL_U - 1 + param%yarkovsky_nlayer, n))
+            self%thermal(:,:) = 0.0_DP
+         end if
       end if
       if (param%ltp_migration) then
          allocate(self%tau_a(n))
@@ -4245,11 +4284,13 @@ contains
          call util_sort_rearrange(pl%emissivity, ind, npl)
          call util_sort_rearrange(pl%rot_k,      ind, npl)
          call util_sort_rearrange(pl%gamma,      ind, npl)
+         call util_sort_rearrange(pl%heat_capacity,      ind, npl)
          call util_sort_rearrange(pl%luminosity, ind, npl)
          call util_sort_rearrange(pl%rbeg,    ind, npl)
          call util_sort_rearrange(pl%vbeg,    ind, npl)
          call util_sort_rearrange(pl%Ip,      ind, npl)
          call util_sort_rearrange(pl%rot,     ind, npl)
+         call util_sort_rearrange(pl%thermal, ind, npl)
          call util_sort_rearrange(pl%k2,      ind, npl)
          call util_sort_rearrange(pl%Q,       ind, npl)
          call util_sort_rearrange(pl%tlag,    ind, npl)
@@ -4286,7 +4327,9 @@ contains
          call util_sort_rearrange(tp%emissivity, ind, ntp)
          call util_sort_rearrange(tp%rot_k, ind, ntp)
          call util_sort_rearrange(tp%gamma, ind, ntp)
+         call util_sort_rearrange(tp%heat_capacity, ind, ntp)
          call util_sort_rearrange(tp%rot, ind, ntp)
+         call util_sort_rearrange(tp%thermal, ind, ntp)
          call util_sort_rearrange(tp%tau_a, ind, ntp)
 
          if (allocated(tp%k_pltp)) deallocate(tp%k_pltp)
@@ -4474,11 +4517,13 @@ contains
             call util_spill(keeps%emissivity, discards%emissivity, lspill_list, ldestructive)
             call util_spill(keeps%rot_k,      discards%rot_k,      lspill_list, ldestructive)
             call util_spill(keeps%gamma,      discards%gamma,      lspill_list, ldestructive)
+            call util_spill(keeps%heat_capacity,      discards%heat_capacity,      lspill_list, ldestructive)
             call util_spill(keeps%luminosity, discards%luminosity, lspill_list, ldestructive)
             call util_spill(keeps%rend,    discards%rend,    lspill_list, ldestructive)
             call util_spill(keeps%vbeg,    discards%vbeg,    lspill_list, ldestructive)
             call util_spill(keeps%Ip,      discards%Ip,      lspill_list, ldestructive)
             call util_spill(keeps%rot,     discards%rot,     lspill_list, ldestructive)
+            call util_spill(keeps%thermal, discards%thermal, lspill_list, ldestructive)
             call util_spill(keeps%k2,      discards%k2,      lspill_list, ldestructive)
             call util_spill(keeps%Q,       discards%Q,       lspill_list, ldestructive)
             call util_spill(keeps%tlag,    discards%tlag,    lspill_list, ldestructive)
@@ -4523,7 +4568,9 @@ contains
             call util_spill(keeps%emissivity, discards%emissivity, lspill_list, ldestructive)
             call util_spill(keeps%rot_k, discards%rot_k, lspill_list, ldestructive)
             call util_spill(keeps%gamma, discards%gamma, lspill_list, ldestructive)
+            call util_spill(keeps%heat_capacity, discards%heat_capacity, lspill_list, ldestructive)
             call util_spill(keeps%rot, discards%rot, lspill_list, ldestructive)
+            call util_spill(keeps%thermal, discards%thermal, lspill_list, ldestructive)
             call util_spill(keeps%tau_a, discards%tau_a, lspill_list, ldestructive)
             call swiftest_util_spill_body(keeps, discards, lspill_list, ldestructive)
          class default

@@ -175,6 +175,7 @@ module swiftest
       real(DP),                     dimension(:),   allocatable :: emissivity
       real(DP),                     dimension(:),   allocatable :: rot_k
       real(DP),                     dimension(:),   allocatable :: gamma
+      real(DP),                     dimension(:),   allocatable :: heat_capacity
       real(DP),                     dimension(:),   allocatable :: k2
       real(DP),                     dimension(:),   allocatable :: Q
       real(DP),                     dimension(:),   allocatable :: tlag
@@ -418,6 +419,9 @@ module swiftest
          !! Constant based on rotation rate for yarkovsky calculations
       real(DP),                dimension(:),   allocatable :: gamma
          !! Thermal inertia for Yarkovsky calculations
+      real(DP),                dimension(:),   allocatable :: heat_capacity
+         !! Specific heat capacity for the Yarkovsky thermal model (units DU**2 / TU**2 per kelvin; 0 means the run's
+         !! YARKOVSKY_RHO_CP sets the volumetric heat capacity)
       real(DP),                dimension(:),   allocatable :: luminosity
          !! Luminosity (units MU DU**2 / TU**3); a body with a positive luminosity is a light source for the radiation forces
       real(DP),                dimension(:,:), allocatable :: rbeg
@@ -434,6 +438,9 @@ module swiftest
          !! Unitless principal moments of inertia (I1, I2, I3) / (MR**2). Principal axis rotation assumed.
       real(DP),                dimension(:,:), allocatable :: rot
          !! Body rotation vector in inertial coordinate frame (units deg / TU)
+      real(DP),                dimension(:,:), allocatable :: thermal
+         !! Thermal state for the Yarkovsky force, (YARKOVSKY_NTHERMAL, n): the layout is given by the THERMAL_* rows. Allocated
+         !! only for the VOKROUHLICKY model
       real(DP),                dimension(:),   allocatable :: k2
          !! Tidal Love number
       real(DP),                dimension(:),   allocatable :: Q
@@ -557,8 +564,12 @@ module swiftest
          !! Yarkovsky efficiency factor (as rot_k of swiftest_pl)
       real(DP),     dimension(:),   allocatable :: gamma
          !! Thermal inertia
+      real(DP),     dimension(:),   allocatable :: heat_capacity
+         !! Specific heat capacity (as heat_capacity of swiftest_body)
       real(DP),     dimension(:,:), allocatable :: rot
          !! Spin vector (degrees / time unit)
+      real(DP),     dimension(:,:), allocatable :: thermal
+         !! Thermal state for the Yarkovsky force, as thermal of swiftest_pl
       real(DP),     dimension(:),   allocatable :: tau_a
          !! Migration timescale: the e-folding time of the semimajor axis under the drag -v / (2 tau_a), inward when
          !! positive and outward when negative; zero for none. Allocated only when param%ltp_migration is set
@@ -880,6 +891,8 @@ module swiftest
          !! Work array that holds the other accelerations while a ledger process computes its own
       integer(I4B) :: ledger_id_yarkovsky = 0
          !! Cached ledger index of "yarkovsky" (0 until first looked up), so the step does not search names
+      real(DP) :: thermal_t = -huge(1.0_DP)
+         !! Time to which the thermal states of the bodies were last advanced (none until it is set)
       integer(I4B) :: ledger_id_user_force = 0
          !! Cached ledger index of "user_force"
       integer(I4B) :: ledger_id_radiation = 0
@@ -2771,7 +2784,7 @@ module swiftest
       end subroutine swiftest_spin_finish_pending
 
       module subroutine swiftest_yarkovsky_accel(nbody_system, param, t, n, lmask, mass, radius, r, v, rot, emissivity, &
-                                                 gamma, albedo, rot_k, rpl, vpl, acc)
+                                                 gamma, heat_capacity, albedo, rot_k, rpl, vpl, thermal, acc)
          implicit none
          class(swiftest_nbody_system), intent(in)    :: nbody_system
             !! Swiftest nbody system object
@@ -2783,15 +2796,25 @@ module swiftest
             !! Number of bodies
          logical,  dimension(:),       intent(in)    :: lmask
             !! Bodies to include
-         real(DP), dimension(:),       intent(in)    :: mass, radius, emissivity, gamma, albedo, rot_k
+         real(DP), dimension(:),       intent(in)    :: mass, radius, emissivity, gamma, heat_capacity, albedo, rot_k
             !! Physical and thermal properties of each body
          real(DP), dimension(:,:),     intent(in)    :: r, v, rot
             !! Positions and velocities relative to the central body, and spin vectors (degrees per TU)
          real(DP), dimension(:,:),     intent(in)    :: rpl, vpl
             !! Positions and velocities of the massive bodies relative to the central body
+         real(DP), dimension(:,:), allocatable, intent(in) :: thermal
+            !! Thermal states of the bodies (not allocated for the VERAS model)
          real(DP), dimension(:,:),     intent(inout) :: acc
             !! Accelerations, to which the Yarkovsky accelerations are added
       end subroutine swiftest_yarkovsky_accel
+
+      module subroutine swiftest_yarkovsky_thermal_step(nbody_system, param)
+         implicit none
+         class(swiftest_nbody_system), intent(inout) :: nbody_system
+            !! Swiftest nbody system object
+         class(swiftest_parameters),   intent(in)    :: param
+            !! Current run configuration parameters
+      end subroutine swiftest_yarkovsky_thermal_step
 
       module subroutine swiftest_radiation_sources(nbody_system, t, lexclude_cb, nsrc, rsrc, lum, radius, rpl, vpl, vsrc, &
                                                    src_id, gm_src)
@@ -3911,7 +3934,7 @@ module swiftest
       end function swiftest_util_find_body_registry
 
       module subroutine swiftest_util_upsert_body_registry(self, id, info, albedo, emissivity, rot_k, gamma, k2, Q, tlag, &
-                                                           luminosity)
+                                                           luminosity, heat_capacity)
          implicit none
          class(swiftest_body_registry), intent(inout) :: self
             !! Body registry object
@@ -3935,6 +3958,8 @@ module swiftest
             !! Tidal time lag of the body in simulation time units (left unchanged if absent)
          real(DP), optional,            intent(in)    :: luminosity
             !! Luminosity of the body
+         real(DP), optional,            intent(in)    :: heat_capacity
+            !! Specific heat capacity of the body for the Yarkovsky thermal model (left unchanged if absent)
       end subroutine swiftest_util_upsert_body_registry
 
       module subroutine swiftest_util_record_cb_system(self, param)
