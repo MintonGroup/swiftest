@@ -270,11 +270,11 @@ def test_fast_path_solar_system_defaults(tmp_path, monkeypatch, integrator, lrot
 def test_fast_path_restart(tmp_path, monkeypatch, integrator):
     """A run restarted from a frame takes the same steps, bit for bit, as the run straight through."""
     full = _solar_system(tmp_path / "full", integrator, monkeypatch, True, True)
+    # The frames of the run straight through, read before the restart replaces the files they are read from
+    ds_full = full.to_xarray("data", compute_elements=False)
     restart = swiftest.Simulation(simdir=tmp_path / "full", read_data=True, verbose=False)
     restart.run(restart_from=5)
     assert _fast_steps(restart.simdir) > 0
-    # the restarted run replaced the frames after the 5th; the full run's are in memory
-    ds_full = full.to_xarray("data", compute_elements=False)
     ds_restart = restart.to_xarray("data", compute_elements=False)
     for v in ("rh", "vh", "rot"):
         np.testing.assert_array_equal(ds_restart[v].values, ds_full[v].values, err_msg=v)
@@ -433,11 +433,12 @@ def test_fast_path_test_particles(tmp_path, monkeypatch, integrator):
     _assert_fast(fast.simdir, integrator, 4000 - 10 - 2)
     _compare(fast, normal, rtol=1e-9)
 
+    # The frames of the run straight through, read before the restart replaces the files they are read from
+    ds_f = fast.to_xarray("data", compute_elements=False)
     monkeypatch.setenv("SWIFTEST_FAST_PATH", "1")
     restart = swiftest.Simulation(simdir=tmp_path / "fast", read_data=True, verbose=False)
     restart.run(restart_from=5)
     assert _fast_steps(restart.simdir) > 0
-    ds_f = fast.to_xarray("data", compute_elements=False)
     ds_restart = restart.to_xarray("data", compute_elements=False)
     for v in ("rh", "vh"):
         np.testing.assert_array_equal(ds_restart[v].values, ds_f[v].values, err_msg=v)
@@ -586,11 +587,12 @@ def test_fast_path_test_particles_oblate_central_body(tmp_path, monkeypatch, int
     _assert_fast(fast.simdir, integrator, 2000 - 10 - 2)
     _compare(fast, normal, rtol=1e-9)
 
+    # The frames of the run straight through, read before the restart replaces the files they are read from
+    ds_f = fast.to_xarray("data", compute_elements=False)
     monkeypatch.setenv("SWIFTEST_FAST_PATH", "1")
     restart = swiftest.Simulation(simdir=tmp_path / "fast", read_data=True, verbose=False)
     restart.run(restart_from=5)
     assert _fast_steps(restart.simdir) > 0
-    ds_f = fast.to_xarray("data", compute_elements=False)
     ds_restart = restart.to_xarray("data", compute_elements=False)
     for v in ("rh", "vh"):
         np.testing.assert_array_equal(ds_restart[v].values, ds_f[v].values, err_msg=v)
