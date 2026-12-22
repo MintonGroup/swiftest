@@ -498,9 +498,12 @@ def test_coarray_tp_damping_parity(tmp_path: Path, caf_exe: Path) -> None:
 
 
 def _jupiter_impactors(simdir: Path, *, coarray: bool) -> swiftest.Simulation:
-    """Sun and Jupiter, with test particles that start sunward of Jupiter and fall onto it at staggered times."""
-    sim = swiftest.Simulation(simdir=str(simdir), integrator="whm", general_relativity=False, rotation=False,
-                              verbose=False)  # fmt: skip
+    """
+    Sun and Jupiter, with test particles that start sunward of Jupiter and fall onto it at staggered times, from 0.15 to
+    0.75 days. The speeds are in AU/day, so the time unit is the day: in years, Jupiter fell into the Sun.
+    """
+    sim = swiftest.Simulation(simdir=str(simdir), integrator="whm", MU="Msun", DU="AU", TU="d", general_relativity=False,
+                              rotation=False, verbose=False)  # fmt: skip
     sim.add_body(name="Sun", mass=1.0, radius=0.00465, rh=[0.0, 0.0, 0.0], vh=[0.0, 0.0, 0.0])
     rj = np.array([5.2, 0.0, 0.0])
     vj = np.array([0.0, np.sqrt(2.959122e-4 * (1 + 9.5479e-4) / 5.2), 0.0])
@@ -508,7 +511,7 @@ def _jupiter_impactors(simdir: Path, *, coarray: bool) -> swiftest.Simulation:
     off = np.linspace(0.002, 0.006, 8)
     sim.add_body(name=[f"imp{i}" for i in range(8)], rh=[rj - [o, 0.0, 0.0] for o in off],
                  vh=[vj + [0.002, 0.0, 0.0] for _ in off])  # fmt: skip
-    sim.set_parameter(tstop=4.0, dt=0.01, istep_out=100, dump_cadence=1, rmin=0.005, rmax=40.0, coarray=coarray)
+    sim.set_parameter(tstop=1.0, dt=0.0025, istep_out=100, dump_cadence=1, rmin=0.005, rmax=40.0, coarray=coarray)
     sim.save()
     return sim
 
@@ -561,14 +564,14 @@ def test_coarray_collision_records_across_restart(tmp_path: Path, caf_exe: Path)
     """A Coarray run restarted partway keeps every image's collisions, and the new ones get ids not used before."""
     _jupiter_impactors(tmp_path / "serial", coarray=False).run()
     sim = _jupiter_impactors(tmp_path / "coarray", coarray=True)
-    sim.set_parameter(tstop=2.0)
+    sim.set_parameter(tstop=0.5)
     sim.save()
     _run_caf(caf_exe, tmp_path / "coarray", "whm", num_images=4)
     first = _collision_records(tmp_path / "coarray")
     assert first.sizes["collision_id"] > 0
 
     reloaded = swiftest.Simulation(simdir=str(tmp_path / "coarray"), read_data=True, verbose=False)
-    reloaded.set_parameter(tstop=4.0, restart=True)
+    reloaded.set_parameter(tstop=1.0, restart=True)
     reloaded.save()
     _run_caf(caf_exe, tmp_path / "coarray", "whm", num_images=4)
 
