@@ -808,14 +808,7 @@ class Simulation:
             if not table_path.is_file():
                 raise FileNotFoundError(f"YORP table file does not exist at {table_path}")
 
-        if "DT" not in self.param or self.param["DT"] is None:
-            dt = self.suggest_dt()
-            if self.param.get("TSTOP") is not None and self.param["TSTOP"] < self.param.get("TSTART", self.param.get("T0", 0.0)):
-                dt = -dt  # A tstop before tstart runs backward
-            _log.info(f"No step size was set: using dt = {dt:.6g} {self.TU_name}, 1/20 of the shortest orbital period", verbose)
-            self.set_parameter(dt=dt, verbose=False, _verbose_call_only=True)
-        if getattr(self, "_pending_tstep_out", None) is not None:
-            self.set_parameter(tstep_out=self._pending_tstep_out, verbose=False, _verbose_call_only=True)
+        self._resolve_step_size(verbose=verbose)
 
         # Save initial conditions
         if not self.restart:
@@ -1388,6 +1381,12 @@ class Simulation:
             return {}
         if istep_out is not None and tstep_out is not None:
             raise ValueError("Give istep_out or tstep_out, not both")
+        if istep_out is not None:
+            # An explicit istep_out replaces a tstep_out waiting for the step size
+            self._pending_tstep_out = None
+        elif tstep_out is None and dt is not None and getattr(self, "_pending_tstep_out", None) is not None:
+            # A tstep_out given before the step size was known applies now that it is
+            tstep_out = self._pending_tstep_out
 
         update_list = []
 
@@ -1481,6 +1480,24 @@ class Simulation:
         time_dict = self.get_simulation_time(update_list, verbose=verbose)
 
         return time_dict
+
+    def _resolve_step_size(self, verbose: bool | None = None) -> None:
+        """
+        Choose the step size if none was set, and turn a tstep_out given before it was known into istep_out.
+
+        Parameters
+        ----------
+        verbose : bool, optional
+            Report the step size chosen. Defaults to the simulation's verbosity.
+        """
+        if "DT" not in self.param or self.param["DT"] is None:
+            dt = self.suggest_dt()
+            if self.param.get("TSTOP") is not None and self.param["TSTOP"] < self.param.get("TSTART", self.param.get("T0", 0.0)):
+                dt = -dt  # A tstop before tstart runs backward
+            _log.info(f"No step size was set: using dt = {dt:.6g} {self.TU_name}, 1/20 of the shortest orbital period", verbose)
+            self.set_parameter(dt=dt, verbose=False, _verbose_call_only=True)
+        if getattr(self, "_pending_tstep_out", None) is not None:
+            self.set_parameter(tstep_out=self._pending_tstep_out, verbose=False, _verbose_call_only=True)
 
     @staticmethod
     def _steps_per_output(tstep_out: float, dt: float) -> int:
@@ -6791,6 +6808,14 @@ class Simulation:
         if param_file is None:
             param_file = self.param_file
         param_is_own = param is None
+        # A tstep_out still waiting for the step size (set_parameter(dt=...) resolves it, and run() chooses a step size
+        # if none was set) cannot be written: the saved file would write a frame every step
+        if param_is_own and getattr(self, "_pending_tstep_out", None) is not None:
+            _warn.warn(
+                f"tstep_out = {self._pending_tstep_out} is not in the saved parameter file, which writes a frame every "
+                f"{self.param.get('ISTEP_OUT', 1)} step(s): no step size is set yet. Set dt before saving, or give "
+                f"istep_out instead."
+            )
         # A nested run needs its external perturber simulation written, with this system in it as the host, and
         # EXT_PERT_HOST_ID and EXT_PERT_NSUB set, so that the saved files run as they are (from the command line, or on
         # several Coarray images)
