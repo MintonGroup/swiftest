@@ -324,6 +324,14 @@ contains
       real(DP), dimension(NDIM) :: dx
       character(len=STRMAX) :: idstr, timestr, message
       logical, allocatable, dimension(:) :: ldiscard
+      logical :: lpl
+         !! The bodies are the massive bodies, so that each is left out of the Hill-sphere test against itself
+
+      lpl = .false.
+      select type(body)
+      class is (swiftest_pl)
+         lpl = .true.
+      end select
 
       associate(cb => nbody_system%cb, &
                 nbody => body%nbody, &
@@ -340,6 +348,7 @@ contains
                   ! Check to make sure the body isn't too close to any of the planets, as this case will be handled elsewhere
                   ih = 1
                   do j = 1, npl
+                     if (lpl .and. (j == i)) cycle
                      dx(:) = body%rh(:, i) - pl%rh(:, j)
                      r2 = dot_product(dx(:), dx(:))
                      if (r2 <= (pl%rhill(j))**2) ih = 0
