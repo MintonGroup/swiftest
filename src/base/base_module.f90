@@ -262,6 +262,10 @@ module base
       integer(I4B) :: ext_pert_host_id = -1
          !! Id, in the external perturber simulation, of the body that stands for this whole system (its barycenter, with
          !! the total mass of this system's central body and massive bodies)
+      integer(I4B), dimension(:), allocatable :: ext_pert_direct
+         !! Ids, in the external perturber simulation, of the bodies that act on this system directly. The others are
+         !! integrated in the external perturber simulation, and so move the host, but exert no tidal field here. If not
+         !! allocated, all of them act directly
       integer(I4B) :: ext_pert_nsub = 1
          !! Number of steps of this simulation per step of the external perturber simulation (K)
       character(STRMAX) :: ext_pert_interp = "HERMITE"

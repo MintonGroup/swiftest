@@ -389,38 +389,38 @@ contains
          !! Bodies to accelerate (default: all)
       ! Internals
       integer(I4B) :: i, k
-      real(DP) :: GM, R2, cfac, q, s, f, fs
-      real(DP), dimension(NDIM) :: rpk
+      real(DP) :: GM, R2, cfac
 
       do i = 1, n
          a(:, i) = reflex(1:NDIM)
       end do
       do k = 1, self%npert
          GM = self%Gmass(k)
-         rpk(:) = rp(:, k)
-         R2 = dot_product(rpk, rpk)
+         R2 = dot_product(rp(:, k), rp(:, k))
          cfac = -GM / (R2 * sqrt(R2))
          do i = 1, n
             if (present(lmask)) then
                if (.not. lmask(i)) cycle
             end if
-            q = dot_product(r(:, i), r(:, i) - 2 * rpk) / R2
-            s = (1.0_DP + q) * sqrt(1.0_DP + q)
-            f = q * (3.0_DP + q * (3.0_DP + q)) / (1.0_DP + s)
-            fs = f / s
-            ! The parentheses keep the term rounded before it is added, as it was when it came from a function call: a
-            ! fused multiply-add would round the sum differently
-            a(1, i) = a(1, i) + (cfac * (r(1, i) + fs * (rpk(1) - r(1, i))))
-            a(2, i) = a(2, i) + (cfac * (r(2, i) + fs * (rpk(2) - r(2, i))))
-            a(3, i) = a(3, i) + (cfac * (r(3, i) + fs * (rpk(3) - r(3, i))))
+            call ext_pert_tidal_one(cfac, R2, rp(1, k), rp(2, k), rp(3, k), r(1, i), r(2, i), r(3, i), &
+                                    a(1, i), a(2, i), a(3, i))
          end do
       end do
 
       return
+
+   contains
+
+      pure elemental subroutine ext_pert_tidal_one(cfac, r2p, px, py, pz, rx, ry, rz, ax, ay, az)
+         !! The tidal acceleration of one perturber on one body (swiftest_ext_pert_tidal_one.inc)
+         implicit none
+         include "swiftest_ext_pert_tidal_one.inc"
+      end subroutine ext_pert_tidal_one
+
    end subroutine ext_pert_tidal_all
 
 
-   module subroutine swiftest_ext_pert_spin_cb(nbody_system, param, dt)
+   module subroutine swiftest_ext_pert_spin_cb(nbody_system, param, dt, rpert)
       !! author: David A. Minton
       !!
       !! Turns the central body's spin under the torque of the perturbers on its figure (swiftest_ext_pert_torque_cb), over a
@@ -438,6 +438,8 @@ contains
          !! Current run configuration parameters
       real(DP),                     intent(in)    :: dt
          !! Time over which the torque acts
+      real(DP), dimension(:,:),     intent(in), optional :: rpert
+         !! The perturbers' positions relative to the central body now, if the caller has them
       ! Internals
       integer(I4B), parameter :: MAXITER = 20
          !! Most passes of the iteration
@@ -447,10 +449,20 @@ contains
       real(DP) :: lscale
       real(DP), dimension(NDIM) :: torque, dL0, dLmid, dLnew
       logical :: lactive
+      real(DP), dimension(:,:), allocatable :: rp
 
+      if (.not. allocated(nbody_system%ext_pert)) return
       associate(cb => nbody_system%cb)
+         ! The bodies stay put through the iteration, and so do the perturbers' positions relative to the central body
+         allocate(rp(NDIM, nbody_system%ext_pert%npert))
+         if (present(rpert)) then
+            rp(:, :) = rpert(:, 1:nbody_system%ext_pert%npert)
+         else
+            call swiftest_ext_pert_positions_cb(nbody_system%ext_pert, nbody_system%t, cb%Gmass, nbody_system%pl%nbody, &
+                                                nbody_system%pl%Gmass, nbody_system%pl%rh, rp)
+         end if
          call swiftest_ext_pert_torque_cb(nbody_system, param, nbody_system%t, cb%rotphase + cb%phase_twist(), torque, &
-                                          lactive)
+                                          lactive, rp)
          if (.not. lactive) return
          dL0(:) = cb%dL(:)
          dLmid(:) = dL0(:)
@@ -462,7 +474,7 @@ contains
             cb%dL(:) = dLmid(:)
             call swiftest_obl_set_cb_rot(cb)
             call swiftest_ext_pert_torque_cb(nbody_system, param, nbody_system%t, cb%rotphase + cb%phase_twist(), torque, &
-                                             lactive)
+                                             lactive, rp)
          end do
          ! Back to the spin at the start, which the torque of the middle turns
          cb%dL(:) = dL0(:)
@@ -474,7 +486,7 @@ contains
    end subroutine swiftest_ext_pert_spin_cb
 
 
-   module subroutine swiftest_ext_pert_torque_cb(nbody_system, param, t, rotphase, torque, lactive)
+   module subroutine swiftest_ext_pert_torque_cb(nbody_system, param, t, rotphase, torque, lactive, rpert)
       !! author: David A. Minton
       !!
       !! The torque of the perturbers on the central body's figure at time t, with the figure turned to the rotation phase
@@ -496,6 +508,8 @@ contains
          !! Torque on the central body's spin
       logical,                      intent(out)   :: lactive
          !! True if the central body's spin takes the torque
+      real(DP), dimension(:,:),     intent(in), optional :: rpert
+         !! The perturbers' positions relative to the central body at t, if the caller has them
       ! Internals
       integer(I4B) :: k
 
@@ -515,10 +529,19 @@ contains
                !! Positions of the perturbers relative to the central body
             real(DP), dimension(NDIM, ext_pert%npert) :: afig
                !! Accelerations of the perturbers from the central body's figure
-            call swiftest_ext_pert_positions_cb(ext_pert, t, cb%Gmass, npl, pl%Gmass, pl%rh, rp)
+            real(DP) :: gk
+            if (present(rpert)) then
+               rp(:, :) = rpert(:, 1:ext_pert%npert)
+            else
+               call swiftest_ext_pert_positions_cb(ext_pert, t, cb%Gmass, npl, pl%Gmass, pl%rh, rp)
+            end if
             call ext_pert_figure_acc(cb, rotphase * DEG2RAD, rp, afig)
+            ! The cross products written out, as the operator is a call into another module
             do k = 1, ext_pert%npert
-               torque(:) = torque(:) - (ext_pert%Gmass(k) / param%GU) * (rp(:, k) .cross. afig(:, k))
+               gk = ext_pert%Gmass(k) / param%GU
+               torque(1) = torque(1) - gk * (rp(2, k) * afig(3, k) - rp(3, k) * afig(2, k))
+               torque(2) = torque(2) - gk * (rp(3, k) * afig(1, k) - rp(1, k) * afig(3, k))
+               torque(3) = torque(3) - gk * (rp(1, k) * afig(2, k) - rp(2, k) * afig(1, k))
             end do
          end block
       end associate
@@ -778,7 +801,7 @@ contains
       !!
       !! Records the perturbers' G*mass, positions and velocities relative to the host from the child's current state. At
       !! the start of a step (lbeg) the list of perturbers is rebuilt: the child's central body and all its massive bodies
-      !! but the host. At the end of the step each perturber is looked up by id; one that the child has discarded during
+      !! but the host, or of those only the ones that param%ext_pert_direct names. At the end of the step each perturber is looked up by id; one that the child has discarded during
       !! the step has its mass set to zero for the rest of the step.
       implicit none
       ! Arguments
@@ -806,21 +829,30 @@ contains
          vhost(:) = ext_pert_vh(child, ihost)
 
          if (lbeg) then
-            ext_pert%npert = npl
+            k = merge(1, 0, ldirect(cb%id))
+            do i = 1, npl
+               if ((i /= ihost) .and. ldirect(pl%id(i))) k = k + 1
+            end do
+            ext_pert%npert = k
+            npl = k
             if (allocated(ext_pert%id)) deallocate(ext_pert%id, ext_pert%Gmass, ext_pert%rbeg, ext_pert%vbeg, &
                                                    ext_pert%rend, ext_pert%vend)
             if (allocated(ext_pert%radius)) deallocate(ext_pert%radius, ext_pert%luminosity)
             allocate(ext_pert%id(npl), ext_pert%Gmass(npl), ext_pert%rbeg(NDIM, npl), ext_pert%vbeg(NDIM, npl), &
                      ext_pert%rend(NDIM, npl), ext_pert%vend(NDIM, npl), ext_pert%radius(npl), ext_pert%luminosity(npl))
-            ext_pert%id(1) = cb%id
-            ext_pert%Gmass(1) = cb%Gmass
-            ext_pert%radius(1) = cb%radius
-            ext_pert%luminosity(1) = cb%luminosity
-            ext_pert%rbeg(:, 1) = -rhost(:)
-            ext_pert%vbeg(:, 1) = -vhost(:)
-            k = 1
-            do i = 1, npl
+            k = 0
+            if (ldirect(cb%id)) then
+               k = 1
+               ext_pert%id(1) = cb%id
+               ext_pert%Gmass(1) = cb%Gmass
+               ext_pert%radius(1) = cb%radius
+               ext_pert%luminosity(1) = cb%luminosity
+               ext_pert%rbeg(:, 1) = -rhost(:)
+               ext_pert%vbeg(:, 1) = -vhost(:)
+            end if
+            do i = 1, pl%nbody
                if (i == ihost) cycle
+               if (.not. ldirect(pl%id(i))) cycle
                k = k + 1
                ext_pert%id(k) = pl%id(i)
                ext_pert%Gmass(k) = pl%Gmass(i)
@@ -850,6 +882,16 @@ contains
       end associate
 
       return
+
+   contains
+
+      pure logical function ldirect(id)
+         !! Whether the body with this id in the child acts on this system directly
+         integer(I4B), intent(in) :: id
+         ldirect = .true.
+         if (allocated(param%ext_pert_direct)) ldirect = any(param%ext_pert_direct(:) == id)
+      end function ldirect
+
    end subroutine ext_pert_capture
 
 
@@ -1090,6 +1132,18 @@ contains
          write(unit, *) "External perturbers: the host body (id ", param%ext_pert_host_id, &
                         ") is not a massive body of the external perturber simulation"
          call base_util_exit(FAILURE, unit)
+      end if
+      ! Each body named to act directly must be one of the child's perturbers
+      if (allocated(param%ext_pert_direct)) then
+         do i = 1, size(param%ext_pert_direct)
+            if ((param%ext_pert_direct(i) == param%ext_pert_host_id) .or. &
+                (ext_pert_find(child%nbody_system, param%ext_pert_direct(i)) < 0)) then
+               write(unit, *) "External perturbers: EXT_PERT_DIRECT names id ", param%ext_pert_direct(i), &
+                              ", which is not the central body or a massive body other than the host in the external ", &
+                              "perturber simulation"
+               call base_util_exit(FAILURE, unit)
+            end if
+         end do
       end if
       GMsys = nbody_system%cb%Gmass
       do i = 1, nbody_system%pl%nbody

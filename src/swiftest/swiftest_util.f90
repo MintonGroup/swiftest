@@ -1997,27 +1997,21 @@ contains
       real(DP),                     intent(in)    :: tdir   !! Direction of time: the sign of the step (-1 for a backward run)
       ! Internals
       integer(I4B) :: i
-      real(DP), dimension(n) :: e !! Temporary, just to make use of the xv2aeq subroutine
-      real(DP) :: vdotr
 
       do i = 1, n
-         ! r.v along the direction of time: negative while the body approaches pericenter, whichever way time runs
-         vdotr = tdir * dot_product(r(:, i), v(:, i))
-         if (isperi(i) == -1) then
-            if (vdotr >= 0.0) then
-               isperi(i) = 0
-               call swiftest_orbel_xv2aeq(m(i), r(1, i), r(2, i), r(3, i), v(1, i), v(2, i), v(3, i), atp(i), e(i), q(i))
-            end if
-         else
-            if (vdotr > 0.0_DP) then
-               isperi(i) = 1    ! going out
-            else
-               isperi(i) = -1   ! coming in
-            end if
-         end if
+         call peri_one(m(i), r(1, i), r(2, i), r(3, i), v(1, i), v(2, i), v(3, i), tdir, isperi(i), atp(i), q(i))
       end do
 
       return
+
+   contains
+
+      subroutine peri_one(mu, rx, ry, rz, vx, vy, vz, tdir, isperi, atp, q)
+         !! One body's pericenter-passage flag (swiftest_util_peri_one.inc)
+         implicit none
+         include "swiftest_util_peri_one.inc"
+      end subroutine peri_one
+
    end subroutine swiftest_util_peri
 
 
@@ -3901,23 +3895,9 @@ contains
       class(swiftest_nbody_system), allocatable :: snapshot
       integer(I4B) :: i, nrng
 
-      ! To allow for runs to be restarted in a bit-identical way, we'll need to run the same coordinate conversion routines we would
-      !  run upon restarting
-      select type(pl => nbody_system%pl)
-      class is (whm_pl)
-         call pl%h2j(nbody_system%cb)
-      class is (helio_pl)
-         call pl%vh2vb(nbody_system%cb)
-      end select
-
-      select type(tp => nbody_system%tp)
-      class is (helio_tp)
-      select type(cb => nbody_system%cb)
-      class is (helio_cb)
-         call tp%vh2vb(vbcb = cb%vb)
-      end select
-      end select
-
+      ! The state is left as it is: the integrators take their Jacobi coordinates (WHM, RMVS) or barycentric velocities
+      ! (Helio, SyMBA) from the heliocentric state at the start of every step, as a restart does, so a frame changes
+      ! nothing in the run (issue #276)
       if (.not.param%lrhill_present) call nbody_system%pl%set_rhill(nbody_system%cb)
 
       ! Take a minimal snapshot wihout all of the extra storage objects

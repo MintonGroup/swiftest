@@ -123,32 +123,22 @@ contains
    end function yorp_rate
 
 
-   function spin_precess(spin, normal, coefficient, dt) result(updated)
+   pure function spin_precess(spin, normal, coefficient, dt) result(updated)
       !! author: David A. Minton
       !!
-      !! Exact precession of a spin vector about a fixed normal at constant spin speed.
+      !! Exact precession of a spin vector about a fixed normal at constant spin speed (swiftest_spin_precess.inc)
       implicit none
-      ! Arguments
-      real(DP), dimension(NDIM), intent(in) :: spin        !! Spin vector (rad / TU)
-      real(DP), dimension(NDIM), intent(in) :: normal      !! Unit orbit normal
-      real(DP),                  intent(in) :: coefficient !! Precession constant, $\frac{3}{2} G M J / (a^3 (1 - e^2)^{3/2})$
-      real(DP),                  intent(in) :: dt          !! Time over which the spin precesses
-      ! Result
-      real(DP), dimension(NDIM)             :: updated     !! Precessed spin vector
-      ! Internals
-      real(DP)                              :: omega, phase
-      real(DP), dimension(NDIM)             :: transverse
-
-      updated(:) = spin(:)
-      omega = sqrt(dot_product(spin, spin))
-      if ((omega <= tiny(omega)) .or. (coefficient == 0.0_DP)) return
-      phase = -coefficient * dot_product(spin / omega, normal) * dt / omega
-      transverse(:) = spin(:) - dot_product(spin, normal) * normal(:)
-      updated(:) = spin(:) + (cos(phase) - 1.0_DP) * transverse(:) + sin(phase) * (normal .cross. transverse)
-      updated(:) = updated(:) * (omega / sqrt(dot_product(updated, updated)))
-
-      return
+      include "swiftest_spin_precess.inc"
    end function spin_precess
+
+
+   pure subroutine spin_precession_axis(r, v, mu, gmcb, shape, normal, coefficient, lvalid)
+      !! author: David A. Minton
+      !!
+      !! The orbit normal of a body and the constant of the precession of its spin (swiftest_spin_precession_axis.inc)
+      implicit none
+      include "swiftest_spin_precession_axis.inc"
+   end subroutine spin_precession_axis
 
    module procedure swiftest_spin_finish_pending
       !! author: David A. Minton
@@ -174,9 +164,10 @@ contains
       !! The orbit and its harmonics determine the forcing through the heliocentric state.
       implicit none
       real(DP) :: r(NDIM), h(NDIM), normal(NDIM), spin(NDIM), old_spin(NDIM), transverse(NDIM), ncs(NDIM)
-      real(DP) :: mu, a_inv, a_eta, rn, hn, omega, tilt, shape, coefficient, inertia, c_sys, flux
+      real(DP) :: rn, hn, omega, tilt, shape, coefficient, inertia, c_sys, flux
       real(DP) :: rate(2), scale, tilt_mid, omega_mid, omega_new, tilt_new, dE, precession_dt
       integer :: i, j, s, nsrc, npl, id_yorp, id_prec, id_ext
+      logical :: lvalid
       real(DP), dimension(:,:), allocatable :: rpert, rsrc, vsrc
       real(DP), dimension(:), allocatable :: lum, rad_src, gm_src
       integer(I4B), dimension(:), allocatable :: src_id
@@ -233,25 +224,12 @@ contains
             omega = sqrt(dot_product(spin, spin))
             if (omega <= tiny(omega)) cycle
             r = pl%rh(:, i)
-            rn = sqrt(dot_product(r, r))
-            mu = self%cb%Gmass + pl%Gmass(i)
-            if (rn <= 0.0_DP .or. mu <= 0.0_DP) cycle
-            a_inv = 2.0_DP / rn - dot_product(pl%vh(:, i), pl%vh(:, i)) / mu
-            if (a_inv <= 0.0_DP) cycle
-            h = r .cross. pl%vh(:, i)
-            hn = sqrt(dot_product(h, h))
-            if (hn <= 0.0_DP) cycle
-            normal = h / hn
+            call spin_precession_axis(r, pl%vh(:, i), self%cb%Gmass + pl%Gmass(i), self%cb%Gmass, shape, normal, &
+                                      coefficient, lvalid)
+            if (.not. lvalid) cycle
             inertia = 0.0_DP
             if (allocated(pl%radius)) inertia = pl%Ip(3, i) * pl%mass(i) * pl%radius(i)**2
             if (.not. ieee_is_finite(inertia)) inertia = 0.0_DP
-
-            coefficient = 0.0_DP
-            if (shape /= 0.0_DP) then
-               ! a_eta = a sqrt(1-e^2), obtained without subtracting e^2 from 1.
-               a_eta = hn / sqrt(mu * a_inv)
-               coefficient = 1.5_DP * self%cb%Gmass / a_eta**3 * shape
-            end if
 
             precession_dt = dt
             if (param%lyorp) precession_dt = 0.5_DP * dt

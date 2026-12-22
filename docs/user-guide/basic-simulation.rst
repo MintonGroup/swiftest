@@ -153,6 +153,16 @@ So the following are all equivalent:
 
     Setting ``SWIFTEST_OMP_DEBUG=1`` writes a summary of the parallel loops and the threads they used to ``swiftest.log``.
 
+.. note::
+    A WHM, RMVS, Helio or SyMBA run of up to 16 massive bodies, such as the Sun and the planets, takes many steps at a
+    time between output frames on a small-system fast path, which gives the results of the normal path to roundoff in
+    about half the time. It takes test particles along, unless the run also has tides or external perturbers. SyMBA
+    leaves each step with a close encounter (between planets, or of a test particle with a planet) to the normal path,
+    and RMVS each step in which a test particle comes near a planet. It covers GR, the central body's J2 and J4, the spin precession of oblate bodies,
+    tides, and external perturbers. Runs with other forces (radiation, Yarkovsky, YORP, extra forces or spherical
+    harmonics) take the normal path. ``swiftest.log`` reports how many steps the fast path took, and setting ``SWIFTEST_FAST_PATH=0``
+    turns it off.
+
 Initial Conditions, Saving, and Continuing a Run
 ================================================
 

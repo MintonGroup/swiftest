@@ -41,6 +41,8 @@ module rmvs
          !! Performs RMVS-specific initilization steps, including generating the close encounter planetocentric structures
       procedure :: step_orbits => rmvs_step_orbits
          !! Advance the RMVS nbody system forward in time by one step
+      procedure :: fast_steps  => rmvs_fast_steps
+         !! The small-system fast path: steps without encounters, as WHM's (issue #273)
    end type rmvs_nbody_system
 
    type, private :: rmvs_interp
@@ -187,6 +189,20 @@ module rmvs
    end interface
 
    interface
+      module subroutine rmvs_fast_steps(self, param, nmax, ndone, lnever)
+         implicit none
+         class(rmvs_nbody_system),   target, intent(inout) :: self
+            !! RMVS nbody system object
+         class(swiftest_parameters),         intent(inout) :: param
+            !! Current run configuration parameters
+         integer(I8B),                       intent(in)    :: nmax
+            !! The most steps to take
+         integer(I8B),                       intent(out)   :: ndone
+            !! The number of steps taken
+         logical,                            intent(out)   :: lnever
+            !! True if this system can never take the fast path
+      end subroutine rmvs_fast_steps
+
       module subroutine rmvs_discard_tp(self, nbody_system, param)
          implicit none
          class(rmvs_tp),               intent(inout) :: self

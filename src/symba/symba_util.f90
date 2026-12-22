@@ -534,9 +534,9 @@ contains
    elemental module function symba_util_shell_radius(Gmass, dt) result(r)
       !! author: David A. Minton
       !!
-      !! The body's share of the outermost encounter radius of a pair, (G m)**(1/3) (SHELL_G1 dt)**(2/3). A pair is in an
+      !! The body's share of the outermost encounter radius of a pair, (G m)**(1/3) (SYMBA_SHELL_G1 dt)**(2/3). A pair is in an
       !! encounter at level L when its separation is below (r1 + r2) RSHELL**L. As (G m1)**(1/3) + (G m2)**(1/3) is at least
-      !! (G (m1 + m2))**(1/3), the free-fall time sqrt(r**3 / G(m1 + m2)) at that separation is at least SHELL_G1 times the step
+      !! (G (m1 + m2))**(1/3), the free-fall time sqrt(r**3 / G(m1 + m2)) at that separation is at least SYMBA_SHELL_G1 times the step
       !! size of the level (Hernandez & Dehnen 2024). Unlike the Hill radius, this does not depend on the body's orbit, which
       !! made the encounter radius of a body on a nearly parabolic orbit so large that the recursion went many levels deeper
       !! than the encounter needed.
@@ -550,7 +550,7 @@ contains
       real(DP)             :: r
          !! The body's share of the outermost encounter radius of a pair
 
-      r = max(Gmass, 0.0_DP)**THIRD * (SHELL_G1 * abs(dt))**(2 * THIRD)
+      r = max(Gmass, 0.0_DP)**THIRD * (SYMBA_SHELL_G1 * abs(dt))**(2 * THIRD)
 
    end function symba_util_shell_radius
 
@@ -559,11 +559,11 @@ contains
       !! author: David A. Minton
       !!
       !! The share of body i of the outermost encounter radius of a pair: the larger of the free-fall radius of
-      !! symba_util_shell_radius at the step size dt_shell and RHSCALE Hill radii at the body's distance from the central body
-      !! at the start of the step. The free-fall radius keeps SHELL_G1 steps per free-fall time at every level. The Hill
+      !! symba_util_shell_radius at the step size dt_shell and SYMBA_RHSCALE Hill radii at the body's distance from the central body
+      !! at the start of the step. The free-fall radius keeps SYMBA_SHELL_G1 steps per free-fall time at every level. The Hill
       !! radius keeps the shells from shrinking with the step size: inside the Hill sphere the encountered body's pull is no
       !! longer a small perturbation of the orbit about the central body, and with shells that shrink as dt**(2/3) the error
-      !! of an encounter that reaches them is set by SHELL_G1 alone, so it does not converge as the step is reduced. The
+      !! of an encounter that reaches them is set by SYMBA_SHELL_G1 alone, so it does not converge as the step is reduced. The
       !! Hill radius is taken at the current distance rather than from the semi-major axis, which made the shells of bodies
       !! on wide or nearly parabolic orbits very large. Integrators built on SyMBA may override it to size the encounter
       !! shells another way.
@@ -581,12 +581,12 @@ contains
       if (allocated(self%rshell_ff_gm)) then
          if ((i <= size(self%rshell_ff_gm)) .and. (self%rshell_ff_dt == self%dt_shell)) then
             if (self%rshell_ff_gm(i) == self%Gmass(i)) then
-               r = max(self%rshell_ff(i), RHSCALE * self%rhill_shell(i))
+               r = max(self%rshell_ff(i), SYMBA_RHSCALE * self%rhill_shell(i))
                return
             end if
          end if
       end if
-      r = max(symba_util_shell_radius(self%Gmass(i), self%dt_shell), RHSCALE * self%rhill_shell(i))
+      r = max(symba_util_shell_radius(self%Gmass(i), self%dt_shell), SYMBA_RHSCALE * self%rhill_shell(i))
 
    end function symba_util_shell_radius_pl
 

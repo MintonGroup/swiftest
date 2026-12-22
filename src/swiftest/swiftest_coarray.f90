@@ -187,6 +187,7 @@ contains
       call co_broadcast(param%ext_pert_integrator, 1)
       call co_broadcast(param%ext_pert_host_id, 1)
       call co_broadcast(param%ext_pert_nsub, 1)
+      call coclone(param%ext_pert_direct)
       call co_broadcast(param%ext_pert_interp, 1)
       call co_broadcast(param%lext_pert_linear, 1)
       call co_broadcast(param%lyorp, 1)

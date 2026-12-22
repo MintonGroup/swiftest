@@ -109,7 +109,9 @@ contains
       call helio_parts(nbody_system, cb=cb)
       associate(pl => self)
          dth = 0.5_DP * dt
-         if (pl%lfirst) call pl%vh2vb(cb)
+         ! The barycentric velocities are taken from the heliocentric ones at the start of every step, as a restart takes
+         ! them, so that a run gives the same steps whatever its output cadence and from whatever frame it restarts
+         call pl%vh2vb(cb)
          ! The forces that depend on the velocities take half a step on their own at each end (see
          ! swiftest_radiation_velocity_step_pl)
          if (param%lradiation .or. param%lyarkovsky) &
@@ -184,7 +186,8 @@ contains
       call helio_parts(nbody_system, cb=cb)
       associate(tp => self)
          dth = 0.5_DP * dt
-         if (tp%lfirst) call tp%vh2vb(vbcb = -cb%ptbeg)
+         ! As the massive bodies' (helio_step_pl_begin)
+         call tp%vh2vb(vbcb = -cb%ptbeg)
          if (param%lradiation .or. param%lyarkovsky .or. param%ltp_migration .or. &
              param%ltp_damping) &
             call swiftest_radiation_velocity_step_tp(tp, nbody_system, param, t, dth, lbary=.true., &

@@ -24,6 +24,8 @@ module helio
          !! Performs Helio-specific initilization steps, including converting to DH coordinates
       procedure :: mark_state_changed => helio_util_mark_state_changed_system
          !! Recomputes the barycentric velocities from the changed heliocentric ones
+      procedure :: fast_steps => helio_fast_steps
+         !! Take many steps of a system of a few massive bodies at once (the small-system fast path)
    end type helio_nbody_system
 
 
@@ -268,6 +270,20 @@ module helio
          logical, intent(in) :: lpositions
             !! True if the positions changed as well as the velocities
       end subroutine helio_util_mark_state_changed_system
+
+      module subroutine helio_fast_steps(self, param, nmax, ndone, lnever)
+         implicit none
+         class(helio_nbody_system),  target, intent(inout) :: self
+            !! Helio nbody system object
+         class(swiftest_parameters),         intent(inout) :: param
+            !! Current run configuration parameters
+         integer(I8B),                       intent(in)    :: nmax
+            !! The most steps to take
+         integer(I8B),                       intent(out)   :: ndone
+            !! The number of steps taken
+         logical,                            intent(out)   :: lnever
+            !! True if this system can never take the fast path
+      end subroutine helio_fast_steps
 
       module subroutine helio_util_setup_initialize_system(self, system_history, param)
          implicit none

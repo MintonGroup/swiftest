@@ -154,4 +154,13 @@ module globals
    integer(I4B), parameter :: NDIM2  = 2 * NDIM           !! 2x the number of dimensions
    real(DP),     parameter :: VSMALL = sqrt(TINY(1._DP)) !! Very small number used to prevent floating underflow
 
+   !> The outermost encounter shell of SyMBA (see symba_util_shell_radius and symba_util_shell_radius_pl):
+   real(DP),     parameter :: SYMBA_SHELL_G1 = 30.0_DP
+      !! Ratio of the free-fall time to the step size at the outermost encounter shell (Hernandez & Dehnen 2024, MNRAS 530,
+      !! 3870). A pair enters the encounter at level L when sqrt(r**3 / G(m1 + m2)) < SYMBA_SHELL_G1 * dt / NTENC**L. With a step
+      !! of 1/20 of an orbit this matches the 6.5 mutual Hill radii that SyMBA used before (Duncan et al. 1998)
+   real(DP),     parameter :: SYMBA_RHSCALE = 6.5_DP
+      !! The smallest outermost encounter radius, in Hill radii (Duncan et al. 1998). It keeps the shells from shrinking
+      !! inside the Hill sphere when the step is short (see symba_util_shell_radius_pl)
+
 end module globals

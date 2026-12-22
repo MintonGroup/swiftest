@@ -552,6 +552,13 @@ parameters:
     internal: true
     section: external_perturbers
     description: The number of this simulation's steps in one step of the external perturber simulation
+  - key: EXT_PERT_DIRECT
+    argument: null
+    type: int_list
+    default: null
+    internal: true
+    section: external_perturbers
+    description: The ids of the external perturber simulation's bodies that act on this system directly; all if not set
   - key: EXT_PERT_INTERP
     argument: null
     type: choice
