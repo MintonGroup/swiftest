@@ -300,7 +300,7 @@ def test_output_cadence_does_not_change_the_run(tmp_path, monkeypatch, integrato
         ds = sim.to_xarray("data", compute_elements=False).isel(time=-1)
         final.append((float(ds.time), ds.rh.values, ds.vh.values, ds.rot.values))
     assert final[0][0] == final[1][0] == 2.0
-    for x, y, v in zip(final[0][1:3], final[1][1:3], ("rh", "vh")):
+    for x, y, v in zip(final[0][1:3], final[1][1:3], ("rh", "vh"), strict=True):
         np.testing.assert_array_equal(x, y, err_msg=v)
     if integrator in ("whm", "helio"):
         np.testing.assert_allclose(final[0][3], final[1][3], rtol=1e-12, atol=0.0, err_msg="rot")
