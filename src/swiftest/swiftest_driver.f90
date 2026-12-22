@@ -38,6 +38,14 @@ contains
       type(walltimer)                           :: integration_timer !! Object used for computing elapsed wall time
       integer(I4B)                              :: nsteps_interval   !! Steps taken since the last output
       logical                                   :: lfuse_spin, lwrite_frame
+      logical                                   :: lfast             !! The fast path may take steps (fast_steps)
+      logical                                   :: lnever            !! The fast path can never take this system
+      integer(I8B)                              :: nfast             !! Steps the fast path has taken that the loop has yet to count
+      integer(I8B)                              :: nmax_frame        !! Steps up to and including the next frame (or the end)
+      integer(I8B)                              :: nmax_fast         !! The most steps the fast path may take in one call
+      logical                                   :: lfast_step        !! The fast path took this step
+      integer(I8B)                              :: nfast_total       !! Steps the fast path took in this run
+      character(len=8)                          :: fast_env          !! SWIFTEST_FAST_PATH: 0, off or false turns it off
       logical                                   :: lplanes_due       !! The damping planes are updated before the next step
       integer(I8B)                              :: clock_dump        !! system_clock count at the last write of the frames
       integer(I8B)                              :: clock_rate        !! system_clock counts per second
@@ -172,17 +180,25 @@ contains
          ! The external perturbers report with the main simulation's frames, after them
          if (param%lext_pert) call swiftest_ext_pert_report(ext_pert_child)
 
-         ! In WHM, pure precession at a shared orbital endpoint is a rotation
+         ! In WHM and Helio, pure precession at a shared orbital endpoint is a rotation
          ! about the same axis at the same rate. Leave a half-kick pending only
          ! when the next step can combine the two. Discards flush it before
-         ! changing the bodies or recording the event.
-         lfuse_spin = param%lrotation .and. param%integrator == INT_WHM .and. &
+         ! changing the bodies or recording the event. The fast paths combine
+         ! them in the same way.
+         lfuse_spin = param%lrotation .and. ((param%integrator == INT_WHM) .or. (param%integrator == INT_HELIO)) .and. &
                       .not. (param%lyorp .or. param%lyarkovsky .or. param%lyarkovsky_schach .or. &
                              param%lextra_force .or. param%ltides .or. param%lradiation .or. param%lcoarray)
 
          ! The timer covers each whole output interval (steps and discards, but not output) rather than being paused and
          ! resumed around every step: reading the clock twice a step costs more than a small system's step itself.
          nsteps_interval = 0
+         ! The small-system fast path (issue #273) takes runs of steps between frames when the integrator has one and
+         ! the system qualifies; each of its steps then passes through this loop only to be counted
+         call get_environment_variable("SWIFTEST_FAST_PATH", fast_env)
+         fast_env = adjustl(fast_env)
+         lfast = .not. any(fast_env == ["0    ", "off  ", "OFF  ", "Off  ", "false", "FALSE", "False"])
+         nfast = 0
+         nfast_total = 0
          ! The mean planes toward which the test particles are damped are updated at the start, after every frame (so a run
          ! restarted from a frame finds the planes it had) and every param%tp_damping_plane_steps steps
          lplanes_due = .true.
@@ -190,23 +206,52 @@ contains
          do iloop = istart, nloops
             ! Step the nbody_system forward in time
             lwrite_frame = istep_out > 0 .and. (iout + 1 == istep .or. iloop == nloops)
-            ! The external perturbers take one step for every param%ext_pert_nsub steps of this system, ahead of it, so
-            ! that their positions across this step are interpolated
-            if (param%lext_pert) then
-               if (nbody_system%ext_pert%isub >= param%ext_pert_nsub) &
-                  call swiftest_ext_pert_advance(ext_pert_child, nbody_system, param)
-               nbody_system%ext_pert%isub = nbody_system%ext_pert%isub + 1
+            ! The fast path takes the steps it can, up to and including the next one that writes a frame. Any step it
+            ! declines, such as one that may discard a body, the normal path takes, and the fast path is asked again at
+            ! the next. Which path takes a step depends only on the state at that step, so the steps of a run are the
+            ! same whatever its output cadence or the frame it was restarted from.
+            if (lfast .and. (nfast == 0)) then
+               nmax_frame = nloops - iloop + 1
+               if (istep_out > 0) nmax_frame = min(nmax_frame, int(istep - iout, kind=I8B))
+               nmax_fast = nmax_frame
+               ! The external perturbers take their step as the normal path has them take it (below), and the fast path
+               ! takes at most the steps of this system that their step spans
+               if (param%lext_pert) then
+                  if (nbody_system%ext_pert%isub >= param%ext_pert_nsub) &
+                     call swiftest_ext_pert_advance(ext_pert_child, nbody_system, param)
+                  nmax_fast = min(nmax_fast, int(param%ext_pert_nsub - nbody_system%ext_pert%isub, kind=I8B))
+               end if
+               call nbody_system%fast_steps(param, nmax_fast, nfast, lnever)
+               nfast_total = nfast_total + nfast
+               if (lnever) lfast = .false.
+               if (param%lext_pert) nbody_system%ext_pert%isub = nbody_system%ext_pert%isub + int(nfast, kind=I4B)
+               ! The step that writes a frame (or ends the run) finishes the spin half-step left pending, as the normal
+               ! path does with lsync (swiftest_step_system)
+               if ((nfast > 0) .and. (nfast == nmax_frame)) call swiftest_spin_finish_pending(nbody_system, param)
             end if
-            ! Spin evolution, tides and the central body's rotation bracket the orbital step of every integrator (see
-            ! swiftest_step_system). In WHM the closing spin half-step can be left pending, to combine with the next one.
-            if (param%ltp_damping) call swiftest_damping_update_planes(nbody_system, param, lforce=lplanes_due)
-            lplanes_due = .false.
-            call nbody_system%step(param, nbody_system%t, dt, &
-                                   lsync=(.not. lfuse_spin) .or. lwrite_frame .or. (iloop == nloops))
-            nsteps_interval = nsteps_interval + 1
+            lfast_step = (nfast > 0)
+            if (lfast_step) then
+               nfast = nfast - 1
+               nsteps_interval = nsteps_interval + 1
+            else
+               ! The external perturbers take one step for every param%ext_pert_nsub steps of this system, ahead of it, so
+               ! that their positions across this step are interpolated
+               if (param%lext_pert) then
+                  if (nbody_system%ext_pert%isub >= param%ext_pert_nsub) &
+                     call swiftest_ext_pert_advance(ext_pert_child, nbody_system, param)
+                  nbody_system%ext_pert%isub = nbody_system%ext_pert%isub + 1
+               end if
+               ! Spin evolution, tides and the central body's rotation bracket the orbital step of every integrator (see
+               ! swiftest_step_system). In WHM the closing spin half-step can be left pending, to combine with the next one.
+               if (param%ltp_damping) call swiftest_damping_update_planes(nbody_system, param, lforce=lplanes_due)
+               lplanes_due = .false.
+               call nbody_system%step(param, nbody_system%t, dt, &
+                                      lsync=(.not. lfuse_spin) .or. lwrite_frame .or. (iloop == nloops))
+               nsteps_interval = nsteps_interval + 1
 
-            !> Evaluate any discards or collisional outcomes
-            call nbody_system%discard(param)
+               !> Evaluate any discards or collisional outcomes
+               call nbody_system%discard(param)
+            end if ! the normal path
 
             !> If the loop counter is at the output cadence value, append the data file with a single frame
             if (istep_out > 0) then
@@ -262,6 +307,8 @@ contains
             call swiftest_ext_pert_dump(ext_pert_child, nbody_system, param)
             call swiftest_ext_pert_finish(ext_pert_child)
          end if
+         if (nfast_total > 0) write(param%display_unit, '(a,i0,a,i0,a)') ' Small-system fast path: ', nfast_total, &
+                                 ' of ', nloops - istart + 1, ' steps'
          !$ call omp_tuning_report(param%display_unit) ! before the "last" report closes the log
          call nbody_system%display_run_information(param, integration_timer, phase="last")
       end associate

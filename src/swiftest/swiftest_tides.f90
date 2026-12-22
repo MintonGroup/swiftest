@@ -255,8 +255,8 @@ contains
                                              source_response * source_radius**5, dt, rsource, rtarget, vsource, vtarget, &
                                              spin, delta_spin_momentum, heat)
       else
-         r(:) = rtarget(:) - rsource(:)
-         call swiftest_tides_time_lag_pair(r, source_mass, target_mass, source_Ip * source_mass * source_radius**2, &
+         call swiftest_tides_time_lag_pair(rsource, rtarget, 1.0_DP / source_mass, 1.0_DP / target_mass, target_mass**2, &
+                                           1.0_DP / (source_Ip * source_mass * source_radius**2), &
                                            6.0_DP * param%GU * source_response * source_radius**5, dt, &
                                            vsource, vtarget, spin, delta_spin_momentum, heat)
       end if
@@ -265,8 +265,9 @@ contains
    end subroutine swiftest_tides_pair
 
 
-   pure subroutine swiftest_tides_time_lag_pair(r, source_mass, target_mass, inertia, coefficient, dt, vsource, vtarget, &
-                                                spin, delta_spin_momentum, heat)
+   pure module subroutine swiftest_tides_time_lag_pair(rsource, rtarget, inv_source_mass, inv_target_mass, &
+                                                       target_mass2, inv_inertia, coefficient, dt, vsource, vtarget, &
+                                                       spin, delta_spin_momentum, heat)
       !! author: David A. Minton
       !!
       !! Dissipative part of the Eggleton, Kiseleva & Hut equilibrium tide raised on the source body by the target body,
@@ -274,45 +275,15 @@ contains
       !!
       !! At fixed positions the force is linear in the relative velocity and spin, so the implicit midpoint equation is
       !! solved separately along and across $\mathbf{r}$. The transverse impulse changes the spin of the source body.
+      !! The masses and the moment of inertia come as reciprocals, which callers that apply many tides with the same
+      !! bodies take once. The body of this routine is written once, in swiftest_tides_time_lag_pair.inc, which the
+      !! small-system fast path of WHM includes too, so that it can be inlined there.
       !!
       !! References:
       !!   Eggleton, Kiseleva & Hut (1998), ApJ, 499, 853.
       !!   Lu et al. (2023), the REBOUNDx tides_spin effect.
       implicit none
-      ! Arguments
-      real(DP), dimension(NDIM), intent(in)    :: r                   !! Position of the target relative to the source
-      real(DP),                  intent(in)    :: source_mass         !! Mass of the body the tide is raised on
-      real(DP),                  intent(in)    :: target_mass         !! Mass of the body that raises the tide
-      real(DP),                  intent(in)    :: inertia             !! Polar moment of inertia of the source, $C$
-      real(DP),                  intent(in)    :: coefficient         !! $6 G k_2 \tau R^5$ of the source
-      real(DP),                  intent(in)    :: dt                  !! Time over which the tide acts
-      real(DP), dimension(NDIM), intent(inout) :: vsource             !! Velocity of the source
-      real(DP), dimension(NDIM), intent(inout) :: vtarget             !! Velocity of the target
-      real(DP), dimension(NDIM), intent(inout) :: spin                !! Spin vector of the source (rad / TU)
-      real(DP), dimension(NDIM), intent(inout) :: delta_spin_momentum !! Accumulated spin angular momentum change
-      real(DP),                  intent(inout) :: heat                !! Accumulated tidal dissipation
-      ! Internals
-      real(DP)                                 :: r2, impulse_scale, mu_inv
-      real(DP), dimension(NDIM)                :: normal, slip, radial, transverse, impulse, angular_impulse
-
-      r2 = dot_product(r, r)
-      if (r2 <= 0.0_DP) return
-      normal(:) = r(:) / sqrt(r2)
-      slip(:) = vtarget(:) - vsource(:) - (spin .cross. r)
-      radial(:) = dot_product(slip, normal) * normal(:)
-      transverse(:) = slip(:) - radial(:)
-      impulse_scale = dt * coefficient * target_mass**2 / r2**4
-      mu_inv = 1.0_DP / source_mass + 1.0_DP / target_mass
-
-      radial(:) = radial(:) / (1.0_DP + 1.5_DP * impulse_scale * mu_inv)
-      transverse(:) = transverse(:) / (1.0_DP + 0.5_DP * impulse_scale * (mu_inv + r2 / inertia))
-      impulse(:) = -impulse_scale * (3.0_DP * radial(:) + transverse(:))
-      vtarget(:) = vtarget(:) + impulse(:) / target_mass
-      vsource(:) = vsource(:) - impulse(:) / source_mass
-      angular_impulse(:) = -(r .cross. impulse)
-      spin(:) = spin(:) + angular_impulse(:) / inertia
-      delta_spin_momentum(:) = delta_spin_momentum(:) + angular_impulse(:)
-      heat = heat + impulse_scale * (3.0_DP * dot_product(radial, radial) + dot_product(transverse, transverse))
+      include "swiftest_tides_time_lag_pair.inc"
 
       return
    end subroutine swiftest_tides_time_lag_pair
@@ -359,12 +330,17 @@ contains
       reduced_mass = source_mass * (target_mass / total_mass)
       mu = param%GU * total_mass
       if (dot_product(v, v) >= 2.0_DP * mu / rn) return
-      axis(:) = r .cross. v
+      ! The cross products are written out, so that they stay inline
+      axis(1) = r(2) * v(3) - r(3) * v(2)
+      axis(2) = r(3) * v(1) - r(1) * v(3)
+      axis(3) = r(1) * v(2) - r(2) * v(1)
       h = sqrt(dot_product(axis, axis))
       if (h <= 0.0_DP) return
       axis(:) = axis(:) / h
       radial(:) = r(:) / rn
-      transverse(:) = axis .cross. radial
+      transverse(1) = axis(2) * radial(3) - axis(3) * radial(2)
+      transverse(2) = axis(3) * radial(1) - axis(1) * radial(3)
+      transverse(3) = axis(1) * radial(2) - axis(2) * radial(1)
       vr = dot_product(v, radial)
       ecosf = h * h / (mu * rn) - 1.0_DP
       esinf = vr * h / mu

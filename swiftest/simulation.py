@@ -1014,6 +1014,7 @@ class Simulation:
         tstep_out: float | None = None,
         simdir: str = "external_perturbers",
         date: str | None = None,
+        direct: str | Sequence[str] | None = None,
         **kwargs: Any,
     ) -> Simulation:
         """
@@ -1056,6 +1057,12 @@ class Simulation:
             Directory of the child, inside this simulation's directory.
         date : str, optional
             Ephemeris date for the Horizons queries. Defaults to this simulation's ephemeris date.
+        direct : str or list of str, optional
+            Names of the child's bodies that act on this system directly. The child integrates all its bodies, so the
+            others still move the host (and with it this system), but they exert no tidal field here and turn no spins.
+            The cost of each step of this simulation grows with the number of bodies that act directly, so a run whose
+            direct perturbations come mostly from one body (the Sun, for a planet's satellites) is faster with only that
+            one. A body that is not direct is also no light source for radiation or YORP. By default all act directly.
         **kwargs : Any
             Passed to :meth:`add_solar_system_body`.
 
@@ -1119,6 +1126,13 @@ class Simulation:
         self.param.pop("EXT_PERT_HOST_ID", None)
         self.param.pop("EXT_PERT_NSUB", None)
         self._external_perturbers_nsub = None if step_multiplier is None else int(step_multiplier)
+        self.param.pop("EXT_PERT_DIRECT", None)
+        if direct is None:
+            self._external_perturbers_direct = None
+        else:
+            self._external_perturbers_direct = [direct] if isinstance(direct, str) else [str(d) for d in direct]
+            if len(self._external_perturbers_direct) == 0:
+                raise ValueError("direct must name at least one body of the external perturber simulation")
 
         if name is not None:
             child.add_solar_system_body(name, date=date, verbose=verbose, **kwargs)
@@ -1240,11 +1254,33 @@ class Simulation:
             return child
         self._add_external_perturber_host(verbose=verbose)
         self._sync_external_perturbers()
+        self._resolve_external_perturbers_direct()
         if clean:
             child.clean(verbose=False)
         child.save(verbose=False)
         child.write_param(verbose=False)
         return child
+
+    def _resolve_external_perturbers_direct(self) -> None:
+        """
+        Set EXT_PERT_DIRECT to the child's ids of the bodies named by ``direct`` in :meth:`add_external_perturbers`, once
+        the child holds all its bodies.
+        """
+        names = getattr(self, "_external_perturbers_direct", None)
+        if names is None:
+            return
+        child = self._external_perturbers
+        cds = child._first_frame()
+        known = [str(n) for n in cds.name.values]
+        host = self._external_perturbers_host["name"] if getattr(self, "_external_perturbers_host", None) else None
+        ids = []
+        for name in names:
+            if name not in known:
+                raise ValueError(f"direct names {name!r}, which is not a body of the external perturber simulation")
+            if name == host:
+                raise ValueError(f"direct names the host, {name!r}, which stands for this system")
+            ids.append(int(cds.id.sel(name=name).values))
+        self.param["EXT_PERT_DIRECT"] = np.array(ids, np.int64)
 
     def _get_valid_arg_list(
         self,

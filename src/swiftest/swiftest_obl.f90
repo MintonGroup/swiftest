@@ -37,36 +37,18 @@ contains
 
       ! Internals
       integer(I4B) :: i
-      real(DP)     :: r2, irh, rinv2, t0, t1, t2, t3, fac1, fac2, zh
       real(DP), dimension(NDIM) :: spin_hat ! unit vector along the spin axis
 
       if (n == 0) return
 
       aobl(:,:) = 0.0_DP
 
-      ! The field is symmetric about the spin axis s (the z axis if the central body does not spin). In a frame with s along
-      ! z the acceleration is fac1 * r + fac2 * z * z_hat, so in any frame it is fac1 * r + fac2 * (r . s) * s
+      ! The field is symmetric about the spin axis (the z axis if the central body does not spin)
       spin_hat(:) = [0.0_DP, 0.0_DP, 1.0_DP]
       if (dot_product(rot(:), rot(:)) > 0.0_DP) spin_hat(:) = rot(:) / sqrt(dot_product(rot(:), rot(:)))
-#ifdef DOCONLOC
-      do concurrent(i = 1:n) shared(lmask, rh, aobl, j2rp2, j4rp4, spin_hat) &
-                                       local(r2, irh, rinv2, t0, t1, t2, t3, fac1, fac2, zh)
-#else
       do concurrent(i = 1:n)
-#endif
-         if (lmask(i)) then
-            r2 = dot_product(rh(:, i), rh(:, i))
-            irh = 1.0_DP / sqrt(r2)
-            rinv2 = irh**2
-            zh = dot_product(rh(:, i), spin_hat(:))
-            t0 = -GMcb * rinv2 * rinv2 * irh
-            t1 = 1.5_DP * j2rp2
-            t2 = zh * zh * rinv2
-            t3 = 1.875_DP * j4rp4 * rinv2
-            fac1 = t0 * (t1 - t3 - (5 * t1 - (14.0_DP - 21.0_DP * t2) * t3) * t2)
-            fac2 = 2 * t0 * (t1 - (2.0_DP - (14.0_DP * t2 / 3.0_DP)) * t3)
-            aobl(:, i) = fac1 * rh(:, i) + (fac2 * zh) * spin_hat(:)
-         end if
+         if (lmask(i)) call swiftest_obl_acc_one(GMcb, j2rp2, j4rp4, spin_hat(1), spin_hat(2), spin_hat(3), &
+                                                 rh(1, i), rh(2, i), rh(3, i), aobl(1, i), aobl(2, i), aobl(3, i))
       end do
 
       if (present(GMpl) .and. present(aoblcb)) then
@@ -77,6 +59,14 @@ contains
       end if
 
       return
+
+   contains
+
+      pure elemental subroutine swiftest_obl_acc_one(gmcb, j2rp2, j4rp4, shx, shy, shz, rx, ry, rz, ax, ay, az)
+         !! The zonal acceleration of one body (swiftest_obl_acc_one.inc)
+         implicit none
+         include "swiftest_obl_acc_one.inc"
+      end subroutine swiftest_obl_acc_one
 
    end subroutine swiftest_obl_acc
 

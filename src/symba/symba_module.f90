@@ -22,13 +22,8 @@ module symba
    real(DP),     private, parameter :: RSHELL  = 0.48075_DP
       !! Ratio of the encounter radii of successive recursion levels, NTENC**(-2/3), so that the free-fall time across a
       !! shell keeps the same ratio to the step size of its level
-   real(DP),     private, parameter :: SHELL_G1 = 30.0_DP
-      !! Ratio of the free-fall time to the step size at the outermost encounter shell (Hernandez & Dehnen 2024, MNRAS 530,
-      !! 3870). A pair enters the encounter at level L when sqrt(r**3 / G(m1 + m2)) < SHELL_G1 * dt / NTENC**L. With a step
-      !! of 1/20 of an orbit this matches the 6.5 mutual Hill radii that SyMBA used before (Duncan et al. 1998)
-   real(DP),     private, parameter :: RHSCALE = 6.5_DP
-      !! The smallest outermost encounter radius, in Hill radii (Duncan et al. 1998). It keeps the shells from shrinking
-      !! inside the Hill sphere when the step is short (see symba_util_shell_radius_pl)
+   ! The constants of the outermost encounter shell, SYMBA_SHELL_G1 and SYMBA_RHSCALE, are in the globals module, where the small-system
+   ! fast path of SyMBA, which shares the code of Helio's, finds them too
 
    !> SyMBA central body particle class
    type, extends(helio_cb) :: symba_cb
@@ -185,6 +180,8 @@ module symba
          !! Step interacting planets and active test particles ahead in democratic heliocentric coordinates at the current recursion
          !! level, if applicable, and descend to the next deeper level if necessary
       procedure :: reset            => symba_step_reset_system
+      procedure :: fast_steps       => symba_fast_steps
+         !! Take many steps without close encounters of a system of a few massive bodies at once (the small-system fast path)
          !! Resets pl, tp,and encounter structures at the start of a new step
       procedure :: register_ledger_entries => symba_util_register_ledger_entries_system
          !! Registers the ledger entries of the processes active in this run, without "discards"
@@ -592,6 +589,20 @@ module symba
          integer(I4B),               intent(in)    :: ireci
             !! input recursion level
       end subroutine symba_step_recur_system
+
+      module subroutine symba_fast_steps(self, param, nmax, ndone, lnever)
+         implicit none
+         class(symba_nbody_system),  target, intent(inout) :: self
+            !! SyMBA nbody system object
+         class(swiftest_parameters),         intent(inout) :: param
+            !! Current run configuration parameters
+         integer(I8B),                       intent(in)    :: nmax
+            !! The most steps to take
+         integer(I8B),                       intent(out)   :: ndone
+            !! The number of steps taken
+         logical,                            intent(out)   :: lnever
+            !! True if this system can never take the fast path
+      end subroutine symba_fast_steps
 
       module subroutine symba_step_reset_system(self, param)
          implicit none

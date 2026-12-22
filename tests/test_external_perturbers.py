@@ -53,7 +53,7 @@ def _mars_heliocentric():
 def _make_simulation(simdir: Path, integrator: str = "whm", tstop: float = 20.0, perturbers: bool = True,
                      interpolation: str = "hermite", step_multiplier: int | None = None,
                      child_integrator: str = "whm", oblate: bool = False, dt: float = DT,
-                     **kwargs) -> swiftest.Simulation:  # fmt: skip
+                     direct: list[str] | None = None, **kwargs) -> swiftest.Simulation:  # fmt: skip
     """
     Mars, Phobos, Deimos, and a test particle; optionally with the Sun and Jupiter as external perturbers. An oblate Mars
     spins about an axis tilted by its obliquity, with its J2, and rotation is tracked.
@@ -76,7 +76,7 @@ def _make_simulation(simdir: Path, integrator: str = "whm", tstop: float = 20.0,
         host_rh, host_vh = _mars_heliocentric()
         child = sim.add_external_perturbers(host_rh=host_rh, host_vh=host_vh, integrator=child_integrator,
                                             interpolation=interpolation, step_multiplier=step_multiplier,
-                                            verbose=False)  # fmt: skip
+                                            direct=direct, verbose=False)  # fmt: skip
         child.add_body(name="Sun", mass=1.0, radius=6.957e8 / AU, rh=[0.0, 0.0, 0.0], vh=[0.0, 0.0, 0.0])
         child.add_body(name="Jupiter", mass=JUPITER_M, radius=7e7 / AU, a=5.2, e=0.048, inc=1.3, capom=100, omega=273,
                        capm=20)  # fmt: skip
@@ -605,3 +605,65 @@ def test_perturber_states_recorded_with_each_frame(tmp_path):
     # Between the ends the states move smoothly: the Sun's distance changes little from frame to frame
     dist = np.linalg.norm(pert.rh.sel(name="Sun").values, axis=1)
     assert np.all(np.abs(np.diff(dist)) < 1e-4)
+
+
+def test_direct_perturbers(tmp_path):
+    """
+    Only the child's bodies named by ``direct`` act on the system, while the child still integrates them all: naming
+    every perturber changes nothing, bit for bit; naming only the Sun leaves the child as it was, records only the Sun
+    with each frame, and moves the satellites by about Jupiter's tidal field, far below the Sun's. A run restarted
+    from a frame takes the same steps, bit for bit.
+    """
+    kw = {"tstop": 1.2, "step_multiplier": 30}
+    every = _make_simulation(tmp_path / "every", **kw)
+    every.set_parameter(tstep_out=0.1, verbose=False)
+    every.run()
+    named = _make_simulation(tmp_path / "named", direct=["Sun", "Jupiter"], **kw)
+    named.set_parameter(tstep_out=0.1, verbose=False)
+    named.run()
+    sun = _make_simulation(tmp_path / "sun", direct=["Sun"], **kw)
+    sun.set_parameter(tstep_out=0.1, verbose=False)
+    sun.run()
+
+    def data(sim, product="data"):
+        return swiftest.Simulation(simdir=sim if isinstance(sim, Path) else sim.simdir, read_data=True,
+                                   verbose=False).to_xarray(product)  # fmt: skip
+
+    def child(sim):
+        return data(Path(sim.simdir) / "external_perturbers")
+
+    ds_every, ds_named, ds_sun = data(every), data(named), data(sun)
+    for name in ["Phobos", "Deimos", "Tp"]:
+        np.testing.assert_array_equal(ds_every.rh.sel(name=name).values, ds_named.rh.sel(name=name).values)
+    np.testing.assert_array_equal(child(every).rh.values, child(sun).rh.values)
+
+    out = swiftest.Simulation(simdir=sun.simdir, read_data=True, verbose=False)
+    ids = child(sun).id.sel(name="Sun").values
+    np.testing.assert_array_equal(np.atleast_1d(out.param["EXT_PERT_DIRECT"]), np.atleast_1d(ids))
+    assert set(data(sun, "perturbers").name.values) == {"Sun"}
+    assert set(data(every, "perturbers").name.values) == {"Sun", "Jupiter"}
+
+    # Jupiter's tidal acceleration on a satellite, relative to Mars's pull, is (GM_J / GM_Mars) (r / R_J)^3, about 2e-10
+    # for Deimos; over n t of about 6 radians in 1.2 days it moves Deimos by about 2e-10 (n t)^2 / 2 of its distance,
+    # and Phobos, closer in, by less
+    for name in ["Phobos", "Deimos"]:
+        d = np.max(np.abs(ds_sun.rh.sel(name=name).values - ds_every.rh.sel(name=name).values))
+        r = np.max(np.abs(ds_every.rh.sel(name=name).values))
+        assert 0.0 < d < 2e-8 * r
+
+    part = tmp_path / "from5"
+    _restart_from(Path(sun.simdir), part, ds_sun.time.values[5], "whm")
+    ds_part = data(part)
+    for name in ["Phobos", "Deimos", "Tp"]:
+        np.testing.assert_array_equal(ds_sun.rh.sel(name=name).values, ds_part.rh.sel(name=name).values)
+        np.testing.assert_array_equal(ds_sun.vh.sel(name=name).values, ds_part.vh.sel(name=name).values)
+
+
+def test_direct_perturbers_must_be_perturbers(tmp_path):
+    """``direct`` names bodies of the child other than the host; anything else is an error when the run is written."""
+    sim = _make_simulation(tmp_path / "bad", tstop=0.1, direct=["Saturn"])
+    with pytest.raises(ValueError, match="Saturn"):
+        sim.save()
+    sim = _make_simulation(tmp_path / "host", tstop=0.1, direct=["Mars"])
+    with pytest.raises(ValueError, match="host"):
+        sim.save()

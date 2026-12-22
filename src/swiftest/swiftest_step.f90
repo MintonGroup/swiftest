@@ -83,4 +83,30 @@ contains
       return
    end subroutine swiftest_step_system
 
+
+   module subroutine swiftest_step_fast_none(self, param, nmax, ndone, lnever)
+      !! author: David A. Minton
+      !!
+      !! The default of the small-system fast path: there is none, so no steps are taken and the driver is told not to
+      !! ask again. Integrators that have one override this (see whm_fast_steps, rmvs_fast_steps,
+      !! helio_fast_steps and symba_fast_steps).
+      implicit none
+      ! Arguments
+      class(swiftest_nbody_system), target, intent(inout) :: self
+         !! Swiftest nbody system object
+      class(swiftest_parameters),           intent(inout) :: param
+         !! Current run configuration parameters
+      integer(I8B),                         intent(in)    :: nmax
+         !! The most steps to take
+      integer(I8B),                         intent(out)   :: ndone
+         !! The number of steps taken
+      logical,                              intent(out)   :: lnever
+         !! True if this system can never take the fast path
+
+      ndone = 0
+      lnever = .true.
+
+      return
+   end subroutine swiftest_step_fast_none
+
 end submodule s_swiftest_step

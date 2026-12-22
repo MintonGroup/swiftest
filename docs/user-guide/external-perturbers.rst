@@ -58,6 +58,23 @@ The two simulations must share their coordinate axes. When the states come from 
 frame, so the main simulation must not be rotated into its central body's equator
 (``align_to_central_body_rotation``). An oblate central body may still have any spin axis.
 
+Direct and indirect perturbers
+------------------------------
+
+Every body of the child moves the host, and so the main system. By default every one also pulls on the main system
+directly, through its tidal field, its torques on the spins, and the reflex of its pull on the central body's figure.
+``direct`` names the ones that do; the others only move the host:
+
+.. code-block:: python
+
+    child = sim.add_external_perturbers(name=["Sun", "Earth", "Jupiter", "Ceres"], direct=["Sun"])
+
+The cost of each step of the main simulation grows with the number of direct perturbers, while the child's own steps
+cost little. For satellites the Sun's tidal field outweighs the others' by orders of magnitude (Jupiter's at Mars is
+about 1e-4 of the Sun's), and the planets matter mainly by moving the planet, which the child still does. A Mars and
+Deimos run with the Sun, the other seven planets and eight asteroids in the child runs nearly twice as fast with only
+the Sun direct. A body that is not direct is no light source for radiation or YORP either.
+
 Choosing the steps
 ------------------
 
@@ -186,6 +203,7 @@ Parameter                  Meaning
 ``EXT_PERT_HOST_ID``       Id of the host in the child simulation.
 ``EXT_PERT_NSUB``          Steps of the main simulation per step of the child (K).
 ``EXT_PERT_INTERP``        ``HERMITE`` (default) or ``LINEAR``.
+``EXT_PERT_DIRECT``        Ids, in the child, of the bodies that act on the main system directly (all if unset).
 =========================  ==================================================================================
 
 Limitations

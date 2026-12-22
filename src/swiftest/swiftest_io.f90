@@ -1358,6 +1358,18 @@ contains
                   read(param_value, *) param%ext_pert_host_id
                case("EXT_PERT_NSUB")
                   read(param_value, *) param%ext_pert_nsub
+               case("EXT_PERT_DIRECT")
+                  ! A list of ids, as many as the line holds
+                  if (allocated(param%ext_pert_direct)) deallocate(param%ext_pert_direct)
+                  allocate(param%ext_pert_direct(0))
+                  do
+                     read(param_value, *, err = 667, iomsg = iomsg) i
+                     param%ext_pert_direct = [param%ext_pert_direct, i]
+                     ifirst = ilast + 2
+                     param_value = swiftest_io_get_token(line, ifirst, ilast, iostat)
+                     if (iostat /= 0) exit
+                  end do
+                  iostat = 0
                case("EXT_PERT_INTERP")
                   call swiftest_io_toupper(param_value)
                   param%ext_pert_interp = trim(adjustl(param_value))
@@ -2081,6 +2093,9 @@ contains
             call io_param_writer_one("EXT_PERT_INTEGRATOR", param%ext_pert_integrator, unit)
             call io_param_writer_one("EXT_PERT_HOST_ID", param%ext_pert_host_id, unit)
             call io_param_writer_one("EXT_PERT_NSUB", param%ext_pert_nsub, unit)
+            if (allocated(param%ext_pert_direct)) then
+               if (size(param%ext_pert_direct) > 0) call io_param_writer_one("EXT_PERT_DIRECT", param%ext_pert_direct, unit)
+            end if
             call io_param_writer_one("EXT_PERT_INTERP", param%ext_pert_interp, unit)
          end if
 

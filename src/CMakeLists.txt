@@ -22,6 +22,7 @@ SET(STRICT_MATH_FILES
             ${SRC}/fraggle/fraggle_util.f90
             ${SRC}/fraggle/fraggle_module.f90
             ${SRC}/helio/helio_drift.f90
+            ${SRC}/helio/helio_fast.f90
             ${SRC}/helio/helio_gr.f90
             ${SRC}/helio/helio_kick.f90
             ${SRC}/helio/helio_step.f90
@@ -52,6 +53,7 @@ SET(STRICT_MATH_FILES
             ${SRC}/swiftest/swiftest_tides.f90
             ${SRC}/swiftest/swiftest_ext_pert.f90
             ${SRC}/symba/symba_drift.f90
+            ${SRC}/symba/symba_fast.f90
             ${SRC}/symba/symba_gr.f90
             ${SRC}/symba/symba_kick.f90
             ${SRC}/symba/symba_step.f90
@@ -61,6 +63,7 @@ SET(STRICT_MATH_FILES
             ${SRC}/ias15/ias15_step.f90
             ${SRC}/whm/whm_coord.f90
             ${SRC}/whm/whm_drift.f90
+            ${SRC}/whm/whm_fast.f90
             ${SRC}/whm/whm_gr.f90
             ${SRC}/whm/whm_kick.f90
             ${SRC}/whm/whm_step.f90
@@ -96,6 +99,7 @@ SET(FAST_MATH_FILES
             ${SRC}/helio/helio_util.f90
             ${SRC}/rmvs/rmvs_discard.f90
             ${SRC}/rmvs/rmvs_encounter_check.f90
+            ${SRC}/rmvs/rmvs_fast.f90
             ${SRC}/rmvs/rmvs_util.f90
             ${SRC}/swiftest/swiftest_discard.f90  
             ${SRC}/swiftest/swiftest_util.f90

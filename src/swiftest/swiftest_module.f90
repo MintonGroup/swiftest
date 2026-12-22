@@ -927,6 +927,8 @@ module swiftest
          !! Advance the orbits by one step (the integrator's own method)
       procedure, non_overridable  :: step => swiftest_step_system
          !! Advance the system by one step: spins, tides, the central body's rotation phase, the orbits and the time
+      procedure :: fast_steps => swiftest_step_fast_none
+         !! Take many steps of a small system at once, where the integrator has a fast path for it (none by default)
 
       ! Concrete classes that are common to the basic integrator (only test particles considered for discard)
       procedure :: discard                 => swiftest_discard_system
@@ -2361,7 +2363,7 @@ module swiftest
             !! body takes the reflex of that pull
       end subroutine swiftest_ext_pert_acc
 
-      module subroutine swiftest_ext_pert_spin_cb(nbody_system, param, dt)
+      module subroutine swiftest_ext_pert_spin_cb(nbody_system, param, dt, rpert)
          implicit none
          class(swiftest_nbody_system), target, intent(inout) :: nbody_system
             !! Swiftest nbody system object
@@ -2369,9 +2371,11 @@ module swiftest
             !! Current run configuration parameters
          real(DP),                     intent(in)    :: dt
             !! Time over which the torque acts
+         real(DP), dimension(:,:),     intent(in), optional :: rpert
+            !! The perturbers' positions relative to the central body now, if the caller has them
       end subroutine swiftest_ext_pert_spin_cb
 
-      module subroutine swiftest_ext_pert_torque_cb(nbody_system, param, t, rotphase, torque, lactive)
+      module subroutine swiftest_ext_pert_torque_cb(nbody_system, param, t, rotphase, torque, lactive, rpert)
          implicit none
          class(swiftest_nbody_system), target, intent(inout) :: nbody_system
             !! Swiftest nbody system object
@@ -2385,6 +2389,8 @@ module swiftest
             !! Torque on the central body's spin
          logical,                      intent(out)   :: lactive
             !! True if the central body's spin takes the torque
+         real(DP), dimension(:,:),     intent(in), optional :: rpert
+            !! The perturbers' positions relative to the central body at t, if the caller has them
       end subroutine swiftest_ext_pert_torque_cb
 
       module subroutine swiftest_ext_pert_apply_torque_cb(nbody_system, param, torque, dt)
@@ -2734,6 +2740,25 @@ module swiftest
          real(DP),                   intent(inout) :: heat                !! Accumulated tidal dissipation
       end subroutine swiftest_tides_pair
 
+      pure module subroutine swiftest_tides_time_lag_pair(rsource, rtarget, inv_source_mass, inv_target_mass, &
+                                                          target_mass2, inv_inertia, coefficient, dt, vsource, vtarget, &
+                                                          spin, delta_spin_momentum, heat)
+         implicit none
+         real(DP), dimension(NDIM), intent(in)    :: rsource             !! Position of the source
+         real(DP), dimension(NDIM), intent(in)    :: rtarget             !! Position of the target
+         real(DP),                  intent(in)    :: inv_source_mass     !! 1 / mass of the body the tide is raised on
+         real(DP),                  intent(in)    :: inv_target_mass     !! 1 / mass of the body that raises the tide
+         real(DP),                  intent(in)    :: target_mass2        !! Mass of the target, squared
+         real(DP),                  intent(in)    :: inv_inertia         !! 1 / polar moment of inertia of the source
+         real(DP),                  intent(in)    :: coefficient         !! $6 G k_2 \tau R^5$ of the source
+         real(DP),                  intent(in)    :: dt                  !! Time over which the tide acts
+         real(DP), dimension(NDIM), intent(inout) :: vsource             !! Velocity of the source
+         real(DP), dimension(NDIM), intent(inout) :: vtarget             !! Velocity of the target
+         real(DP), dimension(NDIM), intent(inout) :: spin                !! Spin vector of the source (rad / TU)
+         real(DP), dimension(NDIM), intent(inout) :: delta_spin_momentum !! Accumulated spin angular momentum change
+         real(DP),                  intent(inout) :: heat                !! Accumulated tidal dissipation
+      end subroutine swiftest_tides_time_lag_pair
+
       module subroutine swiftest_step_system(self, param, t, dt, lsync)
          implicit none
          class(swiftest_nbody_system), target, intent(inout) :: self
@@ -2748,6 +2773,20 @@ module swiftest
             !! Whether to finish the spin half-step that closes the step (default). False leaves it pending, to be
             !! combined with the opening half-step of the next one.
       end subroutine swiftest_step_system
+
+      module subroutine swiftest_step_fast_none(self, param, nmax, ndone, lnever)
+         implicit none
+         class(swiftest_nbody_system), target, intent(inout) :: self
+            !! Swiftest nbody system object
+         class(swiftest_parameters),           intent(inout) :: param
+            !! Current run configuration parameters
+         integer(I8B),                         intent(in)    :: nmax
+            !! The most steps to take
+         integer(I8B),                         intent(out)   :: ndone
+            !! The number of steps taken
+         logical,                              intent(out)   :: lnever
+            !! True if this system can never take the fast path
+      end subroutine swiftest_step_fast_none
 
       module subroutine swiftest_spin_step_system(self, param, dt)
          implicit none

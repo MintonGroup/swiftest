@@ -19,7 +19,7 @@ real(DP), dimension(NL) :: lmu, ldt, x0, y0, z0, u0, w0, s0
 real(DP), dimension(NL) :: r0, r0i, beta, eta0, zeta0, xx, dx, g0, g1, g2, g3, f, fp, fpp, ri
 real(DP), dimension(NL) :: z, x2, c2, c3
 logical, dimension(NL) :: lok
-integer(I4B) :: j, it, np
+integer(I4B) :: j, it, np, ntop
 
 lmu(1:m) = mu(i0:i0+m-1); ldt(1:m) = dt(i0:i0+m-1)
 x0(1:m) = rx(i0:i0+m-1); y0(1:m) = ry(i0:i0+m-1); z0(1:m) = rz(i0:i0+m-1)
@@ -45,13 +45,18 @@ end do
 ! series to 1/21! (exact to double precision for |beta X**2| <= ZMAX) in Horner form, of fixed length so that each
 ! lane's result depends only on its own body.
 do it = 1, NHALLEY + 2
+   ! The Halley steps only bring X close, so they take shorter series (to 1/9! and 1/11!, as WHFast512 does); the
+   ! Newton step and the final evaluation take the full one, which sets the result
+   ntop = 21
+   if (it == 1) ntop = 9
+   if (it == 2) ntop = 11
    do j = 1, NL
       x2(j) = xx(j) * xx(j)
       z(j) = beta(j) * x2(j)
-      c3(j) = INVFACT(21)
-      c2(j) = INVFACT(20)
+      c3(j) = INVFACT(ntop)
+      c2(j) = INVFACT(ntop - 1)
    end do
-   do np = 19, 3, -2
+   do np = ntop - 2, 3, -2
       do j = 1, NL
          c3(j) = INVFACT(np) - z(j) * c3(j)
          c2(j) = INVFACT(np - 1) - z(j) * c2(j)
@@ -81,9 +86,6 @@ do it = 1, NHALLEY + 2
    else
       do j = 1, NL
          ri(j) = 1.0_DP / (r0(j) + eta0(j) * g1(j) + zeta0(j) * g2(j))
-         ! The comparisons are false for NaN, so a lane that went non-finite is not ok
-         lok(j) = (abs(dx(j)) <= DXTOL * abs(xx(j))) .and. (abs(beta(j) * xx(j) * xx(j)) <= ZMAX) &
-                  .and. (abs(ri(j)) <= huge(1.0_DP))
          f(j) = -lmu(j) * g2(j) * r0i(j)            ! f - 1
          fp(j) = ldt(j) - lmu(j) * g3(j)            ! g
          fpp(j) = -lmu(j) * g1(j) * r0i(j) * ri(j)  ! fdot
@@ -92,6 +94,11 @@ do it = 1, NHALLEY + 2
    end if
 end do
 
+! The comparisons are false for NaN, so a lane that went non-finite is not ok
+do j = 1, m
+   lok(j) = (abs(dx(j)) <= DXTOL * abs(xx(j))) .and. (abs(beta(j) * xx(j) * xx(j)) <= ZMAX) &
+            .and. (abs(ri(j)) <= huge(1.0_DP))
+end do
 do j = 1, m
    if (lok(j)) then
       rx(i0+j-1) = x0(j) + (f(j) * x0(j) + fp(j) * u0(j))
