@@ -9,6 +9,7 @@
             sx0(:) = sx(:); sy0(:) = sy(:); sz0(:) = sz(:); pend0 = pend; dlspin0(:) = dlspin(:)
             theat0 = theat
             aex0(:) = aex(:); aey0(:) = aey(:); aez0(:) = aez(:); dEext0 = dEext; dlext0(:) = dlext(:)
+            rext0 = rext
             if (lbook_ext) ledext0 = self%ledger(id_ext)
             call save_cb()
             tstep = self%t

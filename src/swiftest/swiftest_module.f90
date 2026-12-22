@@ -68,6 +68,15 @@ module swiftest
       logical      :: larrow_density = .true.
          !! Whether frames.arrows, pl_states.arrows and seed_states.arrows carry the bodies' densities. Output written before
          !! they did lacks them, and a run restarted from it keeps writing without them so each stream keeps one schema
+      logical      :: larrow_cb_dLmag = .true.
+         !! Whether frames.arrows carries the change in the length of the central body's spin (cb_dLmag). Output written
+         !! before it did lacks it, and a run restarted from it keeps writing without it so the stream keeps one schema
+      logical      :: larrow_energy_split = .true.
+         !! Whether conservation.arrows carries dE_numerical and dE_modeled. Output written before it did lacks them, and a
+         !! run restarted from it keeps writing without them so the stream keeps one schema
+      logical      :: larrow_pe_ext = .true.
+         !! Whether conservation.arrows carries PE_external_perturbers in a run with external perturbers. As for
+         !! larrow_energy_split
    contains
       procedure :: dump             => swiftest_io_dump_storage
          !! Dumps storage object contents to file
@@ -371,6 +380,10 @@ module swiftest
          !! Initial angular momentum of the central body
       real(DP), dimension(NDIM)                   :: dL       = 0.0_DP
          !! Change in angular momentum of the central body
+      real(DP)                                    :: dLmag    = 0.0_DP
+         !! Change in the length of the central body's spin angular momentum, |L0 + dL| = |L0| + dLmag. It is kept on its
+         !! own, so that turns of the spin under torques across it do not change the length by their rounding (see
+         !! swiftest_obl_keep_cb_spin_length)
       real(DP)                                    :: GM0      = 0.0_DP
          !! Initial G*mass of the central body
       real(DP)                                    :: dGM      = 0.0_DP
@@ -643,6 +656,11 @@ module swiftest
          !! Number of massive bodies when the acceleration was recorded (0 if it has not been recorded)
       real(DP), dimension(:,:), allocatable   :: ah
          !! Acceleration contributed by the process to each massive body
+      logical                                 :: lrate = .false.
+         !! The process is booked by the rate below, not by the work of its acceleration: a field whose potential is part
+         !! of the energy, so that only its explicit change in time is a source (see swiftest_ext_pert_potential)
+      real(DP)                                :: rate  = 0.0_DP
+         !! The rate at which the process changes the energy of the system, at the time of the acceleration
    end type swiftest_ledger_accel
 
 
@@ -823,6 +841,16 @@ module swiftest
          !! nbody_system total energy
       real(DP)                        :: oblpot = 0.0_DP
          !! nbody_system potential energy due to oblateness of the central body
+      real(DP)                        :: pe_ext = 0.0_DP
+         !! Potential energy in the field of the external perturbers (swiftest_ext_pert_potential). It is part of te but
+         !! not of pe, which is the system's own
+      real(DP)                        :: dE_modeled = 0.0_DP
+         !! Change of the energy since the start made by the modeled sources and sinks (collisions, untracked losses, the
+         !! ledger processes and the central body's binding energy), as of the last conservation report
+      real(DP)                        :: dE_numerical = 0.0_DP
+         !! Change of the total energy since the start that the modeled sources and sinks do not account for: the numerical
+         !! error, as of the last conservation report. Computed from te, which leaves out the central body's large spin
+         !! energy at the start, so it is as precise as the energies of the bodies' motion are
       real(DP), dimension(NDIM)       :: L_orbit = 0.0_DP
          !! nbody_system orbital angular momentum vector
       real(DP), dimension(NDIM)       :: L_rot = 0.0_DP
@@ -922,6 +950,12 @@ module swiftest
       real(DP)                        :: Ecoll_error       = 0.0_DP
       real(DP)                        :: E_untracked_error = 0.0_DP
       real(DP)                        :: te_error          = 0.0_DP
+         !! Numerical (integration) error of the energy, relative to |E0|: the change of the total energy that no modeled
+         !! process accounts for
+      real(DP)                        :: E_model_error     = 0.0_DP
+         !! Change of the energy made by the modeled sources and sinks (collisions, untracked losses, the ledger processes
+         !! and the central body's binding energy), relative to |E0|. The total energy has changed by
+         !! (te_error + E_model_error) |E0|
       real(DP)                        :: L_orbit_error     = 0.0_DP
       real(DP)                        :: L_rot_error      = 0.0_DP
       real(DP)                        :: L_escape_error    = 0.0_DP
@@ -1014,6 +1048,8 @@ module swiftest
          !! Records the acceleration of a ledger process and restores the total acceleration
       procedure :: store_ledger_accel      => swiftest_util_store_ledger_accel_system
          !! Records the acceleration of a ledger process, for the next kick to book
+      procedure :: set_ledger_rate         => swiftest_util_set_ledger_rate_system
+         !! Books a recorded ledger process by a rate of change of energy instead of the work of its acceleration
       procedure :: book_ledger_kick        => swiftest_util_book_ledger_kick_system
          !! Books the work and torque of each recorded ledger acceleration over one velocity kick
       procedure :: generate_collision      => swiftest_util_generate_collision_system
@@ -2042,6 +2078,32 @@ module swiftest
             !! Swiftest central body object
       end subroutine swiftest_obl_set_cb_rot
 
+      module subroutine swiftest_obl_keep_cb_spin_length(cb, dLbefore)
+         implicit none
+         class(swiftest_cb),        intent(inout) :: cb
+            !! Swiftest central body object, with cb%dL just changed
+         real(DP), dimension(NDIM), intent(in)    :: dLbefore
+            !! cb%dL before the change
+      end subroutine swiftest_obl_keep_cb_spin_length
+
+      module subroutine swiftest_obl_add_cb_spin(cb, inc)
+         implicit none
+         class(swiftest_cb),        intent(inout) :: cb
+            !! Swiftest central body object
+         real(DP), dimension(NDIM), intent(in)    :: inc
+            !! Change of its spin angular momentum
+      end subroutine swiftest_obl_add_cb_spin
+
+      pure module function swiftest_obl_cb_spin_length_change(L0, dL) result(dLmag)
+         implicit none
+         real(DP), dimension(NDIM), intent(in) :: L0
+            !! Spin angular momentum at the start
+         real(DP), dimension(NDIM), intent(in) :: dL
+            !! Change in it since then
+         real(DP)                              :: dLmag
+            !! |L0 + dL| - |L0|
+      end function swiftest_obl_cb_spin_length_change
+
       module subroutine swiftest_obl_kick_cb_spin(nbody_system, param, t, dt, islot, lreflex, ltp, lext)
          implicit none
          class(swiftest_nbody_system), target, intent(inout) :: nbody_system
@@ -2300,6 +2362,38 @@ module swiftest
             !! The working directory
       end function swiftest_ext_pert_getcwd
 
+      elemental module function swiftest_obl_pot_one(GMcb, Mpl, j2rp2, j4rp4, zh, irh) result(oblpot)
+         implicit none
+         real(DP), intent(in) :: GMcb
+            !! G*mass of the central body
+         real(DP), intent(in) :: Mpl
+            !! Mass of the body
+         real(DP), intent(in) :: j2rp2
+            !! J_2 R^2 of the central body
+         real(DP), intent(in) :: j4rp4
+            !! J_4 R^4 of the central body
+         real(DP), intent(in) :: zh
+            !! Component of the body's position relative to the central body along its spin axis
+         real(DP), intent(in) :: irh
+            !! Inverse of the body's distance from the central body
+         real(DP)             :: oblpot
+            !! Potential energy of the body in the zonal part of the field
+      end function swiftest_obl_pot_one
+
+      module subroutine swiftest_ext_pert_potential(nbody_system, param, t, U, dUdt)
+         implicit none
+         class(swiftest_nbody_system), target, intent(in)  :: nbody_system
+            !! Swiftest nbody system object
+         class(swiftest_parameters),           intent(in)  :: param
+            !! Current run configuration parameters
+         real(DP),                             intent(in)  :: t
+            !! Time
+         real(DP),                   optional, intent(out) :: U
+            !! The potential energy in the perturbers' field
+         real(DP),                   optional, intent(out) :: dUdt
+            !! Its rate of change with the bodies held still
+      end subroutine swiftest_ext_pert_potential
+
       pure module function swiftest_ext_pert_tidal(GM, rpert, rbody) result(acc)
          implicit none
          real(DP),                  intent(in) :: GM
@@ -2350,7 +2444,7 @@ module swiftest
             !! Position of each perturber relative to the central body at time t
       end subroutine swiftest_ext_pert_positions_cb
 
-      module subroutine swiftest_ext_pert_acc(self, t, GMcb, npl, Gmpl, rpl, n, r, lmask, acc, lbary, cb)
+      module subroutine swiftest_ext_pert_acc(self, t, GMcb, npl, Gmpl, rpl, n, r, lmask, acc, lbary, cb, GU, dUdt)
          implicit none
          type(swiftest_ext_pert),  intent(in)    :: self
             !! External perturbers
@@ -2378,6 +2472,11 @@ module swiftest
          class(swiftest_cb),       intent(in),   optional :: cb
             !! Central body, given when its gravity is not spherical: the perturbers then pull on its figure, and every
             !! body takes the reflex of that pull
+         real(DP),                 intent(in),   optional :: GU
+            !! The gravitational constant, given with dUdt
+         real(DP),                 intent(out),  optional :: dUdt
+            !! The rate at which the field changes the energy with the bodies held still (swiftest_ext_pert_potential),
+            !! when the bodies accelerated are the massive bodies
       end subroutine swiftest_ext_pert_acc
 
       module subroutine swiftest_ext_pert_spin_cb(nbody_system, param, dt, rpert)
@@ -3592,6 +3691,15 @@ module swiftest
          real(DP)             :: dbe !! Change in the self-gravitational binding energy -3 G M**2 / (5 R)
       end function swiftest_util_binding_energy_change
 
+      pure module function swiftest_util_spin_energy_change_length(L, dLmag, I, dI) result(dke)
+         implicit none
+         real(DP), intent(in) :: L     !! Length of the spin angular momentum before the change
+         real(DP), intent(in) :: dLmag !! Change in that length
+         real(DP), intent(in) :: I     !! Moment of inertia (about the spin axis) before the change
+         real(DP), intent(in) :: dI    !! Change in the moment of inertia
+         real(DP)             :: dke   !! Change in the spin energy L**2 / (2 I)
+      end function swiftest_util_spin_energy_change_length
+
       pure module function swiftest_util_spin_energy_change(L, dL, I, dI) result(dke)
          implicit none
          real(DP), dimension(NDIM), intent(in) :: L   !! Spin angular momentum before the change
@@ -3710,6 +3818,16 @@ module swiftest
          real(DP), dimension(:,:),     intent(in)    :: ah
             !! The acceleration of the process on each body
       end subroutine swiftest_util_store_ledger_accel_system
+
+      module subroutine swiftest_util_set_ledger_rate_system(self, id, rate)
+         implicit none
+         class(swiftest_nbody_system), target, intent(inout) :: self
+            !! Swiftest nbody system object
+         integer(I4B),                 intent(in)    :: id
+            !! Ledger entry of the process
+         real(DP),                     intent(in)    :: rate
+            !! The rate at which the process changes the energy of the system
+      end subroutine swiftest_util_set_ledger_rate_system
 
       module subroutine swiftest_util_book_ledger_kick_system(self, pl, v, dt, lbarycentric)
          implicit none

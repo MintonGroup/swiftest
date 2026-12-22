@@ -87,6 +87,26 @@ module shgrav
             !! Swiftest nbody system object
       end subroutine shgrav_pot_system
 
+      module function shgrav_pot_one(GMcb, Mpl, r_0, phi_cb, rh, c_lm, rot) result(oblpot)
+         implicit none
+         real(DP), intent(in) :: GMcb
+            !! G * mass of the central body
+         real(DP), intent(in), optional :: Mpl
+            !! Mass of the body (default: the potential per unit mass)
+         real(DP), intent(in) :: r_0
+            !! Radius of the central body
+         real(DP), intent(in) :: phi_cb
+            !! Rotation phase of the central body (radians)
+         real(DP), intent(in), dimension(:) :: rh
+            !! Position of the body relative to the central body
+         real(DP), intent(in), dimension(:, :, :) :: c_lm
+            !! Spherical harmonic coefficients
+         real(DP), intent(in), dimension(:), optional :: rot
+            !! Spin vector of the central body, which sets its pole
+         real(DP) :: oblpot
+            !! Potential energy of the body in the non-spherical part of the field
+      end function shgrav_pot_one
+
    end interface
 
 end module shgrav

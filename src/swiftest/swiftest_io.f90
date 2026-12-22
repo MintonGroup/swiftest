@@ -49,6 +49,7 @@ contains
          end select
          if (param%lenergy) then
             formatted_output = formatted_output // fmt("LTOTERR", self%L_total_error) // fmt("ETOTERR", self%te_error) &
+                             // fmt("EMODERR", self%E_model_error) &
                              // fmt("MTOTERR", self%Mtot_error) // fmt("KEOERR", self%ke_orbit_error) &
                              // fmt("PEERR", self%pe_error) &
                              // fmt("EORBERR", self%E_orbit_error) // fmt("EUNTRERR", self%E_untracked_error) &
@@ -140,7 +141,8 @@ contains
          !! Largest relative change in the bodies' mass (see GMbodies) a run may show. Every mass change is booked, so only
          !! round-off remains: it has been measured at no more than about 1e-18 per step, and a missed booking shows up at
          !! 1e-7 or more
-      character(len=*), parameter     :: EGYTERMFMT = '(" DL/L0 = ", ES12.5, "; DE/|E0| = ", ES12.5, "; DM/M0 = ", ES12.5)'
+      character(len=*), parameter     :: EGYTERMFMT = '(" DL/L0 = ", ES12.5, "; DE_num/|E0| = ", ES12.5, &
+                                                       &"; DE_mod/|E0| = ", ES12.5, "; DM/M0 = ", ES12.5)'
 
       associate(nbody_system => self, pl => self%pl, cb => self%cb, npl => self%pl%nbody, display_unit => param%display_unit)
          call nbody_system%get_energy_and_momentum(param)
@@ -177,6 +179,9 @@ contains
          if (nbody_system%GMbodies_orig <= 0.0_DP) nbody_system%GMbodies_orig = GMbodies_now
 
          if (.not.param%lfirstenergy) then
+            ! The modeled sources and sinks, and what is left of the change of the total energy: the numerical error
+            nbody_system%dE_modeled = nbody_system%E_collisions + nbody_system%E_untracked + E_ledger - nbody_system%dbe_cb
+            nbody_system%dE_numerical = nbody_system%te - nbody_system%te_orig - nbody_system%dE_modeled
             ! A run whose starting energy or angular momentum is zero (only test particles about the central body, say) has no
             ! scale to measure the errors against, so they are reported as zero rather than divided by zero
             if (abs(nbody_system%te_orig) < 10*tiny(1.0_DP)) then
@@ -187,6 +192,7 @@ contains
                nbody_system%Ecoll_error = 0.0_DP
                nbody_system%E_untracked_error = 0.0_DP
                nbody_system%te_error = 0.0_DP
+               nbody_system%E_model_error = 0.0_DP
             else
                nbody_system%ke_orbit_error = (ke_orbit_now - nbody_system%ke_orbit_orig) / abs(nbody_system%te_orig)
                nbody_system%ke_rot_error = (ke_rot_now - nbody_system%ke_rot_orig) / abs(nbody_system%te_orig)
@@ -194,9 +200,8 @@ contains
                nbody_system%be_error = (be_now - nbody_system%be_orig + nbody_system%dbe_cb) / abs(nbody_system%te_orig)
                nbody_system%Ecoll_error = nbody_system%E_collisions / abs(nbody_system%te_orig)
                nbody_system%E_untracked_error = nbody_system%E_untracked / abs(nbody_system%te_orig)
-               nbody_system%te_error = (nbody_system%te - nbody_system%te_orig - nbody_system%E_collisions &
-                                        - nbody_system%E_untracked - E_ledger) / abs(nbody_system%te_orig) &
-                                     + nbody_system%dbe_cb / abs(nbody_system%te_orig)
+               nbody_system%E_model_error = nbody_system%dE_modeled / abs(nbody_system%te_orig)
+               nbody_system%te_error = nbody_system%dE_numerical / abs(nbody_system%te_orig)
             end if
 
             if (abs(nbody_system%E_orbit_orig) < 10*tiny(1.0_DP)) then
@@ -229,7 +234,8 @@ contains
    if (this_image() == 1 .or. param%log_output) then
 #endif
             if (lterminal) then
-               write(display_unit, EGYTERMFMT) nbody_system%L_total_error, nbody_system%te_error, nbody_system%Mtot_error
+               write(display_unit, EGYTERMFMT) nbody_system%L_total_error, nbody_system%te_error, nbody_system%E_model_error, &
+                                               nbody_system%Mtot_error
                if (param%log_output) flush(display_unit)
             end if
 
@@ -520,8 +526,9 @@ contains
          write(unit, '(A)') text
 
          if (lenergy) then
-            write(unit, '(A)') indent // "   conserved  dE/|E0|: " // signed_text(self%te_error) // &
-                                             "   dL/L0: " // signed_text(self%L_total_error) // &
+            write(unit, '(A)') indent // "   energy     numerical dE/|E0|: " // signed_text(self%te_error) // &
+                                             "   modeled dE/|E0|: " // signed_text(self%E_model_error)
+            write(unit, '(A)') indent // "   conserved  dL/L0: " // signed_text(self%L_total_error) // &
                                              "   dM/M0: " // signed_text(self%Mtot_error)
          end if
 
@@ -555,7 +562,8 @@ contains
             call add_column(hdr, row, trim(labels(k)), count_text(counts(k)), 7)
          end do
          if (lenergy) then
-            call add_column(hdr, row, "dE/|E0|", signed_text(self%te_error), 9)
+            call add_column(hdr, row, "dE_num/|E0|", signed_text(self%te_error), 9)
+            call add_column(hdr, row, "dE_mod/|E0|", signed_text(self%E_model_error), 9)
             call add_column(hdr, row, "dL/L0", signed_text(self%L_total_error), 9)
             call add_column(hdr, row, "dM/M0", signed_text(self%Mtot_error), 9)
          end if
@@ -2466,6 +2474,7 @@ contains
          if (param%lrotation) then
             self%L0(:) = self%Ip(3) * self%mass * self%radius**2 * self%rot(:) * DEG2RAD
             self%dL(:) = 0.0_DP
+            self%dLmag = 0.0_DP
          end if
       end if
       return

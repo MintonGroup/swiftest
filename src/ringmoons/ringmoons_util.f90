@@ -79,12 +79,11 @@ contains
          Lring_orig(:) = ring%mass(:) * ring%Iz(:) * ring%nkep(:)
          Lring = sum(Lring_orig(0:ring%inside))
          cb%dGM = cb%dGM + dGMtot
-         cb%dL(3) = Lring + cb%dL(3)
          cb%Gmass = cb%dGM  + cb%GM0
          cb%mass = cb%Gmass / param%GU
          cb%radius = (3*cb%mass/(4*PI*cb%density))**THIRD
          cb%dR = cb%radius - cb%R0
-         call swiftest_obl_set_cb_rot(cb)
+         call swiftest_obl_add_cb_spin(cb, [0.0_DP, 0.0_DP, Lring])
 
          ring%mass(0:ring%inside) = 0.0_DP
          ring%sigma(0:ring%inside) = 0.0_DP

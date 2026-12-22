@@ -269,7 +269,7 @@ contains
          ! The spin at the end of the kick. The massive bodies' part is kept as its value at the start plus the change since
          ! then, as for discards (see symba_discard_pl); the perturbers' part is booked in the ledger
          cb%dL(:) = dL0(:) + dt * torque_pl(:)
-         call swiftest_obl_set_cb_rot(cb)
+         call swiftest_obl_keep_cb_spin_length(cb, dL0)
          if (lactive_ext) call swiftest_ext_pert_apply_torque_cb(nbody_system, param, torque_ext, dt)
       end associate
 
@@ -326,6 +326,97 @@ contains
 
       return
    end subroutine swiftest_obl_set_cb_rot
+
+
+   module subroutine swiftest_obl_keep_cb_spin_length(cb, dLbefore)
+      !! author: David A. Minton
+      !!
+      !! Books the change of the length of the central body's spin angular momentum made by the change of cb%dL from
+      !! dLbefore, and sets the spin to that length, then sets the spin rate (swiftest_obl_set_cb_rot). Every change of
+      !! cb%dL goes through here.
+      !!
+      !! The length changes by \( \Delta |L| = (2 L + \Delta L) \cdot \Delta L / (|L + \Delta L| + |L|) \), written in the
+      !! change itself, so that it is as precise as \( \Delta L \) is. The turns of the spin under a torque across it (the
+      !! implicit midpoint rule of swiftest_obl_kick_cb_spin and swiftest_ext_pert_spin_cb) keep its length exactly in exact
+      !! arithmetic, and this adds no more than the rounding of the small \( \Delta L \) to the length. Correcting the vector's
+      !! length to \( |L_0| + \Delta|L|_{\mathrm{total}} \) keeps its rounding from adding up: without it, the length took a random
+      !! walk of about the rounding of |L| at every step, and for a planet, whose spin energy is millions of times the
+      !! orbital energy of its satellites, that was the largest numerical error in the energy (issue #288). A torque along
+      !! the spin (tides, or the tesseral part of a spherical harmonic field) changes the length as it should.
+      implicit none
+      ! Arguments
+      class(swiftest_cb),        intent(inout) :: cb
+         !! Swiftest central body object, with cb%dL just changed
+      real(DP), dimension(NDIM), intent(in)    :: dLbefore
+         !! cb%dL before the change
+      ! Internals
+      real(DP), dimension(NDIM) :: Lold, Lnew, inc
+      real(DP) :: nold, nnew, excess
+
+      inc(:) = cb%dL(:) - dLbefore(:)
+      if (any(inc(:) /= 0.0_DP)) then
+         Lold(:) = cb%L0(:) + dLbefore(:)
+         Lnew(:) = cb%L0(:) + cb%dL(:)
+         nold = sqrt(dot_product(Lold, Lold))
+         nnew = sqrt(dot_product(Lnew, Lnew))
+         if (nold + nnew > 0.0_DP) cb%dLmag = cb%dLmag + dot_product(2 * Lold(:) + inc(:), inc(:)) / (nold + nnew)
+         ! The length is corrected by a small change of cb%dL along the spin, not by rescaling L0 + dL: that would round
+         ! cb%dL to the precision of |L| at every step and turn the axis by as much
+         excess = swiftest_obl_cb_spin_length_change(cb%L0, cb%dL) - cb%dLmag
+         if (nnew > 0.0_DP) cb%dL(:) = cb%dL(:) - excess * (Lnew(:) / nnew)
+      end if
+      call swiftest_obl_set_cb_rot(cb)
+
+      return
+   end subroutine swiftest_obl_keep_cb_spin_length
+
+
+   module subroutine swiftest_obl_add_cb_spin(cb, inc)
+      !! author: David A. Minton
+      !!
+      !! Adds a change to the central body's spin angular momentum (cb%dL), with its length kept by
+      !! swiftest_obl_keep_cb_spin_length
+      implicit none
+      ! Arguments
+      class(swiftest_cb),        intent(inout) :: cb
+         !! Swiftest central body object
+      real(DP), dimension(NDIM), intent(in)    :: inc
+         !! Change of its spin angular momentum
+      ! Internals
+      real(DP), dimension(NDIM) :: before
+
+      before(:) = cb%dL(:)
+      cb%dL(:) = cb%dL(:) + inc(:)
+      call swiftest_obl_keep_cb_spin_length(cb, before)
+
+      return
+   end subroutine swiftest_obl_add_cb_spin
+
+
+   pure module function swiftest_obl_cb_spin_length_change(L0, dL) result(dLmag)
+      !! author: David A. Minton
+      !!
+      !! |L0 + dL| - |L0|, written in dL so that a small change of a large spin keeps its precision: the change of the length
+      !! of the central body's spin, for a state that does not carry it (cb%dLmag)
+      implicit none
+      ! Arguments
+      real(DP), dimension(NDIM), intent(in) :: L0
+         !! Spin angular momentum at the start
+      real(DP), dimension(NDIM), intent(in) :: dL
+         !! Change in it since then
+      ! Result
+      real(DP)                              :: dLmag
+         !! |L0 + dL| - |L0|
+      ! Internals
+      real(DP) :: n0, n1
+
+      n0 = sqrt(dot_product(L0, L0))
+      n1 = sqrt(dot_product(L0 + dL, L0 + dL))
+      dLmag = 0.0_DP
+      if (n0 + n1 > 0.0_DP) dLmag = dot_product(2 * L0 + dL, dL) / (n0 + n1)
+
+      return
+   end function swiftest_obl_cb_spin_length_change
 
 
    pure module subroutine swiftest_obl_cb_spin_torque(nbody_system, param, torque, lactive)
@@ -485,7 +576,7 @@ contains
    end subroutine swiftest_obl_pot_system
 
 
-   elemental function swiftest_obl_pot_one(GMcb, Mpl, j2rp2, j4rp4, zh, irh) result(oblpot)
+   elemental module function swiftest_obl_pot_one(GMcb, Mpl, j2rp2, j4rp4, zh, irh) result(oblpot)
       !! author: David A. Minton
       !!
       !! Compute the contribution to the total gravitational potential due solely to the oblateness of the central body from a

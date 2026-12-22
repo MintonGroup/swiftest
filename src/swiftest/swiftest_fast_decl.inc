@@ -52,11 +52,14 @@
       real(DP) :: trp
       integer(I4B) :: npert, id_ext, kp
       real(DP), dimension(:), allocatable :: gpert
-      real(DP), dimension(:,:), allocatable :: rpert, afig
+      real(DP), dimension(:,:), allocatable :: rpert, afig, vpert
       logical, dimension(:), allocatable :: lall
       real(DP), dimension(NDIM, NL) :: rr
       real(DP), dimension(NL) :: aex, aey, aez, aex0, aey0, aez0
       real(DP) :: dEext, dEext0, dn
+      real(DP) :: rext, rext0
+         !! The rate at which the perturbers' field changes the energy at the time of the last accelerations, and its value
+         !! at the start of the step (swiftest_ext_pert_potential)
       real(DP), dimension(NDIM) :: dlext, dlext0, dvec, before
       type(swiftest_ledger_entry) :: ledext0
       logical :: ltide, ltide_cb, lconstq, lfresh
@@ -97,3 +100,4 @@
       logical :: lturn, lkbeg0, lkend0, lfirst
       real(DP) :: icb, rotphase0, rotphase_end0, rotphase_t0, rotphase_end_t0, tkbeg0, tkend0
       real(DP), dimension(NDIM) :: rot0, dl0, rotaxis0, rotkbeg0, rotkend0, aoblbeg0, aoblend0
+      real(DP) :: dlmag0

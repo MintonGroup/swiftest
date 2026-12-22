@@ -253,21 +253,39 @@ def test_default_step_multiplier(tmp_path):
     assert (Path(sim.simdir) / "external_perturbers" / "swiftest.log").is_file()
 
 
-def test_ledger_books_perturber_work(tmp_path):
+def _ledger_closure(sim: swiftest.Simulation) -> np.ndarray:
+    """The change of the total energy less every ledger entry, relative to the orbital energy: the integration error."""
+    cons = sim.conservation
+    E_led, _ = _total_ledger(sim)
+    TE = np.asarray(cons["TE"])
+    e_orb = abs(float(np.asarray(cons["KE_orbit"])[0] + np.asarray(cons["PE"])[0]))
+    return np.abs(TE - TE[0] - E_led) / e_orb
+
+
+def test_ledger_books_perturber_potential(tmp_path):
     """
-    The external_perturbers ledger entry accounts for the energy and angular momentum the perturbers put into the
-    satellite system, leaving only integration error.
+    The potential energy in the perturbers' field is part of the total energy, kept in a column of its own, and the
+    external_perturbers ledger entry books its change with the perturbers' motion (#288). The total energy less the
+    ledger then changes only by integration error, which falls as the square of the step; the ledger also books the
+    angular momentum the perturbers put in.
     """
     sim = _make_simulation(tmp_path / "sim", integrator="symba", tstop=50.0)
     sim.run()
     assert "external_perturbers" in set(sim.ledger.name.to_list())
     led = sim.ledger[sim.ledger.name == "external_perturbers"]
     cons = sim.conservation
-    e_orb = np.asarray(cons["KE_orbit"]) + np.asarray(cons["PE"])
-    de = e_orb - e_orb[0]
-    scale = abs(e_orb[0])
-    assert np.max(np.abs(de)) / scale > 1e-7, "the perturbers' work is too small to test the ledger"
-    assert np.max(np.abs(de - np.asarray(led.E))) / scale < 1e-9
+    pe_ext = np.asarray(cons["PE_external_perturbers"])
+    TE = np.asarray(cons["KE_orbit"]) + np.asarray(cons["KE_rot"]) + np.asarray(cons["PE"]) + pe_ext + np.asarray(cons["BE"])
+    assert np.asarray(cons["TE"]) == pytest.approx(TE, rel=1e-14)
+    scale = abs(float(np.asarray(cons["KE_orbit"])[0] + np.asarray(cons["PE"])[0]))
+    assert np.max(np.abs(pe_ext - pe_ext[0])) / scale > 1e-8, "the perturbers' field is too weak to test the ledger"
+    assert np.max(np.abs(np.asarray(led.E))) / scale > 1e-8, "the perturbers move too little to test the ledger"
+    err = np.max(_ledger_closure(sim))
+    assert err < 2e-9
+
+    sim2 = _make_simulation(tmp_path / "half", integrator="symba", tstop=50.0, dt=DT / 2)
+    sim2.run()
+    assert err / np.max(_ledger_closure(sim2)) > 3.0
 
     L = np.array([[v.x, v.y, v.z] for v in cons["L_orbit"]])
     L_led = np.array([[v.x, v.y, v.z] for v in led.L])
@@ -315,33 +333,40 @@ def test_ledger_closes_with_oblate_spinning_central_body(tmp_path, integrator):
 @pytest.mark.parametrize("oblate", [True, False], ids=["oblate", "point"])
 def test_ledger_does_not_drift(tmp_path, monkeypatch, integrator, lfast, oblate):
     """
-    Over thousands of steps and many output frames, the ledger stays with the energy the perturbers put in, to the
-    integrator's own error, on the small-system fast path and on the normal path (#279). An oblate Mars spins upright on
-    an orbit in the reference plane, with Deimos in it too, so the Sun's torque on its figure is only rounding: booked as
-    a difference of rotational energies, that rounding added the same last bit at every step. A point-mass Mars that
-    does not rotate lets each step's first kick reuse the accelerations of the last step's end, so the fast path has to
-    carry the perturbers' part of them from one stretch of steps to the next.
+    Over thousands of steps and many output frames, the total energy less the ledger changes only by the integrator's
+    own error, on the small-system fast path and on the normal path (#279, #288): it stays bounded, and halving the step
+    divides it by four. With the step a twentieth of Deimos's period, that error is a few parts in 1e7 of the orbital
+    energy, from the splitting of the Sun's tidal field. An oblate Mars spins upright on an orbit in the reference
+    plane, with Deimos in it too, so the Sun's torque on its figure is only rounding. A point-mass Mars that does not
+    rotate lets each step's first kick reuse the accelerations of the last step's end, so the fast path has to carry
+    the perturbers' part of them, and the rate of change of their potential, from one stretch of steps to the next.
     """
     monkeypatch.setenv("SWIFTEST_FAST_PATH", "1" if lfast else "0")
-    dt = 1.26244 / 20  # a twentieth of Deimos's period
-    sim = swiftest.Simulation(simdir=tmp_path / "sim", integrator=integrator, MU="Msun", DU="AU", TU="d", tstop=730.0,
-                              dt=dt, tstep_out=10.0, rotation=oblate, compute_conservation_values=True,
-                              verbose=False)  # fmt: skip
-    if oblate:
-        sim.add_body(name="Mars", mass=MARS_M, radius=R_MARS, rh=[0.0, 0.0, 0.0], vh=[0.0, 0.0, 0.0],
-                     j2rp2=J2 * R_MARS**2, rot=[0.0, 0.0, 360.0 / P_ROT], Ip=[C_MARS, C_MARS, C_MARS])  # fmt: skip
-    else:
-        sim.add_body(name="Mars", mass=MARS_M, radius=R_MARS, rh=[0.0, 0.0, 0.0], vh=[0.0, 0.0, 0.0])
-    sim.add_body(name="Deimos", mass=DEIMOS_M, radius=6.2e3 / AU, a=23463e3 / AU, e=0.0003, inc=0.0, capom=0.0,
-                 omega=50, capm=60)  # fmt: skip
-    _add_sun(sim, step_multiplier=10)
-    sim.run()
+
+    def run(name: str, nsplit: int) -> swiftest.Simulation:
+        dt = 1.26244 / 20 / nsplit  # a twentieth of Deimos's period, or a fraction of it
+        sim = swiftest.Simulation(simdir=tmp_path / name, integrator=integrator, MU="Msun", DU="AU", TU="d",
+                                  tstop=730.0, dt=dt, tstep_out=10.0, rotation=oblate,
+                                  compute_conservation_values=True, verbose=False)  # fmt: skip
+        if oblate:
+            sim.add_body(name="Mars", mass=MARS_M, radius=R_MARS, rh=[0.0, 0.0, 0.0], vh=[0.0, 0.0, 0.0],
+                         j2rp2=J2 * R_MARS**2, rot=[0.0, 0.0, 360.0 / P_ROT], Ip=[C_MARS, C_MARS, C_MARS])  # fmt: skip
+        else:
+            sim.add_body(name="Mars", mass=MARS_M, radius=R_MARS, rh=[0.0, 0.0, 0.0], vh=[0.0, 0.0, 0.0])
+        sim.add_body(name="Deimos", mass=DEIMOS_M, radius=6.2e3 / AU, a=23463e3 / AU, e=0.0003, inc=0.0, capom=0.0,
+                     omega=50, capm=60)  # fmt: skip
+        _add_sun(sim, step_multiplier=10 * nsplit)
+        sim.run()
+        return sim
+
+    sim = run("sim", 1)
     cons = sim.conservation
     E_led, L_led = _total_ledger(sim)
-    TE = np.asarray(cons["TE"])
     e_orb = abs(float(np.asarray(cons["KE_orbit"])[0] + np.asarray(cons["PE"])[0]))
-    assert np.max(np.abs(TE - TE[0])) / e_orb > 1e-6, "the perturbers' work is too small to test the ledger"
-    assert np.max(np.abs(TE - TE[0] - E_led)) / e_orb < 1e-8
+    assert np.max(np.abs(E_led)) / e_orb > 1e-7, "the perturbers move too little to test the ledger"
+    err = np.max(_ledger_closure(sim))
+    assert err < 5e-7
+    assert err / np.max(_ledger_closure(run("half", 2))) > 3.0
     L = np.array([[v.x, v.y, v.z] for v in cons["L_orbit"]]) + np.array([[v.x, v.y, v.z] for v in cons["L_rot"]])
     assert np.max(np.linalg.norm(L - L[0] - L_led, axis=1)) / np.linalg.norm(L[0]) < 1e-13
     if lfast:

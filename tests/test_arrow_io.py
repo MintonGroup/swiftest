@@ -410,14 +410,16 @@ def _convert_to_format_v2(data_dir: Path) -> None:
     Rewrite a format-3 dataset into the format-2 layout of Swiftest v2026.12.2.
 
     Format 2 kept the conservation columns (without ``GMbodies``) at the end of ``frames.arrows`` and had no
-    ``conservation.arrows`` or ``ledger.arrows``.
+    ``conservation.arrows`` or ``ledger.arrows``, nor the later ``dE_numerical`` and ``dE_modeled``. The frames keep
+    ``cb_dLmag``, which a restart needs to continue bit-for-bit.
     """
     frames = _read_arrow_table(data_dir / "frames.arrows")
     cons = _read_arrow_table(data_dir / "conservation.arrows")
     assert np.array_equal(frames["frame_id"].to_numpy(), cons["frame_id"].to_numpy())
-    for name in cons.column_names:
-        if name not in ("frame_id", "time", "GMbodies"):
-            frames = frames.append_column(cons.schema.field(name), cons[name])
+    v2_columns = ("KE_orbit", "KE_rot", "PE", "BE", "TE", "E_collisions", "E_untracked", "GMescape", "L_orbit", "L_rot",
+                  "L_escape")  # fmt: skip
+    for name in v2_columns:
+        frames = frames.append_column(cons.schema.field(name), cons[name])
     with pa.OSFile(str(data_dir / "frames.arrows"), "wb") as sink, pa_ipc.new_stream(sink, frames.schema) as writer:
         writer.write_table(frames)
     (data_dir / "conservation.arrows").unlink()
@@ -430,10 +432,37 @@ def _convert_to_format_v2(data_dir: Path) -> None:
     meta_path.write_text(json.dumps(meta, indent=2))
 
 
-def _run_to_format_v2(tmp_path: Path) -> tuple[Path, Path]:
+def _drop_columns(path: Path, names: tuple[str, ...]) -> None:
+    """Rewrite an Arrow stream without the named columns."""
+    table = _read_arrow_table(path)
+    table = table.drop_columns([name for name in names if name in table.column_names])
+    with pa.OSFile(str(path), "wb") as sink, pa_ipc.new_stream(sink, table.schema) as writer:
+        writer.write_table(table)
+
+
+def test_restart_keeps_the_layout_of_older_output(tmp_path: Path):
+    """
+    A restart from output written before cb_dLmag, dE_numerical and dE_modeled were saved keeps writing without them,
+    so each stream keeps one schema and reads back.
+    """
+    _, part_dir = _run_to_format_v2(tmp_path, convert=False)
+    data_dir = part_dir / "data.swiftest"
+    _drop_columns(data_dir / "frames.arrows", ("cb_dLmag",))
+    _drop_columns(data_dir / "conservation.arrows", ("dE_numerical", "dE_modeled"))
+    with chdir(part_dir):
+        driver("symba", "param.yaml", "QUIET")
+    frames = _read_arrow_table(data_dir / "frames.arrows")
+    cons = _read_arrow_table(data_dir / "conservation.arrows")
+    assert "cb_dLmag" not in frames.column_names
+    assert "dE_numerical" not in cons.column_names
+    assert frames["time"].to_numpy()[-1] == pytest.approx(4.0)
+    assert np.array_equal(cons["frame_id"].to_numpy(), frames["frame_id"].to_numpy())
+
+
+def _run_to_format_v2(tmp_path: Path, convert: bool = True) -> tuple[Path, Path]:
     """
     Run a SyMBA simulation continuously to t = 4 in ``full/``, and to t = 2 in ``part/``, whose output is converted
-    to format 2 and whose ``param.yaml`` is set to restart and continue to t = 4.
+    to format 2 (unless ``convert`` is false) and whose ``param.yaml`` is set to restart and continue to t = 4.
     """
     full_dir = tmp_path / "full"
     part_dir = tmp_path / "part"
@@ -464,7 +493,8 @@ def _run_to_format_v2(tmp_path: Path) -> tuple[Path, Path]:
     )
     with chdir(part_dir):
         driver("symba", "param.yaml", "QUIET")
-    _convert_to_format_v2(part_dir / "data.swiftest")
+    if convert:
+        _convert_to_format_v2(part_dir / "data.swiftest")
     _patch_param_file(part_dir / "param.yaml", {"TSTOP": "4.0", "RESTART": True})
     return full_dir, part_dir
 

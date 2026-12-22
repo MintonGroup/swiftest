@@ -42,5 +42,6 @@
             call self%book_ledger(id_ext, dE=dEext, dL=dlext)
             ! The perturbers' part of the accelerations at the end of the step, for the next kick, on either path
             call self%store_ledger_accel(id_ext, reshape([(aex(i), aey(i), aez(i), i = 1, n)], [NDIM, n]))
+            call self%set_ledger_rate(id_ext, rext)
          end if
          call pl%set_beg_end(rbeg=rbeg(:, 1:n), tbeg=tlast, rend=rend(:, 1:n), tend=tlast + dt)

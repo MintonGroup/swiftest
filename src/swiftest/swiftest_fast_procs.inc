@@ -8,8 +8,8 @@
          implicit none
          real(DP), intent(in) :: tacc
          integer(I4B) :: l, m
-         real(DP) :: r2p, cfac, gsum
-         real(DP), dimension(NDIM) :: reflex, abar
+         real(DP) :: r2p, cfac, gsum, tx, ty, tz, fx, fy, fz
+         real(DP), dimension(NDIM) :: reflex, abar, off
 
          call pert_positions(tacc)
          reflex(:) = 0.0_DP
@@ -23,14 +23,52 @@
          do l = 1, n
             aex(l) = reflex(1); aey(l) = reflex(2); aez(l) = reflex(3)
          end do
-         do m = 1, npert
-            r2p = dot_product(rpert(:, m), rpert(:, m))
-            cfac = -gpert(m) / (r2p * sqrt(r2p))
+         if (lbook_ext) then
+            ! The rate at which the field changes the energy, booked by the kicks that use these accelerations
+            ! (swiftest_ext_pert_potential), from the same tidal terms: dU/dt = sum_k V_k . [sum_j m_j a_k(x_j) - m_k
+            ! a_fig(R_k)], about the barycenter, which is at off relative to the central body. Relative to the
+            ! barycenter, a_k(x) is a_k about the central body less a_k(off) about it, and the central body's own term
+            ! about itself is zero, so the mass-weighted sum is sum_l m_l a_k(r_l) - M a_k(off)
+            call swiftest_ext_pert_velocity(self%ext_pert, tacc, vpert)
+            gsum = gmcb
+            off(:) = 0.0_DP
             do l = 1, n
-               call ext_pert_tidal_one(cfac, r2p, rpert(1, m), rpert(2, m), rpert(3, m), rx(l), ry(l), rz(l), &
-                                       aex(l), aey(l), aez(l))
+               gsum = gsum + gm(l)
+               off(1) = off(1) + gm(l) * rx(l); off(2) = off(2) + gm(l) * ry(l); off(3) = off(3) + gm(l) * rz(l)
             end do
-         end do
+            off(:) = off(:) / gsum
+            rext = 0.0_DP
+            do m = 1, npert
+               r2p = dot_product(rpert(:, m), rpert(:, m))
+               cfac = -gpert(m) / (r2p * sqrt(r2p))
+               fx = 0.0_DP; fy = 0.0_DP; fz = 0.0_DP
+               do l = 1, n
+                  ! Each term is rounded before it is added (swiftest_ext_pert_tidal_one.inc), so the accelerations are
+                  ! the same as when it is added in place
+                  tx = 0.0_DP; ty = 0.0_DP; tz = 0.0_DP
+                  call ext_pert_tidal_one(cfac, r2p, rpert(1, m), rpert(2, m), rpert(3, m), rx(l), ry(l), rz(l), &
+                                          tx, ty, tz)
+                  aex(l) = aex(l) + tx; aey(l) = aey(l) + ty; aez(l) = aez(l) + tz
+                  fx = fx + gm(l) * tx; fy = fy + gm(l) * ty; fz = fz + gm(l) * tz
+               end do
+               tx = 0.0_DP; ty = 0.0_DP; tz = 0.0_DP
+               call ext_pert_tidal_one(cfac, r2p, rpert(1, m), rpert(2, m), rpert(3, m), off(1), off(2), off(3), &
+                                       tx, ty, tz)
+               fx = fx - gsum * tx; fy = fy - gsum * ty; fz = fz - gsum * tz
+               rext = rext + (vpert(1, m) * fx + vpert(2, m) * fy + vpert(3, m) * fz)
+               if (lobl) rext = rext - gpert(m) * dot_product(vpert(:, m), afig(:, m))
+            end do
+            rext = rext / param%GU
+         else
+            do m = 1, npert
+               r2p = dot_product(rpert(:, m), rpert(:, m))
+               cfac = -gpert(m) / (r2p * sqrt(r2p))
+               do l = 1, n
+                  call ext_pert_tidal_one(cfac, r2p, rpert(1, m), rpert(2, m), rpert(3, m), rx(l), ry(l), rz(l), &
+                                          aex(l), aey(l), aez(l))
+               end do
+            end do
+         end if
          if (LBARY) then
             gsum = gmcb
             abar(:) = 0.0_DP
@@ -155,43 +193,34 @@
       end subroutine add_pairwise
 
 
-      subroutine book_ext_kick(ux, uy, uz)
+      subroutine book_ext_kick()
          !! The energy and angular momentum of the perturbers' part of the kick just taken
-         !! (swiftest_util_book_ledger_kick_system): of heliocentric velocities, or of barycentric ones (LBARY)
+         !! (swiftest_util_book_ledger_kick_system): the energy by the explicit rate of change of their potential, the
+         !! angular momentum by the torque of their accelerations, about the central body for barycentric velocities
+         !! (LBARY) and about the barycenter for heliocentric ones
          implicit none
-         real(DP), dimension(NL), intent(in) :: ux, uy, uz
-            !! The velocities after the kick
          integer(I4B) :: l
-         real(DP) :: gsum, de
-         real(DP), dimension(NDIM) :: wsum, csum, wv, cv, vrel, dv, rl
+         real(DP) :: gsum
+         real(DP), dimension(NDIM) :: csum, cv, dv, rl
 
-         gsum = 0.0_DP
-         wsum(:) = 0.0_DP
-         csum(:) = 0.0_DP
-         do l = 1, n
-            vrel(:) = [ux(l), uy(l), uz(l)] - 0.5_DP * [ax(l), ay(l), az(l)] * dth
-            gsum = gsum + gm(l)
-            wsum(:) = wsum(:) + gm(l) * vrel(:)
-            csum(:) = csum(:) + gm(l) * [rx(l), ry(l), rz(l)]
-         end do
-         if (LBARY) then
-            wv(:) = -wsum(:) / gmcb
-            cv(:) = 0.0_DP
-         else
-            wv(:) = wsum(:) / (gmcb + gsum)
+         cv(:) = 0.0_DP
+         if (.not. LBARY) then
+            gsum = 0.0_DP
+            csum(:) = 0.0_DP
+            do l = 1, n
+               gsum = gsum + gm(l)
+               csum(:) = csum(:) + gm(l) * [rx(l), ry(l), rz(l)]
+            end do
             cv(:) = csum(:) / (gmcb + gsum)
          end if
-         de = 0.0_DP
          do l = 1, n
-            vrel(:) = [ux(l), uy(l), uz(l)] - 0.5_DP * [ax(l), ay(l), az(l)] * dth
             dv(:) = [aex(l), aey(l), aez(l)] * dth
             rl(:) = [rx(l), ry(l), rz(l)] - cv(:)
-            de = de + self%pl%mass(l) * dot_product(vrel(:) - wv(:), dv(:))
             dlext(1) = dlext(1) + self%pl%mass(l) * (rl(2) * dv(3) - rl(3) * dv(2))
             dlext(2) = dlext(2) + self%pl%mass(l) * (rl(3) * dv(1) - rl(1) * dv(3))
             dlext(3) = dlext(3) + self%pl%mass(l) * (rl(1) * dv(2) - rl(2) * dv(1))
          end do
-         dEext = dEext + de
+         dEext = dEext + rext * dth
       end subroutine book_ext_kick
 
 
@@ -249,8 +278,10 @@
          sx(:) = sx0(:); sy(:) = sy0(:); sz(:) = sz0(:); pend = pend0; dlspin(:) = dlspin0(:)
          theat = theat0
          aex(:) = aex0(:); aey(:) = aey0(:); aez(:) = aez0(:); dEext = dEext0; dlext(:) = dlext0(:)
+         rext = rext0
          if (lbook_ext) self%ledger(id_ext) = ledext0
          self%cb%rot(:) = rot0(:); self%cb%dL(:) = dl0(:); self%cb%rotaxis(:) = rotaxis0(:)
+         self%cb%dLmag = dlmag0
          self%cb%rotphase = rotphase0; self%cb%rotphase_end = rotphase_end0
          self%cb%rotphase_t = rotphase_t0; self%cb%rotphase_end_t = rotphase_end_t0
          self%cb%rotkbeg(:) = rotkbeg0(:); self%cb%rotkend(:) = rotkend0(:); self%cb%tkbeg = tkbeg0; self%cb%tkend = tkend0
@@ -264,6 +295,7 @@
          !! Keep the central body's state at the start of the step, to undo it
          implicit none
          rot0(:) = self%cb%rot(:); dl0(:) = self%cb%dL(:); rotaxis0(:) = self%cb%rotaxis(:)
+         dlmag0 = self%cb%dLmag
          rotphase0 = self%cb%rotphase; rotphase_end0 = self%cb%rotphase_end
          rotphase_t0 = self%cb%rotphase_t; rotphase_end_t0 = self%cb%rotphase_end_t
          rotkbeg0(:) = self%cb%rotkbeg(:); rotkend0(:) = self%cb%rotkend(:); tkbeg0 = self%cb%tkbeg; tkend0 = self%cb%tkend
@@ -390,7 +422,7 @@
             self%cb%aoblend(:) = aocb(:)
          end if
          self%cb%dL(:) = dlb(:) + dth * torque(:)
-         call swiftest_obl_set_cb_rot(self%cb)
+         call swiftest_obl_keep_cb_spin_length(self%cb, dlb)
          call set_pole()
       end subroutine cb_kick
 
@@ -438,8 +470,7 @@
                end do
             end if
             if (l == 0) then
-               self%cb%dL(:) = self%cb%dL(:) + dsm(:)
-               call swiftest_obl_set_cb_rot(self%cb)
+               call swiftest_obl_add_cb_spin(self%cb, dsm)
             else
                sx(l) = sx(l) + (spn(1) - spn0(1)) * RAD2DEG
                sy(l) = sy(l) + (spn(2) - spn0(2)) * RAD2DEG

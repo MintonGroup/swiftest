@@ -154,7 +154,7 @@
                vby(j) = vby(j) + ay(j) * dth
                vbz(j) = vbz(j) + az(j) * dth
             end do
-            if (lbook_ext) call book_ext_kick(vbx, vby, vbz)
+            if (lbook_ext) call book_ext_kick()
             if (lgr) then
                call p4(dth)
                do j = 1, NL
@@ -184,7 +184,7 @@
                vby(j) = vby(j) + ay(j) * dth
                vbz(j) = vbz(j) + az(j) * dth
             end do
-            if (lbook_ext) call book_ext_kick(vbx, vby, vbz)
+            if (lbook_ext) call book_ext_kick()
             call lin_drift(pte)
             call to_vh()
 

@@ -2,6 +2,7 @@
 
 from pathlib import Path
 
+import numpy as np
 import pytest
 
 import swiftest
@@ -37,10 +38,13 @@ def test_status_table(tmp_path, integrator):
 
     header, rows = _table(tmp_path / "swiftest.log")
     counts = ["pl", "plm", "tp"] if integrator == "symba" else ["pl", "tp"]
-    assert header == ["time", "done", *counts, "dE/|E0|", "dL/L0", "dM/M0", "wall/step", "elapsed", "ETA"]
+    assert header == ["time", "done", *counts, "dE_num/|E0|", "dE_mod/|E0|", "dL/L0", "dM/M0", "wall/step", "elapsed", "ETA"]
     assert [float(row[0]) for row in rows] == pytest.approx([0.0, 0.25, 0.5, 0.75, 1.0])
     assert rows[-1][1] == "100.0%"
     assert all(row[header.index("pl")] == "2" and row[header.index("tp")] == "1" for row in rows)
+    # Nothing in this run is a modeled source or sink of energy, so all of the change is numerical error
+    assert all(float(row[header.index("dE_mod/|E0|")]) == 0.0 for row in rows)
+    assert any(float(row[header.index("dE_num/|E0|")]) != 0.0 for row in rows[1:])
 
 
 def test_status_table_addon_counts(tmp_path):
@@ -70,11 +74,15 @@ def test_status_table_external_perturbers(tmp_path):
 
     header, main = _table(tmp_path / "swiftest.log")
     assert header[-2:] == ["elapsed", "ETA"]
+    # The perturbers' field is a modeled source of energy, much larger than the numerical error (#288)
+    dE_num = np.array([float(row[header.index("dE_num/|E0|")]) for row in main])
+    dE_mod = np.array([float(row[header.index("dE_mod/|E0|")]) for row in main])
+    assert np.max(np.abs(dE_mod)) > 100 * np.max(np.abs(dE_num))
     tmain = [float(row[0]) for row in main]
     assert tmain == pytest.approx([0.0, 30.0, 60.0, 90.0, 120.0])
 
     header, rows = _table(tmp_path / "external_perturbers" / "swiftest.log")
-    assert header == ["time", "done", "pl", "tp", "dE/|E0|", "dL/L0", "dM/M0", "wall/step"]
+    assert header == ["time", "done", "pl", "tp", "dE_num/|E0|", "dE_mod/|E0|", "dL/L0", "dM/M0", "wall/step"]
     # The child steps 34.348 days at a time. The main frame at 30 days comes before its second step, so it has no child
     # report; each of the others has one, from the child's first step at or after it
     dtc = 34.348
