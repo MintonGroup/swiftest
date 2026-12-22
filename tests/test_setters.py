@@ -78,6 +78,34 @@ def test_tstep_out_on_new_simulation(tmp_path: Path) -> None:
     assert sim.param["ISTEP_OUT"] == 10
 
 
+def test_pending_tstep_out_applies_when_dt_is_set(tmp_path: Path) -> None:
+    """A tstep_out given before the step size takes effect when dt is set later, and save() writes it (issue #278)."""
+    sim = swiftest.Simulation(simdir=tmp_path, read_param=False, integrator="whm", tstop=10.0, tstep_out=1.0, TU="y",
+                              verbose=False)  # fmt: skip
+    sim.add_solar_system_body(["Sun", "Jupiter"])
+    sim.set_parameter(dt=0.01)
+    assert sim.param["ISTEP_OUT"] == 100
+    sim.save()
+    saved = swiftest.io.read_yaml_param(tmp_path / "param.yaml", {}, verbose=False)
+    assert saved["ISTEP_OUT"] == 100
+
+
+def test_istep_out_replaces_pending_tstep_out(tmp_path: Path) -> None:
+    sim = swiftest.Simulation(simdir=tmp_path, read_param=False, tstop=10.0, tstep_out=1.0, verbose=False)
+    sim.set_parameter(istep_out=7)
+    sim.set_parameter(dt=0.01)
+    assert sim.param["ISTEP_OUT"] == 7
+
+
+def test_save_warns_of_pending_tstep_out(tmp_path: Path) -> None:
+    """With no step size set, save() cannot apply tstep_out, and says so rather than writing a frame every step."""
+    sim = swiftest.Simulation(simdir=tmp_path, read_param=False, integrator="whm", tstop=10.0, tstep_out=1.0, TU="y",
+                              verbose=False)  # fmt: skip
+    sim.add_solar_system_body(["Sun", "Jupiter"])
+    with pytest.warns(UserWarning, match="tstep_out = 1.0 is not in the saved parameter file"):
+        sim.save()
+
+
 def test_unrelated_call_keeps_time_parameters(sim: swiftest.Simulation) -> None:
     sim.set_parameter(nstep_out=7, istep_out=10)
     sim.set_parameter(dump_cadence=2)
