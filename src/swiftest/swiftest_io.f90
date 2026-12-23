@@ -1707,20 +1707,12 @@ contains
             return
          end if
          if (param%integrator == INT_TU4) then
-            if (len_trim(param%composition) == 0) param%composition = "FOREST_RUTH"
+            if (len_trim(param%composition) == 0) param%composition = "PEFRL"
             select case (param%composition)
-            case ("FOREST_RUTH")
-               ! Legacy physics support.
-            case ("PEFRL", "CHIN4")
-               if (param%lgr .or. param%ltides .or. param%lradiation .or. param%lyarkovsky .or. param%lyorp .or. &
-                   param%lyarkovsky_schach .or. param%ltp_damping .or. param%lextra_force .or. &
-                   len_trim(param%ext_pert_dir) > 0) then
-                  iomsg = trim(param%composition) // " requires Newtonian point masses (set GR false and disable extra forces)"
-                  iostat = -1
-                  return
-               end if
+            case ("PEFRL", "FOREST_RUTH")
+               ! Both T+U compositions share full physics support.
             case default
-               iomsg = "Unknown TU COMPOSITION. Choose FOREST_RUTH, PEFRL or CHIN4"
+               iomsg = "Unknown TU COMPOSITION. Choose PEFRL or FOREST_RUTH"
                iostat = -1
                return
             end select
@@ -2588,11 +2580,6 @@ contains
       end if
 
       param%lnon_spherical_cb = (self%cb%j2rp2 /= 0.0_DP) .or. (self%cb%j4rp4 /= 0.0_DP) .or. allocated(self%cb%c_lm)
-      if (param%integrator == INT_TU4 .and. param%composition /= "FOREST_RUTH" .and. &
-          (param%lnon_spherical_cb .or. param%ltp_migration)) then
-         write(param%display_unit, '(A)') trim(param%composition) // " does not support gravity harmonics or migration"
-         call base_util_exit(FAILURE, param%display_unit)
-      end if
       if (.not.param%lnon_spherical_cb) then
          if (allocated(self%pl%aobl)) deallocate(self%pl%aobl)
          if (allocated(self%tp%aobl)) deallocate(self%tp%aobl)

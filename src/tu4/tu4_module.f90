@@ -8,16 +8,24 @@
 ! If not, see: https://www.gnu.org/licenses.
 
 module tu4
-   !! Definition of classes and methods specific to the T+U integrator: fourth-order symplectic compositions including Forest &
-   !! Ruth (1990) and Candy & Rozmus (1991), applied to the Hamiltonian split into its kinetic energy T and its potential
-   !! energy U, as in the tu4 integrator of Gladman, Duncan & Candy (1991). Every body drifts along a straight line and is
-   !! kicked by the total acceleration of every force (see swiftest_kick_accel_total_system). Unlike the Wisdom-Holman
-   !! integrators, it does not assume that the central body dominates, so its step must resolve the shortest orbit.
+   !! Definition of classes and methods specific to the T+U integrator: fourth-order symplectic compositions including Omelyan,
+   !! Mryglod & Folk (2002; PEFRL, default) and Forest & Ruth (1990) / Candy & Rozmus (1991; FOREST_RUTH), applied to the
+   !! Hamiltonian split into its kinetic energy T and its potential energy U, as in the tu4 integrator of Gladman, Duncan &
+   !! Candy (1991). Every body drifts along a straight line and is kicked by the total acceleration of every force (see
+   !! swiftest_kick_accel_total_system). Unlike the Wisdom-Holman integrators, it does not assume that the central body dominates,
+   !! so its step must resolve the shortest orbit.
    use swiftest
    implicit none
    private
 
    public :: tu4_cb, tu4_pl, tu4_tp, tu4_nbody_system
+
+   real(DP), parameter :: CBRT2 = 1.2599210498948731647672106072782283505702514647015_DP
+      !! The cube root of 2
+   real(DP), parameter :: FR_D1 = 1.0_DP / (2.0_DP - CBRT2)
+      !! Outer Forest-Ruth kick weight
+   real(DP), parameter :: FR_D2 = 1.0_DP - 2.0_DP * FR_D1
+      !! Inner Forest-Ruth kick weight
 
    !> T+U central body class
    type, extends(swiftest_cb) :: tu4_cb
@@ -53,11 +61,15 @@ module tu4
       real(DP), dimension(:,:), allocatable :: v0_pl
          !! Velocities of the massive bodies before a kick, kept while the kick solves for the velocity-dependent forces
       real(DP), dimension(:,:), allocatable :: a0_pl
-         !! Accelerations of the massive bodies that do not depend on the velocities
+         !! Base position-only accelerations of the massive bodies at the start of a kick
+      real(DP), dimension(:,:), allocatable :: apos_pl
+         !! Non-velocity accelerations of the massive bodies (including the midpoint spin field) during a velocity iteration
       real(DP), dimension(:,:), allocatable :: v0_tp
          !! Velocities of the test particles before a kick
       real(DP), dimension(:,:), allocatable :: a0_tp
-         !! Accelerations of the test particles that do not depend on the velocities
+         !! Base position-only accelerations of the test particles at the start of a kick
+      real(DP), dimension(:,:), allocatable :: apos_tp
+         !! Non-velocity accelerations of the test particles (including the midpoint spin field) during a velocity iteration
    contains
       procedure :: step_orbits => tu4_step_orbits
          !! Advances the orbits of every body by one step

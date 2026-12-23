@@ -489,7 +489,8 @@ contains
       !!
       !! VERAS: the lag-angle model of Veras et al. (2015). The seasonal term follows the orbit along which the source's
       !! direction turns: for the central body, the body's own orbit; for any other source, the orbit of the central body
-      !! about it. It leaves out shadows.
+      !! about it. Both models dim each source by the common eclipse/shadow kernel (swiftest_radiation_lit_fraction_one.inc),
+      !! though VERAS responds instantaneously without storing heat across an eclipse.
       implicit none
       ! Arguments
       class(swiftest_nbody_system), intent(in)    :: nbody_system
@@ -515,7 +516,7 @@ contains
       ! Internals
       integer(I4B) :: i, s, nsrc, npl, nocc
       real(DP) :: lag_angle_constants, mu, GMhost, omega, conductivity, size_factor, lambda, scale, proj, dist, dt_state
-      real(DP) :: q, flux, h, us, c_light, rho_cp
+      real(DP) :: q, flux, h, us, c_light, rho_cp, lit, lum_eff
       real(DP), dimension(NDIM) :: a_yark, spin, d
       real(DP), dimension(:), allocatable :: u1
       real(DP), dimension(:,:), allocatable :: rsrc, vsrc, rocc
@@ -527,11 +528,11 @@ contains
       call swiftest_radiation_sources(nbody_system, t, .false., nsrc, rsrc, lum, rad_src, rpl=rpl, vpl=vpl, vsrc=vsrc, &
                                       src_id=src_id, gm_src=gm_src)
       if (nsrc == 0) return
+      call radiation_occulters(nbody_system, param, rpl, nocc, rocc, rad_occ)
       npl = 0
       if (allocated(nbody_system%pl)) npl = nbody_system%pl%nbody
 
       if (param%iyarkovsky_model == YARKOVSKY_MODEL_VOKROUHLICKY) then
-         call radiation_occulters(nbody_system, param, rpl, nocc, rocc, rad_occ)
          allocate(f_src(nsrc), u1(param%yarkovsky_nlayer))
          c_light = 1.0_DP / sqrt(param%inv_c2)
          lstate = allocated(thermal)
@@ -556,8 +557,8 @@ contains
                d(:) = r(:, i) - rsrc(:, s)
                dist = sqrt(dot_product(d, d))
                if (dist <= rad_src(s)) cycle ! The body is the source
-               f_src(s) = (1.0_DP - albedo(i)) * lum(s) / (4 * PI * dist**2) &
-                          * swiftest_radiation_lit_fraction(r(:, i), rsrc(:, s), rad_src(s), nocc, rocc, rad_occ)
+               call radiation_lit_fraction_one(r(:, i), rsrc(:, s), rad_src(s), nocc, rocc, rad_occ, lit)
+               f_src(s) = (1.0_DP - albedo(i)) * lum(s) / (4 * PI * dist**2) * lit
                q = q - 0.5_DP * f_src(s) * dot_product(d, spin) / dist
                flux = flux + f_src(s) * radiation_monopole_factor(rad_src(s), dist)
             end do
@@ -599,12 +600,15 @@ contains
          do s = 1, nsrc
             d(:) = r(:, i) - rsrc(:, s)
             if (sqrt(dot_product(d, d)) <= rad_src(s)) cycle ! The body is the source
-            lag_angle_constants = 0.5_DP * (param%sigma_sys / PI**5)**0.25_DP * lum(s)**0.75_DP
+            call radiation_lit_fraction_one(r(:, i), rsrc(:, s), rad_src(s), nocc, rocc, rad_occ, lit)
+            if (lit <= 0.0_DP) cycle
+            lum_eff = lit * lum(s)
+            lag_angle_constants = 0.5_DP * (param%sigma_sys / PI**5)**0.25_DP * lum_eff**0.75_DP
             if (src_id(s) == 0) then
                ! Lit by the central body: the seasons follow the body's own orbit about it
                mu = nbody_system%cb%Gmass + param%GU * mass(i)
                call yarkovsky_veras(lag_angle_constants, mass(i), radius(i), d, spin, emissivity(i), gamma(i), &
-                                    albedo(i), rot_k(i), lum(s), param%inv_c2, r(:, i), v(:, i), mu, a_yark)
+                                    albedo(i), rot_k(i), lum_eff, param%inv_c2, r(:, i), v(:, i), mu, a_yark)
             else
                ! Lit by another source: the seasons follow the orbit of the central body (with its massive bodies, for
                ! an external perturber) about the source
@@ -614,7 +618,7 @@ contains
                   mu = GMhost + gm_src(s)
                end if
                call yarkovsky_veras(lag_angle_constants, mass(i), radius(i), d, spin, emissivity(i), gamma(i), &
-                                    albedo(i), rot_k(i), lum(s), param%inv_c2, -rsrc(:, s), -vsrc(:, s), mu, a_yark)
+                                    albedo(i), rot_k(i), lum_eff, param%inv_c2, -rsrc(:, s), -vsrc(:, s), mu, a_yark)
             end if
             acc(:, i) = acc(:, i) + a_yark(:)
          end do
@@ -814,35 +818,20 @@ contains
       ! Result
       real(DP)                                :: f
          !! Fraction of the source's light that reaches the body, between 0 and 1
-      ! Internals
-      integer(I4B) :: k
-      real(DP) :: dist, odist, along, alpha_src, alpha_occ, theta
-      real(DP), dimension(NDIM) :: w, o
 
-      f = 1.0_DP
-      w(:) = rsrc(:) - rbody(:)
-      dist = sqrt(dot_product(w, w))
-      if (dist <= 0.0_DP) return
-      w(:) = w(:) / dist
-      alpha_src = asin(min(1.0_DP, rad_src / dist))
-      do k = 1, nocc
-         o(:) = rocc(:, k) - rbody(:)
-         along = dot_product(o, w)
-         if (along <= 0.0_DP) cycle ! Behind the body
-         odist = sqrt(dot_product(o, o))
-         if ((odist <= rad_occ(k)) .or. (odist >= dist)) cycle
-         alpha_occ = asin(rad_occ(k) / odist)
-         theta = acos(min(1.0_DP, along / odist))
-         if (theta >= alpha_occ + alpha_src) cycle
-         f = f * (1.0_DP - swiftest_radiation_occulted_fraction(alpha_occ, alpha_src, theta))
-         if (f <= 0.0_DP) then
-            f = 0.0_DP
-            return
-         end if
-      end do
+      call radiation_lit_fraction_one(rbody, rsrc, rad_src, nocc, rocc, rad_occ, f)
 
       return
    end function swiftest_radiation_lit_fraction
+
+
+   pure subroutine radiation_lit_fraction_one(rbody, rsrc, rad_src, nocc, rocc, rad_occ, f)
+      !! author: David A. Minton
+      !!
+      !! Common eclipse/shadow visibility kernel (swiftest_radiation_lit_fraction_one.inc).
+      implicit none
+      include "swiftest_radiation_lit_fraction_one.inc"
+   end subroutine radiation_lit_fraction_one
 
 
    subroutine radiation_occulters(nbody_system, param, rpl, nocc, rocc, rad_occ)
@@ -1724,30 +1713,20 @@ contains
       ! Result
       real(DP)             :: frac
          !! Fraction of the source hidden, between 0 and 1
-      ! Internals
-      real(DP) :: a, b, d, area, ca, cb, k
 
-      a = alpha_occ
-      b = alpha_src
-      d = abs(theta)
-      if (b <= 0.0_DP) then
-         frac = merge(1.0_DP, 0.0_DP, d < a)
-         return
-      end if
-      if (d >= a + b) then
-         frac = 0.0_DP
-      else if (d <= abs(a - b)) then
-         frac = min(1.0_DP, (min(a, b) / b)**2)
-      else
-         ca = max(-1.0_DP, min(1.0_DP, (d**2 + a**2 - b**2) / (2 * d * a)))
-         cb = max(-1.0_DP, min(1.0_DP, (d**2 + b**2 - a**2) / (2 * d * b)))
-         k = max(0.0_DP, (-d + a + b) * (d + a - b) * (d - a + b) * (d + a + b))
-         area = a**2 * acos(ca) + b**2 * acos(cb) - 0.5_DP * sqrt(k)
-         frac = max(0.0_DP, min(1.0_DP, area / (PI * b**2)))
-      end if
+      call radiation_occulted_one(alpha_occ, alpha_src, theta, frac)
 
       return
    end function swiftest_radiation_occulted_fraction
+
+
+   pure elemental subroutine radiation_occulted_one(alpha_occ, alpha_src, theta, frac)
+      !! author: David A. Minton
+      !!
+      !! Common disk-overlap kernel (swiftest_radiation_occulted_one.inc).
+      implicit none
+      include "swiftest_radiation_occulted_one.inc"
+   end subroutine radiation_occulted_one
 
 
    pure elemental module function swiftest_radiation_shadow_coefficient(rho, sin_beta, sin_alpha_src) result(c1)

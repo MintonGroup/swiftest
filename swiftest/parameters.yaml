@@ -527,11 +527,11 @@ parameters:
   - key: COMPOSITION
     argument: composition
     type: choice
-    choices: [FOREST_RUTH, PEFRL, CHIN4]
+    choices: [PEFRL, FOREST_RUTH]
     default: null
     section: algorithms
     integrators: [tu4]
-    description: Fourth-order T+U composition (default FOREST_RUTH)
+    description: Fourth-order T+U composition (default PEFRL)
   - key: IAS15_EPSILON
     argument: ias15_epsilon
     type: float

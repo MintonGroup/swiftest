@@ -205,7 +205,7 @@ module base
          !! integrators that fold general relativity into their Kepler drift. Set from lgr and the integrator when the
          !! parameters are read. The output, restart files and the user see true velocities either way.
       character(STRMAX) :: composition = ""
-         !! T+U composition. An omitted selection keeps the legacy Forest-Ruth map.
+         !! T+U composition. An omitted selection uses PEFRL.
       real(DP) :: ias15_epsilon = 1.0e-9_DP
          !! Accuracy of the IAS15 integrator's adaptive sub-steps (Pham, Rein & Spiegel 2024). Zero takes fixed sub-steps the
          !! length of the step, dt

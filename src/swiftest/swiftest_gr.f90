@@ -253,7 +253,7 @@ contains
       real(DP), dimension(NDIM)      :: F
       integer(I4B)                   :: n, i, k
       integer(I4B), parameter        :: MAXITER = 50
-      real(DP), parameter             :: TOL = 1.0e-12_DP
+      real(DP), parameter             :: TOL = 1.0e-14_DP
 
       associate(inv_c2 => param%inv_c2)
          pv(1:NDIM) = vh(1:NDIM) ! Initial guess
@@ -267,15 +267,15 @@ contains
             pv2 = dot_product(pv(:), pv(:))
             G = 1.0_DP - inv_c2 * (0.5_DP * pv2 + rterm)
             F(:) = pv(:) * G - vh(:)
-            if (abs(sum(F) / v2 ) < TOL) exit ! Root found
+            if (dot_product(F, F) <= TOL**2 * v2) exit ! Root found
 
             ! Calculate the Jacobian
             do k = 1, NDIM
                do i = 1, NDIM
                   if (i == k) then
-                     J(i, k) = G - inv_c2 * pv(k)
+                     J(i, k) = G - inv_c2 * pv(i) * pv(k)
                   else
-                     J(i, k) = -inv_c2 * pv(k)
+                     J(i, k) = -inv_c2 * pv(i) * pv(k)
                   end if
                end do
             end do
@@ -297,7 +297,8 @@ contains
             Jinv(3, 2) = -(J(3, 2) * J(1, 1) - J(3, 1) * J(1, 2))
             Jinv(3, 3) =   J(2, 2) * J(1, 1) - J(2, 1) * J(1, 2)
 
-            Jinv = Jinv * det
+            if (abs(det) <= TINY(1.0_DP)) exit
+            Jinv = Jinv / det
 
             pv(1) = pv(1) - dot_product(Jinv(1, :), F(:))
             pv(2) = pv(2) - dot_product(Jinv(2, :), F(:))

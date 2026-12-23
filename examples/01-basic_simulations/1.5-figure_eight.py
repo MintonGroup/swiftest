@@ -6,7 +6,7 @@ In the periodic solution of Chenciner & Montgomery (2000, doi:10.2307/2661357),
 three bodies trace the same curve a third of a period apart. Each passes between
 the other two. No pair remains the natural inner binary throughout the orbit.
 
-Compare three fixed-step T+U compositions on this smooth, nonhierarchical
+Compare two fixed-step T+U compositions on this smooth, nonhierarchical
 problem. Use the rounded initial conditions computed by Carles Simó
 (https://people.ucsc.edu/~rmont/Nbdy/NbdyB.html) and integrate a separate
 reference from those same numbers. The rounded orbit need not close exactly.
@@ -75,11 +75,11 @@ def integrate(directory, composition, steps):
 
 # %%
 # Halving the step should reduce the one-period error by about 16. This is a
-# convergence test at equal step size. Forest-Ruth takes three force evaluations
-# per step, PEFRL four, and Chin 4A three plus one force-gradient evaluation.
-# A speed comparison would require timings at matched error.
+# convergence test at equal step size. PEFRL takes four force evaluations
+# per step and Forest-Ruth takes three. A speed comparison would require
+# timings at matched error.
 steps = np.array([120, 240, 480, 960])
-schemes = {"FOREST_RUTH": "Forest–Ruth", "PEFRL": "PEFRL", "CHIN4": "Chin 4A"}
+schemes = {"PEFRL": "PEFRL", "FOREST_RUTH": "Forest–Ruth"}
 errors = {}
 with TemporaryDirectory() as tmp:
     for scheme, label in schemes.items():
@@ -92,7 +92,7 @@ with TemporaryDirectory() as tmp:
 
 # %%
 # The three colored arcs cover the first third of the orbit in the finest
-# Chin run. Dots mark the starting positions.
+# run. Dots mark the starting positions.
 fig, (path, error) = plt.subplots(1, 2, figsize=(11, 4), layout="constrained")
 for i, color in enumerate(["#0072B2", "#D55E00", "#009E73"]):
     path.plot(*orbit[:41, i, :2].T, lw=2.5, color=color)
@@ -106,7 +106,7 @@ path.set(
     xlim=(-1.2, 1.2),
     ylim=(-0.53, 0.53),
 )
-for (scheme, label), marker in zip(schemes.items(), ["o", "s", "^"], strict=True):
+for (scheme, label), marker in zip(schemes.items(), ["o", "s"], strict=True):
     error.loglog(steps, errors[scheme], marker=marker, label=label)
 error.loglog(steps, 4 * errors["FOREST_RUTH"][0] * (steps[0] / steps) ** 4, "k--", label="Fourth order")
 error.set(xticks=steps, xticklabels=steps, xlabel="Steps per period", ylabel="Maximum position error", title="After one period")

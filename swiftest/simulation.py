@@ -768,7 +768,6 @@ class Simulation:
                 "swiftest.convert_legacy_simulation."
             )
 
-        self._check_tu_forces(check_bodies=True)
         restart_tstart = None
         if restart_from is not None:
             restart_tstart = self._restart_frame_time(restart_from)
@@ -871,31 +870,6 @@ class Simulation:
         self.read_output_file(dask=dask, read_encounters=True, read_collisions=True, verbose=verbose)
 
         return
-
-    def _check_tu_forces(self, *, check_bodies: bool = False) -> None:
-        """Reject forces missing from the Newtonian compositions before entering the solver."""
-        scheme = self.param.get("COMPOSITION", "FOREST_RUTH")
-        if self.integrator != "tu4" or scheme == "FOREST_RUTH":
-            return
-        keys = (
-            "GR", "EXTRA_FORCE", "TIDES", "YARKOVSKY", "YORP", "RADIATION", "YARKOVSKY_SCHACH",
-            "TP_DAMPING_TAU_E", "TP_DAMPING_TAU_I", "EXT_PERT_DIR",
-        )
-        active = [key for key in keys if self.param.get(key)]
-        if check_bodies and "name" in self.init_cond:
-            if "tau_a" in self.init_cond and np.any(np.nan_to_num(self.init_cond["tau_a"].values) != 0):
-                active.append("tau_a")
-            central = _central_body_name(self.init_cond)
-            if central is not None:
-                body = self.init_cond.sel(name=central)
-                for field in ("j2rp2", "j4rp4"):
-                    if field in body and np.any(np.nan_to_num(body[field].values) != 0):
-                        active.append(field)
-                if "c_lm" in body and np.any(np.isfinite(body["c_lm"].values)):
-                    active.append("c_lm")
-        if active:
-            hint = " Set general_relativity=False." if "GR" in active else ""
-            raise ValueError(f"{scheme} requires Newtonian point masses. Disable {', '.join(active)}.{hint}")
 
     def _refuse_unit_physics_when_scale_free(self) -> None:
         """Raise ValueError if a scale-free simulation turns on physics that needs physical units."""
@@ -1832,8 +1806,7 @@ class Simulation:
             but not each other (SyMBA only). Only mtiny or gmtiny is accepted, not both.
             Parameter input file equivalent is `GMTINY`
         composition : str, optional
-            For integrator="tu", choose FOREST_RUTH (default), PEFRL or CHIN4. The latter two require
-            Newtonian point masses and general_relativity=False. YAML key algorithms.composition.
+            For integrator="tu", choose PEFRL (default) or FOREST_RUTH. YAML key algorithms.composition.
         ias15_epsilon : float, optional
             Accuracy of the adaptive sub-steps of IAS15 (Pham, Rein & Spiegel 2024). The default is 1e-9. Zero takes fixed
             sub-steps the length of the step, `dt` (IAS15 only).
@@ -2001,7 +1974,6 @@ class Simulation:
             if own:
                 param_dict.update(setter(verbose=verbose, **own))
         self._apply_parameter_rules()
-        self._check_tu_forces()
         # Arguments of registered integrators go to their setters; the built-in arguments are never theirs
         ext_kwargs = {k: v for k, v in kwargs.items() if k not in builtin_args}
         if ext_kwargs:
@@ -2260,8 +2232,7 @@ class Simulation:
             The minimum G*mass of fully interacting bodies. Bodies below this mass interact with the larger bodies,
             but not each other (SyMBA only). Only mtiny or gmtiny is accepted, not both.
         composition : str, optional
-            For integrator="tu", choose FOREST_RUTH (default), PEFRL or CHIN4. The latter two require
-            Newtonian point masses and general_relativity=False. YAML key algorithms.composition.
+            For integrator="tu", choose PEFRL (default) or FOREST_RUTH. YAML key algorithms.composition.
         ias15_epsilon : float, optional
             Accuracy of the adaptive sub-steps of IAS15 (Pham, Rein & Spiegel 2024). The Fortran default is 1e-9. Zero
             takes fixed sub-steps the length of the step, `dt` (IAS15 only).
@@ -6186,7 +6157,7 @@ class Simulation:
                 raise ValueError("composition requires integrator='tu'")
             self.integrator = saved_integrator
         if self.integrator == "tu4":
-            self.param.setdefault("COMPOSITION", "FOREST_RUTH")
+            self.param.setdefault("COMPOSITION", "PEFRL")
 
         # Set all the Simulation parameters based on values retrieved from the parameter file
         param_to_argument = self._param_to_argument
@@ -6580,7 +6551,7 @@ class Simulation:
                         self.integrator = meta_integ
                         if meta_integ == "tu4" and not (self.simdir / self.param_file).exists():
                             self.param["GR"] = self._arrow_store.metadata.get("lgr", False)
-                            self.set_parameter(composition=self._arrow_store.metadata.get("composition", "FOREST_RUTH"))
+                            self.set_parameter(composition=self._arrow_store.metadata.get("composition", "PEFRL"))
                 self._data = _held()
                 self._collisions = _held()
                 self._encounters = _held()
@@ -6950,7 +6921,6 @@ class Simulation:
         if param_file is None:
             param_file = self.param_file
         param_is_own = param is None
-        self._check_tu_forces(check_bodies=True)
         # A tstep_out still waiting for the step size (set_parameter(dt=...) resolves it, and run() chooses a step size
         # if none was set) cannot be written: the saved file would write a frame every step
         if param_is_own and getattr(self, "_pending_tstep_out", None) is not None:
@@ -8003,7 +7973,7 @@ class Simulation:
         self._integrator = value
         if getattr(self, "_param", None):
             if value == "tu4":
-                self.param.setdefault("COMPOSITION", "FOREST_RUTH")
+                self.param.setdefault("COMPOSITION", "PEFRL")
             else:
                 self.param.pop("COMPOSITION", None)
             self._apply_parameter_rules()
