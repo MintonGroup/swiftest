@@ -236,7 +236,8 @@ contains
       !! put back as they were; otherwise the bodies move to the end of it, the energy ledger books the work and torque
       !! of the non-gravitational forces, of the external perturbers' torques on the spins and of the tides of the figures
       !! that respond, integrated over the sub-step by Gauss-Radau quadrature, and the next sub-step is proposed by the
-      !! criterion of Pham, Rein & Spiegel (2024), with the attitude of each body that has one taken as a body.
+      !! criterion of Pham, Rein & Spiegel (2024), with the attitude of each body that has one and each relaxation mode of a
+      !! figure that responds taken as a body.
       implicit none
       ! Arguments
       class(ias15_nbody_system),  target, intent(inout) :: self
@@ -256,7 +257,8 @@ contains
          !! True if the sub-step was taken; false if it was rejected
       ! Internals
       integer(I4B) :: i, k, j, m, n, n3, nb3, iter, nrec, s, cs, kcb
-      real(DP) :: hn, tmp, gk, gkcs, err, errlast, maxak, maxb6ktmp, maxaq, maxdq, dt_done, dt_new, dt_ref, min_ts2
+      real(DP) :: hn, tmp, gk, gkcs, err, errlast, maxak, maxb6ktmp, maxaq, maxdq, maxax, maxdx, dt_done, dt_new, dt_ref
+      real(DP) :: min_ts2
       real(DP) :: xk, vk, dE
       real(DP), dimension(NDIM) :: dL
          !! Power of the external perturbers' torque on the central body's spin, at each node
@@ -353,6 +355,8 @@ contains
                maxb6ktmp = 0.0_DP
                maxaq = 0.0_DP
                maxdq = 0.0_DP
+               maxax = 0.0_DP
+               maxdx = 0.0_DP
                do k = 1, n3
                   tmp = g(k, j)
                   gk = at(k)
@@ -370,8 +374,9 @@ contains
                   end do
                   call add_cs(b(k, j), csb(k, j), tmp)
                   ! The iteration has converged when the last coefficient stops changing, relative to the largest
-                  ! acceleration of the bodies, and that of the attitudes relative to their largest rate (the other rates
-                  ! of the rotation, and the change in the central body's spin, are left out)
+                  ! acceleration of the bodies, that of the attitudes relative to their largest rate, and that of the
+                  ! relaxation modes relative to theirs (the other rates of the rotation, and the change in the central
+                  ! body's spin, are left out)
                   if (n == 7) then
                      if (k <= nb3) then
                         if (ieee_is_normal(at(k)) .and. abs(at(k)) > maxak) maxak = abs(at(k))
@@ -379,6 +384,9 @@ contains
                      else if (self%lq_ias(k)) then
                         if (ieee_is_normal(at(k)) .and. abs(at(k)) > maxaq) maxaq = abs(at(k))
                         if (ieee_is_normal(tmp) .and. abs(tmp) > maxdq) maxdq = abs(tmp)
+                     else if (self%lx_ias(k)) then
+                        if (ieee_is_normal(at(k)) .and. abs(at(k)) > maxax) maxax = abs(at(k))
+                        if (ieee_is_normal(tmp) .and. abs(tmp) > maxdx) maxdx = abs(tmp)
                      end if
                   end if
                end do
@@ -386,6 +394,7 @@ contains
                   err = 0.0_DP
                   if (maxak > 0.0_DP) err = maxb6ktmp / maxak
                   if (maxaq > 0.0_DP) err = max(err, maxdq / maxaq)
+                  if (maxax > 0.0_DP) err = max(err, maxdx / maxax)
                end if
             end do
          end do
@@ -403,6 +412,12 @@ contains
                if (self%lq_ias(k) .and. (.not. self%lq_ias(k - 1))) &
                   call ias15_step_timescale(a0, b, k, k + 3, lfound, min_ts2)
             end do
+            if (self%rot_ode_n > 0) then
+               do i = 1, size(self%rot_ode_modes)
+                  k = nb3 + self%rot_ode_modes(i) + 1
+                  call ias15_step_timescale(a0, b, k, k + 5, lfound, min_ts2)
+               end do
+            end if
             if (lfound) then
                dt_new = sqrt(min_ts2) * dt_done * sqrt7(param%ias15_epsilon * 5040.0_DP)
             else
@@ -450,6 +465,8 @@ contains
             call add_cs(v0(k), csv(k), a0(k) * dt_done)
          end do
          call ias15_step_put(self, param, x0, v0, t0 + dt_done, lspin, Icb)
+         ! The modes that slip by friction go on from where the sub-step left them
+         if (self%rot_ode_n > 0) call swiftest_rotation_ode_commit(self)
          if (kcb > 0) then
             ! The same for a central body with an attitude
             call swiftest_obl_keep_cb_spin_length(self%cb, dLcb)
@@ -639,7 +656,7 @@ contains
                if (size(self%x0) /= n3) then
                   deallocate(self%x0, self%v0, self%a0, self%at, self%csx, self%csv, self%xn, self%vn, self%xs, self%vs)
                   deallocate(self%g, self%b, self%e, self%br, self%er, self%csb)
-                  deallocate(self%id_ias, self%lmask_ias, self%lq_ias)
+                  deallocate(self%id_ias, self%lmask_ias, self%lq_ias, self%lx_ias)
                end if
             end if
             if (.not. allocated(self%x0)) then
@@ -647,7 +664,7 @@ contains
                         self%vn(n3), self%xs(n3), self%vs(n3))
                allocate(self%g(n3, 0:6), self%b(n3, 0:6), self%e(n3, 0:6), self%br(n3, 0:6), self%er(n3, 0:6), &
                         self%csb(n3, 0:6))
-               allocate(self%id_ias(npl + ntp), self%lmask_ias(npl + ntp), self%lq_ias(n3))
+               allocate(self%id_ias(npl + ntp), self%lmask_ias(npl + ntp), self%lq_ias(n3), self%lx_ias(n3))
             end if
             self%a0(:) = 0.0_DP
             self%at(:) = 0.0_DP
@@ -685,6 +702,7 @@ contains
          ! The rotation of the bodies with an attitude, the change in the central body's spin angular momentum and its
          ! rotation phase are velocities; their positions are not used
          self%lq_ias(:) = .false.
+         self%lx_ias(:) = .false.
          if (nrot > 0) then
             allocate(y(nrot))
             call swiftest_rotation_ode_get(self, param, y)
@@ -697,6 +715,10 @@ contains
             do i = 0, npl
                o = self%rot_ode_offset(i)
                if (o >= 0) self%lq_ias(nb3 + o + 1:nb3 + o + 4) = .true.
+            end do
+            do i = 1, size(self%rot_ode_modes)
+               o = self%rot_ode_modes(i)
+               self%lx_ias(nb3 + o + 1:nb3 + o + 6) = .true.
             end do
          end if
          self%x0(n3 - NSPIN + 1:n3) = 0.0_DP

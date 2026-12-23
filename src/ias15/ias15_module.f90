@@ -129,6 +129,10 @@ module ias15
          !! The velocities that are the components of the attitude quaternion of a body (see swiftest_rotation_ode_layout):
          !! their rates enter the convergence of the predictor-corrector, and those of each quaternion the choice of the
          !! sub-step, as the accelerations of the bodies do
+      logical,      dimension(:),     allocatable  :: lx_ias
+         !! The velocities that are the components of a relaxation mode of a figure that responds: their rates enter the
+         !! convergence of the predictor-corrector, and those of each mode the choice of the sub-step, so that a mode that
+         !! relaxes faster than the bodies move is followed
       integer(I4B)                                 :: noverlap = 0
          !! Number of pairs of massive bodies that a collision left overlapping
       integer(I4B), dimension(:,:),   allocatable  :: id_overlap

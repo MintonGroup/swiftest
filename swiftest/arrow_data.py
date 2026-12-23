@@ -2226,7 +2226,9 @@ class SwiftestArrowStore:
             values = np.full(nb, np.nan)
             values[index] = tbl["k2_elastic"].to_numpy(zero_copy_only=False)[keep]
             ds["k2_elastic"] = ("name", values)
-            for col in ("k2_mode", "relaxation_time"):
+            for col in ("k2_mode", "relaxation_time", "friction_yield"):
+                if col not in tbl.column_names:
+                    continue
                 modes = np.asarray(ak.to_numpy(ak.from_arrow(tbl[col])), dtype=np.float64)[keep]
                 values = np.full((nb, modes.shape[1]), np.nan)
                 values[index] = modes
@@ -3082,8 +3084,9 @@ def _write_figures_init_arrow(
     out_path: Path, frame: xr.Dataset, ids: np.ndarray, indices: Any, att_all: np.ndarray | None
 ) -> None:
     """
-    Write ``figures.arrows``: the response (#291) of each body with an attitude and relaxation modes (``k2_mode`` and
-    ``relaxation_time``), the central body (id 0) included, padded with NaN to the most modes of any. The frozen inertia
+    Write ``figures.arrows``: the response (#291) of each body with an attitude and relaxation modes (``k2_mode``,
+    ``relaxation_time`` and ``friction_yield``), the central body (id 0) included, padded with NaN to the most modes of
+    any. The frozen inertia
     tensor (xx, yy, zz, xy, xz, yz) is NaN where it is not given, so the solver works it out.
     """
     if "k2_mode" not in frame:
@@ -3099,6 +3102,7 @@ def _write_figures_init_arrow(
 
     k2_mode = per_mode("k2_mode")
     tau = per_mode("relaxation_time") if "relaxation_time" in frame else np.zeros_like(k2_mode)
+    yields = per_mode("friction_yield") if "friction_yield" in frame else np.zeros_like(k2_mode)
     k2_elastic = _extract_1d_body_var(frame, "k2_elastic", default=0.0) if "k2_elastic" in frame else None
     core = _extract_1d_body_var(frame, "core_inertia", default=0.0) if "core_inertia" in frame else None
     friction = _extract_1d_body_var(frame, "core_friction", default=0.0) if "core_friction" in frame else None
@@ -3128,11 +3132,12 @@ def _write_figures_init_arrow(
                 [t[0, 0], t[1, 1], t[2, 2], t[0, 1], t[0, 2], t[1, 2]],
                 0.0 if core is None else float(np.nan_to_num(core[index])),
                 0.0 if friction is None else float(np.nan_to_num(friction[index])),
+                np.nan_to_num(yields[index][modes]),
             )
         )
     if not rows:
         return
-    body_id, ke_col, love, time, frozen_col, core_col, kc_col = zip(*rows, strict=True)
+    body_id, ke_col, love, time, frozen_col, core_col, kc_col, yield_col = zip(*rows, strict=True)
     nmode = max(len(m) for m in love)
 
     def padded(values: tuple[np.ndarray, ...]) -> list[list[float]]:
@@ -3149,6 +3154,7 @@ def _write_figures_init_arrow(
                 "frozen_inertia": pa.array(frozen_col, type=pa.list_(pa.float64(), 6)),
                 "core_inertia": pa.array(core_col, type=pa.float64()),
                 "core_friction": pa.array(kc_col, type=pa.float64()),
+                "friction_yield": pa.array(padded(yield_col), type=pa.list_(pa.float64(), nmode)),
             }
         ),
     )

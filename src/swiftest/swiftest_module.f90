@@ -129,6 +129,9 @@ module swiftest
          !! The degree-2 Love number each relaxation mode adds once it has relaxed
       real(DP), dimension(:), allocatable        :: mode_time
          !! The relaxation time of each mode (zero: it follows the equilibrium at once)
+      real(DP), dimension(:), allocatable        :: mode_yield
+         !! The yield of each mode that slips by friction instead of relaxing (zero for none): it holds until its share of
+         !! the equilibrium departs from it by more than this, per M R^2 (Frobenius norm), then slides with it (play)
       real(DP), dimension(NDIM, NDIM)            :: frozen = 0.0_DP
          !! The inertia tensor that does not respond (the fossil figure and anything else frozen in), per M R^2, body frame
       logical                                    :: lfrozen = .false.
@@ -137,6 +140,9 @@ module swiftest
          !! The relaxing part of each mode, X_i in I = frozen + (k_e / k_f) E + sum of X_i, per M R^2, body frame
       logical                                    :: lviscous = .false.
          !! viscous is known: read, or set at the start
+      real(DP), dimension(:,:,:), allocatable    :: friction_start
+         !! The modes that slip by friction at the start of the sub-step, for an integrator that integrates the response
+         !! with the orbits (swiftest_rotation_ode_put)
       real(DP), dimension(NDIM, NDIM)            :: equilibrium = 0.0_DP
          !! The equilibrium response E at time t_response, per M R^2, body frame: mode i relaxes to (mode_love / k_f) E
       logical                                    :: lequilibrium = .false.
@@ -1039,6 +1045,8 @@ module swiftest
          !! (swiftest_rotation_ode_layout), -1 for none
       integer(I4B) :: rot_ode_n = 0
          !! Length of that vector
+      integer(I4B), dimension(:), allocatable :: rot_ode_modes
+         !! Offset in that vector of each relaxation mode of the figures that respond, whose six components are a group
       type(swiftest_ext_pert), allocatable :: ext_pert
          !! Tidal field of an external perturber simulation (param%lext_pert)
       integer(I4B) :: ledger_id_ext_pert = 0
@@ -3103,6 +3111,12 @@ module swiftest
          real(DP),                     intent(in)    :: t
             !! Time of the state
       end subroutine swiftest_rotation_ode_layout
+
+      module subroutine swiftest_rotation_ode_commit(self)
+         implicit none
+         class(swiftest_nbody_system), intent(inout) :: self
+            !! Swiftest nbody system object
+      end subroutine swiftest_rotation_ode_commit
 
       module subroutine swiftest_rotation_ode_get(self, param, y)
          implicit none

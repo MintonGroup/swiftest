@@ -1525,8 +1525,8 @@ contains
       !! author: David A. Minton
       !!
       !! Writes the parameters of the figures that respond to their spin and the tides (#291): one row per body id with its
-      !! elastic Love number, the Love number and time of each relaxation mode (padded with NaN to the most modes of any
-      !! figure) and its frozen inertia tensor, which a restart reads back
+      !! elastic Love number, the Love number, time and frictional yield of each relaxation mode (padded with NaN to the most
+      !! modes of any figure), its frozen inertia tensor and its fluid core, which a restart reads back
       implicit none
       character(len=*),             intent(in) :: filepath     !! Path of the output stream file
       class(swiftest_nbody_system), intent(in) :: nbody_system !! Swiftest nbody system object
@@ -1535,14 +1535,16 @@ contains
       integer(I4B) :: k, n, nmode, m, s_type, v3_type
       integer(I4B), dimension(:), allocatable :: id_col
       real(DP), dimension(:), allocatable :: ke_col, core_col, kc_col
-      real(DP), dimension(:,:), allocatable :: love_col, time_col, frozen_col
+      real(DP), dimension(:,:), allocatable :: love_col, time_col, yield_col, frozen_col
 
       n = count(nbody_system%figures(:)%lresponse)
       if (n == 0) return
       nmode = figure_mode_count(nbody_system)
-      allocate(id_col(n), ke_col(n), love_col(nmode, n), time_col(nmode, n), frozen_col(6, n), core_col(n), kc_col(n))
+      allocate(id_col(n), ke_col(n), love_col(nmode, n), time_col(nmode, n), yield_col(nmode, n), frozen_col(6, n), &
+               core_col(n), kc_col(n))
       love_col(:, :) = ieee_value(0.0_DP, IEEE_QUIET_NAN)
       time_col(:, :) = ieee_value(0.0_DP, IEEE_QUIET_NAN)
+      yield_col(:, :) = ieee_value(0.0_DP, IEEE_QUIET_NAN)
       n = 0
       do k = 1, size(nbody_system%figures)
          associate(fig => nbody_system%figures(k))
@@ -1553,6 +1555,7 @@ contains
             ke_col(n) = fig%k2_elastic
             love_col(1:m, n) = fig%mode_love(:)
             time_col(1:m, n) = fig%mode_time(:)
+            yield_col(1:m, n) = fig%mode_yield(:)
             frozen_col(:, n) = tensor_six(fig%frozen)
             core_col(n) = fig%core_inertia
             kc_col(n) = fig%core_friction
@@ -1560,7 +1563,7 @@ contains
       end do
       ! Always in double precision, as a restart needs these exactly
       call arrow_float_types("ARROW_DOUBLE", s_type, v3_type)
-      call schema%init(7_I4B, "write_figures_arrow")
+      call schema%init(8_I4B, "write_figures_arrow")
       call schema%set_col(1_I4B, "id",              ARROW_INT32)
       call schema%set_col(2_I4B, "k2_elastic",      s_type)
       call schema%set_col(3_I4B, "k2_mode",         v3_type, nmode)
@@ -1568,6 +1571,7 @@ contains
       call schema%set_col(5_I4B, "frozen_inertia",  v3_type, 6)
       call schema%set_col(6_I4B, "core_inertia",    s_type)
       call schema%set_col(7_I4B, "core_friction",   s_type)
+      call schema%set_col(8_I4B, "friction_yield",  v3_type, nmode)
       call writer%open(filepath, schema, lappend=.false., call_identifier="write_figures_arrow")
       call writer%begin_batch(int(n, I8B), "write_figures_arrow")
       call writer%set_col(1_I4B, id_col,     "write_figures_arrow")
@@ -1577,6 +1581,7 @@ contains
       call writer%set_col(5_I4B, frozen_col, "write_figures_arrow")
       call writer%set_col(6_I4B, core_col,   "write_figures_arrow")
       call writer%set_col(7_I4B, kc_col,     "write_figures_arrow")
+      call writer%set_col(8_I4B, yield_col,  "write_figures_arrow")
       call writer%write_batch("write_figures_arrow")
       call writer%close("write_figures_arrow")
       call schema%destroy()
@@ -1601,8 +1606,8 @@ contains
       integer(I4B) :: ncols, k, n, nmode, m
       integer(I4B), dimension(:), allocatable :: id_col
       real(DP), dimension(:), allocatable :: ke_col, core_col, kc_col
-      real(DP), dimension(:,:), allocatable :: love_col, time_col, frozen_col
-      logical :: lcore
+      real(DP), dimension(:,:), allocatable :: love_col, time_col, yield_col, frozen_col
+      logical :: lcore, lyield
 
       inquire(file=filepath, exist=lexists)
       if (.not. lexists) return
@@ -1612,11 +1617,14 @@ contains
          call base_util_exit(FAILURE, param%display_unit)
       end if
       lcore = reader%has_col("core_inertia")
+      lyield = reader%has_col("friction_yield")
       do b = 1_I8B, nbatches
          call reader%read_batch(b, nrows, "read_figures_arrow")
          if (nrows <= 0_I8B) cycle
          allocate(id_col(nrows), ke_col(nrows), love_col(nmode, nrows), time_col(nmode, nrows), frozen_col(6, nrows))
-         allocate(core_col(nrows), kc_col(nrows))
+         allocate(core_col(nrows), kc_col(nrows), yield_col(nmode, nrows))
+         yield_col(:, :) = 0.0_DP
+         if (lyield) call reader%get_col("friction_yield", yield_col, "read_figures_arrow")
          core_col(:) = 0.0_DP
          kc_col(:) = 0.0_DP
          if (lcore) then
@@ -1639,6 +1647,13 @@ contains
                                     "with k2_mode >= 0 and relaxation_time >= 0, with a fluid Love number above 0"
                call base_util_exit(FAILURE, param%display_unit)
             end if
+            where (ieee_is_nan(yield_col(1:m, r))) yield_col(1:m, r) = 0.0_DP
+            if (any(yield_col(1:m, r) < 0.0_DP) .or. any((yield_col(1:m, r) > 0.0_DP) .and. (time_col(1:m, r) > 0.0_DP))) &
+            then
+               write(ERROR_UNIT, *) "Error in figures.arrows: a mode that slips by friction needs friction_yield > 0 and " // &
+                                    "no relaxation_time"
+               call base_util_exit(FAILURE, param%display_unit)
+            end if
             if ((core_col(r) < 0.0_DP) .or. (kc_col(r) < 0.0_DP)) then
                write(ERROR_UNIT, *) "Error in figures.arrows: a fluid core needs core_inertia >= 0 and core_friction >= 0"
                call base_util_exit(FAILURE, param%display_unit)
@@ -1659,6 +1674,7 @@ contains
                fig%k2_elastic = ke_col(r)
                fig%mode_love = love_col(1:m, r)
                fig%mode_time = time_col(1:m, r)
+               fig%mode_yield = yield_col(1:m, r)
                fig%k2_fluid = fig%k2_elastic + sum(fig%mode_love)
                if (allocated(fig%viscous)) deallocate(fig%viscous)
                allocate(fig%viscous(NDIM, NDIM, m), source=0.0_DP)
@@ -1676,7 +1692,7 @@ contains
             param%nfigure_mode = max(param%nfigure_mode, m)
             if (core_col(r) > 0.0_DP) param%lfigure_core = .true.
          end do
-         deallocate(id_col, ke_col, love_col, time_col, frozen_col, core_col, kc_col)
+         deallocate(id_col, ke_col, love_col, time_col, yield_col, frozen_col, core_col, kc_col)
       end do
       call reader%close()
    end subroutine read_figures_arrow

@@ -277,7 +277,8 @@ contains
       class(swiftest_parameters),   intent(in)    :: param !! Current run configuration parameters
       real(DP),                     intent(in)    :: t     !! Time of the state
       ! Internals
-      integer(I4B) :: i, n
+      integer(I4B) :: i, n, b, o, k, m, nmode
+      integer(I4B), dimension(:), allocatable :: modes
 
       associate(pl => self%pl, cb => self%cb)
          if (allocated(self%rot_ode_offset)) deallocate(self%rot_ode_offset)
@@ -298,10 +299,52 @@ contains
             n = n + rot_ode_slots(self, param, 0)
          end if
          self%rot_ode_n = n
+
+         ! Where the relaxation modes are
+         allocate(modes(n / 6 + 1))
+         nmode = 0
+         do b = 0, pl%nbody
+            o = self%rot_ode_offset(b)
+            if (o < 0) cycle
+            k = rot_ode_figure(self, b)
+            if (.not. rot_ode_responds(self, param, k)) cycle
+            o = o + 7
+            if (rot_ode_core(self, b) > 0.0_DP) o = o + 3
+            do m = 1, size(self%figures(k)%mode_time)
+               if (self%figures(k)%mode_time(m) <= 0.0_DP) cycle
+               nmode = nmode + 1
+               modes(nmode) = o
+               o = o + 6
+            end do
+         end do
+         self%rot_ode_modes = modes(1:nmode)
       end associate
+      call swiftest_rotation_ode_commit(self)
 
       return
    end subroutine swiftest_rotation_ode_layout
+
+
+   module subroutine swiftest_rotation_ode_commit(self)
+      !! author: David A. Minton
+      !!
+      !! Takes the modes of the figures that slip by friction where they are now as where they start from in the next
+      !! sub-step (swiftest_rotation_ode_put): at the start of a step, and after each sub-step that is taken
+      implicit none
+      class(swiftest_nbody_system), intent(inout) :: self !! Swiftest nbody system object
+      integer(I4B) :: k
+
+      if (.not. allocated(self%figures)) return
+      do k = 1, size(self%figures)
+         associate(fig => self%figures(k))
+            if (.not. fig%lresponse) cycle
+            if (.not. any(fig%mode_yield(:) > 0.0_DP)) cycle
+            fig%friction_start = fig%viscous
+         end associate
+      end do
+
+      return
+   end subroutine swiftest_rotation_ode_commit
 
 
    integer(I4B) function rot_ode_slots(self, param, b) result(n)
@@ -509,9 +552,10 @@ contains
       !!
       !! The figure of a body that responds, at time t: its relaxation modes are x, packed as rot_ode_pack packs them, and
       !! its elastic part and its modes that follow the equilibrium at once are r E, with r = (k_e + their k_i) / k_f and E
-      !! the equilibrium at t (equilibrium_tensor). E depends on the angular velocity w = (I - c)^-1 L, which depends on the
-      !! figure I, so the two are found together by iteration; the spin's part of r E is of the order of the body's
-      !! flattening, so it converges to round-off in a few passes. Sets the figure's modes and equilibrium at t, and gives
+      !! the equilibrium at t (equilibrium_tensor). Its modes that slip by friction have moved from where they were at the
+      !! start of the sub-step (friction_start) toward their share of E (play). E depends on the angular velocity
+      !! w = (I - c)^-1 L, which depends on the figure I, so the two are found together by iteration; the spin's part of
+      !! r E is of the order of the body's flattening, so it converges to round-off in a few passes. Sets the figure's modes and equilibrium at t, and gives
       !! the angular velocity of the mantle (deg / TU, inertial frame) and the tensor (per M R^2, body frame).
       implicit none
       type(swiftest_figure),     intent(inout) :: fig    !! The figure
@@ -531,17 +575,19 @@ contains
       real(DP), dimension(NDIM) :: Lb, w, wnew
       real(DP)                  :: r
       integer(I4B)              :: m, o, iter
+      logical                   :: lfriction
 
       a = rigid_body_quat_to_matrix(q)
       t0 = fig%frozen
       o = 0
       r = fig%k2_elastic
+      lfriction = any(fig%mode_yield(:) > 0.0_DP)
       do m = 1, size(fig%mode_time)
          if (fig%mode_time(m) > 0.0_DP) then
             fig%viscous(:, :, m) = rot_ode_unpack(x(o + 1:o + 6))
             t0 = t0 + fig%viscous(:, :, m)
             o = o + 6
-         else
+         else if (fig%mode_yield(m) <= 0.0_DP) then
             r = r + fig%mode_love(m)
          end if
       end do
@@ -552,6 +598,7 @@ contains
       do iter = 1, MAXITER
          eq = etide + fig%k2_fluid * radius**3 * spin_part(w) / (3 * gm)
          tensor = t0 + r * eq
+         if (lfriction) tensor = tensor + friction_part(eq)
          wnew(:) = solve3(tensor - c * identity3(), Lb)
          if (all(abs(wnew(:) - w(:)) <= 4 * epsilon(1.0_DP) * maxval(abs(wnew(:))))) then
             w(:) = wnew(:)
@@ -561,12 +608,36 @@ contains
       end do
       eq = etide + fig%k2_fluid * radius**3 * spin_part(w) / (3 * gm)
       tensor = t0 + r * eq
+      if (lfriction) tensor = tensor + friction_part(eq)
       do m = 1, size(fig%mode_time)
-         if (fig%mode_time(m) <= 0.0_DP) fig%viscous(:, :, m) = (fig%mode_love(m) / fig%k2_fluid) * eq
+         if (fig%mode_time(m) > 0.0_DP) cycle
+         if (fig%mode_yield(m) > 0.0_DP) then
+            fig%viscous(:, :, m) = play(fig%friction_start(:, :, m), (fig%mode_love(m) / fig%k2_fluid) * eq, &
+                                        fig%mode_yield(m))
+         else
+            fig%viscous(:, :, m) = (fig%mode_love(m) / fig%k2_fluid) * eq
+         end if
       end do
       fig%equilibrium = eq
       fig%t_response = t
       rot(:) = matmul(a, w) * RAD2DEG
+
+   contains
+
+      pure function friction_part(e) result(f)
+         !! The sum of the modes that slip by friction, for the equilibrium e
+         implicit none
+         real(DP), dimension(3,3), intent(in) :: e
+         real(DP), dimension(3,3)             :: f
+         integer(I4B) :: mm
+
+         f = 0.0_DP
+         do mm = 1, size(fig%mode_yield)
+            if (fig%mode_yield(mm) > 0.0_DP) &
+               f = f + play(fig%friction_start(:, :, mm), (fig%mode_love(mm) / fig%k2_fluid) * e, fig%mode_yield(mm))
+         end do
+      end function friction_part
+
    end subroutine rot_ode_respond
 
 
@@ -712,9 +783,10 @@ contains
       !! the potential energy of the figure in the field of the central body and the massive bodies, whose sum has the
       !! gradient -(3 G M^2 / (2 k_f R)) E_H, with E_H the equilibrium of the spin and the tides of those bodies (the
       !! external perturbers' are not part of the energy; see work_on_figure). The power is that gradient contracted
-      !! with dI/dt = sum of dX_i/dt + r dE/dt. The rate of the equilibrium follows from the motion of the bodies in the
-      !! body frame and from the rate of the angular velocity, dw/dt = (I - c)^-1 (dL/dt - dI/dt w) in the body frame,
-      !! which depends on dE/dt in turn, so the two are found together by iteration.
+      !! with dI/dt = sum of dX_i/dt + r dE/dt, and the rates of the modes that slip by friction (play_rate). The rate of
+      !! the equilibrium follows from the motion of the bodies in the body frame and from the rate of the angular velocity,
+      !! dw/dt = (I - c)^-1 (dL/dt - dI/dt w) in the body frame, which depends on dE/dt in turn, so the two are found
+      !! together by iteration.
       implicit none
       type(swiftest_figure),     intent(in) :: fig       !! The figure
       real(DP), dimension(:,:),  intent(in) :: xdot      !! Rates of its relaxation modes, packed (rot_ode_pack)
@@ -732,14 +804,16 @@ contains
       real(DP), dimension(NDIM) :: wb, Lb, Lbdot, wbdot, u, udot
       real(DP)                  :: r, kr3, ratio, u2, uud
       integer(I4B)              :: j, m, iter
+      logical                   :: lfriction
 
       kr3 = fig%k2_fluid * radius**3
       r = fig%k2_elastic
       xsum = 0.0_DP
+      lfriction = any(fig%mode_yield(:) > 0.0_DP)
       do m = 1, size(fig%mode_time)
          if (fig%mode_time(m) > 0.0_DP) then
             xsum = xsum + rot_ode_unpack(xdot(:, m))
-         else
+         else if (fig%mode_yield(m) <= 0.0_DP) then
             r = r + fig%mode_love(m)
          end if
       end do
@@ -765,6 +839,7 @@ contains
       edot = edot_tide
       do iter = 1, MAXITER
          idot = xsum + r * edot
+         if (lfriction) idot = idot + friction_rate(edot)
          wbdot(:) = solve3(tensor - c * identity3(), Lbdot(:) - matmul(idot, wb))
          edot_new = edot_tide + kr3 * sym_outer(wbdot, wb) / (3 * gm)
          if (all(abs(edot_new - edot) <= 4 * epsilon(1.0_DP) * maxval(abs(edot_new)))) then
@@ -774,7 +849,27 @@ contains
          edot = edot_new
       end do
       idot = xsum + r * edot
+      if (lfriction) idot = idot + friction_rate(edot)
       power = -1.5_DP * gm * mass / (fig%k2_fluid * radius) * sum(eh * idot)
+
+   contains
+
+      pure function friction_rate(ed) result(f)
+         !! The sum of the rates of the modes that slip by friction, for the rate ed of the equilibrium
+         implicit none
+         real(DP), dimension(3,3), intent(in) :: ed
+         real(DP), dimension(3,3)             :: f
+         real(DP) :: wt
+         integer(I4B) :: mm
+
+         f = 0.0_DP
+         do mm = 1, size(fig%mode_yield)
+            if (fig%mode_yield(mm) <= 0.0_DP) cycle
+            wt = fig%mode_love(mm) / fig%k2_fluid
+            f = f + play_rate(fig%friction_start(:, :, mm), wt * fig%equilibrium, wt * ed, fig%mode_yield(mm))
+         end do
+      end function friction_rate
+
    end function rot_ode_tide_power
 
 
@@ -1147,6 +1242,7 @@ contains
             call principal_from_field(c2, cb%Ip, cb%principal)
             if (self%figure_cb > 0) then
                call cb_raisers(self, rpert, d, gsrc, vpert, v)
+               call warn_inside_roche(param, 0, cb%Gmass, cb%radius, d, gsrc)
                a = rigid_body_quat_to_matrix(cb%attitude)
                associate(fig => self%figures(self%figure_cb))
                   call start_response(fig, cb_equilibrium(self, rpert), &
@@ -1191,6 +1287,7 @@ contains
                   cycle
                end if
                call pl_raisers(self, i, rpert, d, gsrc, vpert, v)
+               call warn_inside_roche(param, pl%id(i), pl%Gmass(i), pl%radius(i), d, gsrc)
                a = rigid_body_quat_to_matrix(pl%attitude(:, i))
                associate(fig => self%figures(k))
                   call start_response(fig, swiftest_figure_equilibrium(self, i, rpert), &
@@ -1215,6 +1312,33 @@ contains
    end subroutine swiftest_figure_start
 
 
+   subroutine warn_inside_roche(param, id, gm, radius, d, gsrc)
+      !! author: David A. Minton
+      !!
+      !! Warns if a body whose figure responds starts inside the fluid Roche limit 2.44 R (m / M)^(1/3) of a body that
+      !! raises a tide on it (its density ratio written with masses and its own radius). Its response is linear, which
+      !! holds only for a small tidal deformation: a strengthless body there would be pulled apart, which the figure does
+      !! not model.
+      implicit none
+      class(swiftest_parameters), intent(in) :: param  !! Current run configuration parameters
+      integer(I4B),               intent(in) :: id     !! Its identifier
+      real(DP),                   intent(in) :: gm     !! Its G M
+      real(DP),                   intent(in) :: radius !! Its radius
+      real(DP), dimension(:,:),   intent(in) :: d      !! Positions of the bodies that raise tides on it, relative to it
+      real(DP), dimension(:),     intent(in) :: gsrc   !! Their G m
+      real(DP), parameter :: ROCHE_FLUID = 2.44_DP
+      integer(I4B) :: j
+
+      do j = 1, size(gsrc)
+         if (norm2(d(:, j)) < ROCHE_FLUID * radius * (gsrc(j) / gm)**(1.0_DP / 3.0_DP)) then
+            write(param%display_unit, *) "Warning: the figure of body ", id, " responds, but it starts inside the fluid " &
+               // "Roche limit of a body that raises a tide on it. Its response is linear, and does not model tidal disruption"
+            return
+         end if
+      end do
+   end subroutine warn_inside_roche
+
+
    pure subroutine principal_from_field(c2, Ip, pq)
       !! The principal moments and frame of the tensor the degree-2 coefficients give, with the largest moment of Ip
       implicit none
@@ -1236,6 +1360,7 @@ contains
    subroutine start_response(fig, eq, steady, t, Ip, pq, tensor)
       !! Start the response of a figure at time t, from its equilibrium eq and the steady state of its relaxation modes
       !! (steady_modes), unless a restart saved them, and give the principal moments and frame of the tensor it makes.
+      !! A mode that slips by friction is moved from its steady state to within its yield of its share of eq (play).
       !! The frozen part, unless it was given or saved, is the observed figure less the response, so the figure starts
       !! as observed.
       implicit none
@@ -1247,8 +1372,16 @@ contains
       real(DP), dimension(4),     intent(inout) :: pq     !! Quaternion of the principal frame in the body frame
       real(DP), dimension(3,3),   intent(out)   :: tensor !! The inertia tensor, per M R^2 in the body frame
 
+      integer(I4B) :: i
+
       if (.not. fig%lviscous) then
          fig%viscous = steady
+         ! A mode that slips by friction starts within its yield of the tide now, as far from its steady state as that
+         do i = 1, size(fig%mode_yield)
+            if (fig%mode_yield(i) > 0.0_DP) fig%viscous(:, :, i) = play(steady(:, :, i), &
+                                                                        (fig%mode_love(i) / fig%k2_fluid) * eq, &
+                                                                        fig%mode_yield(i))
+         end do
          fig%lviscous = .true.
       end if
       if (.not. fig%lfrozen) then
@@ -1433,8 +1566,9 @@ contains
       !! author: David A. Minton
       !!
       !! Advance the response of a figure to time t, where its equilibrium is eq: each mode X_i is advanced exactly over the
-      !! time since the last deformation for a target that varies linearly between its values then and now (relax). Gives
-      !! the inertia tensor before and after, per M R^2 in the body frame.
+      !! time since the last deformation for a target that varies linearly between its values then and now (relax), and a
+      !! mode that slips by friction follows its share of eq as far as its yield lets it (play). Gives the inertia tensor
+      !! before and after, per M R^2 in the body frame.
       implicit none
       type(swiftest_figure),    intent(inout) :: fig     !! The figure
       real(DP), dimension(3,3), intent(in)    :: eq      !! Its equilibrium response at t
@@ -1447,8 +1581,12 @@ contains
       tensor0 = figure_tensor(fig, fig%equilibrium)
       do i = 1, size(fig%mode_love)
          weight = fig%mode_love(i) / fig%k2_fluid
-         fig%viscous(:, :, i) = relax(fig%viscous(:, :, i), weight * fig%equilibrium, weight * eq, t - fig%t_response, &
-                                      fig%mode_time(i))
+         if (fig%mode_yield(i) > 0.0_DP) then
+            fig%viscous(:, :, i) = play(fig%viscous(:, :, i), weight * eq, fig%mode_yield(i))
+         else
+            fig%viscous(:, :, i) = relax(fig%viscous(:, :, i), weight * fig%equilibrium, weight * eq, t - fig%t_response, &
+                                         fig%mode_time(i))
+         end if
       end do
       fig%equilibrium = eq
       fig%t_response = t
@@ -1702,6 +1840,8 @@ contains
       !! that relaxes much faster than the tides change is in their equilibrium now, while a slow one holds their mean,
       !! which for the Moon is the mean tide of the Earth in its frame and not the tide of the moment, so the frozen part
       !! the start works out is its fossil figure (Keane & Matsuyama 2014, GRL 41, 6610; Matsuyama 2013, Icarus 222, 411).
+      !! A mode that slips by friction holds the mean tide too, from which a tide that sweeps less than its yield does not
+      !! move it.
       implicit none
       type(swiftest_figure),     intent(in) :: fig    !! The figure
       real(DP), dimension(3,3),  intent(in) :: a      !! Its attitude matrix, body frame to inertial frame
@@ -1711,13 +1851,18 @@ contains
       real(DP), dimension(:,:),  intent(in) :: d, v   !! Positions and velocities of the raisers relative to it
       real(DP), dimension(:),    intent(in) :: gsrc   !! Their G m
       real(DP), dimension(NDIM, NDIM, size(fig%mode_love)) :: x
+      real(DP), parameter :: FRICTION_MEMORY = 1e60_DP
+         !! The relaxation time that stands for a mode that slips by friction, which starts at the mean tide, the middle of
+         !! the range the tide sweeps
+      real(DP), dimension(size(fig%mode_love)) :: tau
       integer(I4B) :: i, j
 
       do i = 1, size(fig%mode_love)
          x(:, :, i) = spin_part(matmul(w, a)) / (3 * gm)
       end do
+      tau = merge(FRICTION_MEMORY, fig%mode_time, fig%mode_yield > 0.0_DP)
       do j = 1, size(gsrc)
-         x = x - steady_tide(fig%mode_time, a, w, gm + gsrc(j), d(:, j), v(:, j), gsrc(j) / gm)
+         x = x - steady_tide(tau, a, w, gm + gsrc(j), d(:, j), v(:, j), gsrc(j) / gm)
       end do
       do i = 1, size(fig%mode_love)
          x(:, :, i) = fig%mode_love(i) * radius**3 * x(:, :, i)
@@ -1940,6 +2085,54 @@ contains
          gain = 1 - exp(-z)
       end if
    end function relax_gain
+
+
+   pure function play(x, target, yield) result(x1)
+      !! author: David A. Minton
+      !!
+      !! A mode that slips by friction (a Jenkins element: a spring in series with a Coulomb slider), moved toward its
+      !! target: it holds while the target is within its yield of it, measured by the Frobenius norm, and otherwise slides
+      !! to the edge of that ball, X = Y - y (Y - X) / |Y - X|. This is the play operator of a von Mises plasticity, which
+      !! is exact for a target that moves along a straight line from where it was. The work it absorbs is y |dX| whatever
+      !! the frequency, so a set of such modes with a spread of yields (an Iwan model) gives the amplitude-dependent and
+      !! frequency-independent dissipation of granular friction (Nimmo & Matsuyama 2019, Icarus 321, 715).
+      implicit none
+      real(DP), dimension(NDIM, NDIM), intent(in) :: x      !! The mode
+      real(DP), dimension(NDIM, NDIM), intent(in) :: target !! Its target
+      real(DP),                        intent(in) :: yield  !! Its yield
+      real(DP), dimension(NDIM, NDIM)             :: x1
+      real(DP) :: gap
+
+      gap = norm2(target - x)
+      if (gap > yield) then
+         x1 = target - (yield / gap) * (target - x)
+      else
+         x1 = x
+      end if
+   end function play
+
+
+   pure function play_rate(x0, target, tdot, yield) result(xdot)
+      !! author: David A. Minton
+      !!
+      !! The rate of change of a mode that slips by friction, play(x0, target, yield), as its target changes at tdot
+      implicit none
+      real(DP), dimension(NDIM, NDIM), intent(in) :: x0     !! The mode where it started
+      real(DP), dimension(NDIM, NDIM), intent(in) :: target !! Its target
+      real(DP), dimension(NDIM, NDIM), intent(in) :: tdot   !! The rate of change of its target
+      real(DP),                        intent(in) :: yield  !! Its yield
+      real(DP), dimension(NDIM, NDIM)             :: xdot
+      real(DP), dimension(NDIM, NDIM) :: gap
+      real(DP) :: g
+
+      gap = target - x0
+      g = norm2(gap)
+      if (g > yield) then
+         xdot = tdot - (yield / g) * (tdot - (sum(gap * tdot) / g**2) * gap)
+      else
+         xdot = 0.0_DP
+      end if
+   end function play_rate
 
 
    pure function body_tensor(Ip, pq) result(t)

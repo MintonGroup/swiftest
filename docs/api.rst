@@ -102,6 +102,16 @@ Gravitional Harmonics Functions
     shgrav.clm_from_ellipsoid
     shgrav.clm_from_relief
 
+Rheology Functions
+==================
+
+.. autosummary::
+    :toctree: generated/
+
+    rheology.flat_q_modes
+    rheology.rubble_pile_modes
+    rheology.RelaxationModes
+
 
 Input/Output Processing Functions
 ==================================
