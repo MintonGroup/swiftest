@@ -1475,6 +1475,7 @@ contains
             return
          end if
          if (.not. tstart_set) param%tstart = param%t0 ! A new run starts at T0
+         param%tgrid = param%t0 ! Steps from T0, unless a restart moves the grid
          if (.not. ieee_is_finite(param%dt) .or. (param%dt == 0.0_DP)) then
             write(iomsg, *) 'Invalid timestep: '
             iostat = -1

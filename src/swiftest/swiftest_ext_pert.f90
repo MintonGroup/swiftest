@@ -1234,6 +1234,51 @@ contains
    end function ext_pert_frame_in_step
 
 
+   subroutine ext_pert_child_regrid(child, t, dt)
+      !! author: David A. Minton
+      !!
+      !! Starts the child's grid of steps afresh at time t with step dt, for a restart of the main simulation that changed
+      !! its step: the child takes one shorter step from the start of its old step, where it was set up, to t, and takes
+      !! a frame there, from which a later restart with the new step finds it. Called from inside the child's directory.
+      implicit none
+      ! Arguments
+      type(swiftest_ext_pert_child), intent(inout) :: child
+         !! External perturber simulation
+      real(DP),                      intent(in)    :: t
+         !! Time at which the new grid starts
+      real(DP),                      intent(in)    :: dt
+         !! The child's new step
+      ! Internals
+      real(DP) :: h
+
+      associate(sys => child%nbody_system, param => child%param)
+         h = t - sys%t
+         if (abs(h) > 1e-10_DP * abs(dt)) then
+            ! A grid of one step of length h from the child's time, as swiftest_step_system sets the time
+            param%tgrid = sys%t
+            param%iloop = 1
+            call child%timer%start()
+            call sys%step(param, sys%t, h)
+            call sys%discard(param)
+            call child%timer%stop()
+            child%lstepped = .true.
+         end if
+         sys%t = t
+         param%tgrid = t
+         param%dt = dt
+         param%tstart = t
+         param%istart = 1
+         param%iloop = 0
+         param%nloops = ceiling((param%tstop - t) / dt - 1e-9_DP, kind=I8B)
+         child%iout = 0
+         child%iloop_frame = -1
+         call ext_pert_child_snapshot(child)
+      end associate
+
+      return
+   end subroutine ext_pert_child_regrid
+
+
    subroutine ext_pert_step_child(child)
       !! author: David A. Minton
       !!
@@ -1331,21 +1376,31 @@ contains
             call base_util_exit(FAILURE, unit)
          end if
          dtc = param%ext_pert_nsub * param%dt
-         if (abs(cp%dt - dtc) > 1e-10_DP * abs(dtc)) then
-            write(unit, *) "External perturbers: the step of the external perturber simulation must be EXT_PERT_NSUB ", &
-                           "times this one's: ", dtc
-            call base_util_exit(FAILURE, unit)
+         if (param%lregrid) then
+            ! A restart that changed the step takes the child from where the run it continues left it, on that run's grid
+            ! of child steps, and then on to the restart time, where the new grid starts (ext_pert_child_regrid). The
+            ! child's parameters may give either step
+            cp%dt = param%ext_pert_nsub * param%dt_prev
+            cp%tgrid = param%tgrid_prev
+         else
+            if (abs(cp%dt - dtc) > 1e-10_DP * abs(dtc)) then
+               write(unit, *) "External perturbers: the step of the external perturber simulation must be EXT_PERT_NSUB ", &
+                              "times this one's: ", dtc
+               call base_util_exit(FAILURE, unit)
+            end if
+            ! The child's steps are on this simulation's grid
+            cp%tgrid = param%tgrid
          end if
 
          ! The child runs one of its steps past the end of this simulation (a restart may have moved the end)
          cp%tstop = param%tstop + dtc
 
          ! Set up the child's loop counters as the driver does
-         cp%nloops = ceiling((cp%tstop - cp%t0) / cp%dt, kind=I8B)
+         cp%nloops = ceiling((cp%tstop - cp%tgrid) / cp%dt - 1e-9_DP, kind=I8B)
          if (param%lrestart) then
             ! The child restarts from the start of its step that holds this run's restart time
-            jc = floor((param%tstart - cp%t0) / cp%dt + 1e-6_DP, kind=I8B)
-            cp%tstart = cp%t0 + jc * cp%dt
+            jc = floor((param%tstart - cp%tgrid) / cp%dt + 1e-6_DP, kind=I8B)
+            cp%tstart = cp%tgrid + jc * cp%dt
             if (.not. swiftest_arrow_has_frame(cp%outfile, cp%tstart, cp%dt)) then
                write(unit, *) "External perturbers: the external perturber simulation has no frame at ", cp%tstart, &
                               ", the start of its step that holds the restart time ", param%tstart
@@ -1353,7 +1408,7 @@ contains
             end if
             cp%istart = jc + 1
          else
-            cp%istart = ceiling((cp%tstart - cp%t0) / cp%dt + 1.0_DP, kind=I8B)
+            cp%istart = ceiling((cp%tstart - cp%tgrid) / cp%dt + 1.0_DP, kind=I8B)
          end if
          cp%iloop = cp%istart - 1
          cp%nout = 1
@@ -1379,7 +1434,7 @@ contains
          call child%nbody_system%initialize_addons(child%system_history, cp)
          call swiftest_io_check_backward(cp, unit)
          if (cp%ltides) call swiftest_tides_validate(child%nbody_system, cp)
-         child%nbody_system%t = cp%t0 + cp%iloop * cp%dt
+         child%nbody_system%t = cp%tgrid + cp%iloop * cp%dt
          ! The external perturber simulation has no perturbers of its own, so its figures that respond start now
          call swiftest_figure_start(child%nbody_system, cp)
 
@@ -1394,6 +1449,7 @@ contains
          ! The first frame. A restart cuts the child's output back to before the frame it restarts from, so it is taken again
          child%iloop_frame = -1
          call ext_pert_child_snapshot(child)
+         if (param%lregrid) call ext_pert_child_regrid(child, param%tstart, dtc)
       end associate
       call ext_pert_chdir(child%home, unit)
 

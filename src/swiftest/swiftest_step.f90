@@ -72,7 +72,7 @@ contains
       end if
       self%cb%rotphase = self%cb%rotphase_end
       self%cb%rotphase_t = self%cb%rotphase_end_t
-      self%t = param%t0 + param%iloop * dt
+      self%t = param%tgrid + param%iloop * dt
       ! A central body with an attitude rotates freely to the end of the step, before anything changes its spin there
       call self%cb%drift_attitude(self%t)
       if (param%lrigid_rotation .and. (.not. self%lrotation_in_orbits) .and. (self%cb%core_inertia > 0.0_DP)) &
