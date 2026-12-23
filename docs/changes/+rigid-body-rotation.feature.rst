@@ -19,20 +19,20 @@ k2_elastic + sum of k2_mode / (1 + s relaxation_time), the form of any linear vi
 Maxwell interiors of Gevorgyan, Matsuyama & Ragazzo (2023). Each relaxation mode starts in the steady state of the
 body's present spin and orbit, so a slow mode holds the mean tide in the body's frame (in a 1:1 or 3:2 spin-orbit
 resonance, or averaged about the spin axis), and by default the frozen part is the observed figure less that response,
-as for the fossil figure of the Moon (Keane & Matsuyama 2014). An orbiting body whose figure responds can have a
-spherical fluid core (``core_inertia`` and ``core_friction``): only its mantle then rotates as a rigid body, and the
-core, which keeps its own angular velocity (``core_rot``), is coupled to it by friction at their boundary (Ragazzo et
-al. 2022), whose energy is booked to the tides. The deformation keeps the total angular momentum, the work done on the
-figure is booked to the tides, and such a body is left out of the constant-time-lag tides. The central body's figure
-responds in the same way: its field, carried as ``c_lm``, follows its figure, and it deforms where the field acts within
-each integrator's step, so it does not lag. The fields of the bodies with an attitude, the parameters of the figures
-that respond and their deformation are read back from the output, so ``init_cond_from_frame`` continues the same
-figures. A central body with an attitude carries its ``j2rp2``, ``j4rp4`` or ``c_lm`` field in its body frame, so the
-field turns and tumbles with the body, and its spin takes the reaction to the field's torque on the bodies, which keeps
-the total angular momentum to round-off. IAS15 instead integrates the rotation with the orbits: the attitudes and spin
-angular momenta of every body with an attitude, central body included, the fluid cores and the relaxation modes of the
-figures that respond are first-order quantities in its equations of motion (Liouville's equations), the forces of the
-figures act on the orbits at every one of its sub-steps, and the work of the tides and of the external perturbers is
+as for the fossil figure of the Moon (Keane & Matsuyama 2014). A body whose figure responds, the central body included,
+can have a spherical fluid core (``core_inertia`` and ``core_friction``): only its mantle then rotates as a rigid body,
+and the core, which keeps its own angular velocity (``core_rot``), is coupled to it by friction at their boundary
+(Ragazzo et al. 2022), whose energy is booked to the tides. The deformation keeps the total angular momentum, the work
+done on the figure is booked to the tides, and such a body is left out of the constant-time-lag tides. The central
+body's figure responds in the same way: its field, carried as ``c_lm``, follows its figure, and it deforms where the
+field acts within each integrator's step, so it does not lag. The fields of the bodies with an attitude, the parameters
+of the figures that respond and their deformation are read back from the output, so ``init_cond_from_frame`` continues
+the same figures. A central body with an attitude carries its ``j2rp2``, ``j4rp4`` or ``c_lm`` field in its body frame,
+so the field turns and tumbles with the body, and its spin takes the reaction to the field's torque on the bodies, which
+keeps the total angular momentum to round-off. IAS15 instead integrates the rotation with the orbits: the attitudes and
+spin angular momenta of every body with an attitude, central body included, the fluid cores and the relaxation modes of
+the figures that respond are first-order quantities in its equations of motion (Liouville's equations), the forces of
+the figures act on the orbits at every one of its sub-steps, and the work of the tides and of the external perturbers is
 booked by its quadrature. It keeps the energy of a tumbling body to round-off, so it is the accurate reference against
 which the splitting of the other integrators converges as the square of the step. Every integrator follows every part of
 the rotation: the attitudes, the figures, the figures that respond, the fluid cores and the oriented central body. RMVS

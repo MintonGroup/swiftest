@@ -4358,8 +4358,8 @@ class Simulation:
             body, such as the layered Maxwell models of Gevorgyan, Matsuyama & Ragazzo (2023, MNRAS 523, 1822). One mode
             is the Maxwell body of ``k2_fluid`` and ``relaxation_time``.
         core_inertia : float or array-like of float, optional
-            Moment of inertia of a spherical fluid core of an orbiting body whose figure responds, per mass times radius
-            squared. The core turns on its own inside the mantle, which alone rotates as a rigid body with the moments
+            Moment of inertia of a spherical fluid core of a body with an attitude whose figure responds, the central body
+            included, per mass times radius squared. The core turns on its own inside the mantle, which alone rotates as a rigid body with the moments
             ``Ip`` less this, and the two are coupled by friction at their boundary (Ragazzo et al. 2022, CeMDA 134, 10).
             Default 0, no core.
         core_friction : float or array-like of float, optional
@@ -4804,8 +4804,8 @@ class Simulation:
             body, such as the layered Maxwell models of Gevorgyan, Matsuyama & Ragazzo (2023, MNRAS 523, 1822). One mode
             is the Maxwell body of ``k2_fluid`` and ``relaxation_time``.
         core_inertia : float or array-like of float, optional
-            Moment of inertia of a spherical fluid core of an orbiting body whose figure responds, per mass times radius
-            squared. The core turns on its own inside the mantle, which alone rotates as a rigid body with the moments
+            Moment of inertia of a spherical fluid core of a body with an attitude whose figure responds, the central body
+            included, per mass times radius squared. The core turns on its own inside the mantle, which alone rotates as a rigid body with the moments
             ``Ip`` less this, and the two are coupled by friction at their boundary (Ragazzo et al. 2022, CeMDA 134, 10).
             Default 0, no core.
         core_friction : float or array-like of float, optional
@@ -5480,8 +5480,8 @@ class Simulation:
             body, such as the layered Maxwell models of Gevorgyan, Matsuyama & Ragazzo (2023, MNRAS 523, 1822). One mode
             is the Maxwell body of ``k2_fluid`` and ``relaxation_time``.
         core_inertia : float or array-like of float, optional
-            Moment of inertia of a spherical fluid core of an orbiting body whose figure responds, per mass times radius
-            squared. The core turns on its own inside the mantle, which alone rotates as a rigid body with the moments
+            Moment of inertia of a spherical fluid core of a body with an attitude whose figure responds, the central body
+            included, per mass times radius squared. The core turns on its own inside the mantle, which alone rotates as a rigid body with the moments
             ``Ip`` less this, and the two are coupled by friction at their boundary (Ragazzo et al. 2022, CeMDA 134, 10).
             Default 0, no core.
         core_friction : float or array-like of float, optional
@@ -6081,8 +6081,8 @@ class Simulation:
             body, such as the layered Maxwell models of Gevorgyan, Matsuyama & Ragazzo (2023, MNRAS 523, 1822). One mode
             is the Maxwell body of ``k2_fluid`` and ``relaxation_time``.
         core_inertia : float or array-like of float, optional
-            Moment of inertia of a spherical fluid core of an orbiting body whose figure responds, per mass times radius
-            squared. The core turns on its own inside the mantle, which alone rotates as a rigid body with the moments
+            Moment of inertia of a spherical fluid core of a body with an attitude whose figure responds, the central body
+            included, per mass times radius squared. The core turns on its own inside the mantle, which alone rotates as a rigid body with the moments
             ``Ip`` less this, and the two are coupled by friction at their boundary (Ragazzo et al. 2022, CeMDA 134, 10).
             Default 0, no core.
         core_friction : float or array-like of float, optional

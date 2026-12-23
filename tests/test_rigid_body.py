@@ -1120,7 +1120,7 @@ def test_a_restart_with_a_fluid_core_is_exact(tmp_path, integrator):
         np.testing.assert_array_equal(b[var].values[..., -1, :], a[var].values[..., -1, :])
 
 
-def test_only_an_orbiting_body_whose_figure_responds_has_a_core(tmp_path):
+def test_only_a_body_whose_figure_responds_has_a_core(tmp_path):
     sim = swiftest.Simulation(simdir=tmp_path, rotation=True, verbose=False)
     sim.add_body(name="Sun", mass=1.0, radius=0.005, rh=[0.0, 0.0, 0.0], vh=[0.0, 0.0, 0.0])
     sim.add_body(name="Moon", mass=1e-6, radius=1e-3, a=1.0, attitude=[1.0, 0.0, 0.0, 0.0], core_inertia=0.04)
@@ -1274,3 +1274,59 @@ def test_a_run_from_a_frame_continues_the_central_body(tmp_path):
     for var in ("rot", "Ip", "deformation"):
         expected = a[var].values[-1]
         np.testing.assert_allclose(b[var].values[-1], expected, rtol=0, atol=1e-13 * np.abs(expected).max())
+
+
+def _core_primary_sim(simdir, integrator="whm", tstop=1.0, core_rot=(0.0, 0.0, 0.0), core_friction=2.0):
+    """
+    The responding central body of _responding_primary_sim, weakly so, with a fluid core of a tenth of its moment of
+    inertia at rest inside it, coupled to the mantle by friction.
+    """
+    return _responding_primary_sim(simdir, integrator, dt=0.002, tstop=tstop, radius=0.01, sat_mass=1e-3,
+                                   core_inertia=0.04, core_friction=core_friction, core_rot=list(core_rot))  # fmt: skip
+
+
+@pytest.mark.parametrize("integrator", ["whm", "rmvs", "helio", "symba", "tu4", "ias15"])
+def test_the_fluid_core_of_a_central_body_spins_up_by_friction(tmp_path, integrator):
+    """
+    As in an orbiting body (test_a_fluid_core_spins_up_with_the_mantle_by_friction), the difference of the angular
+    velocities of the central body's mantle and core decays at the rate k_c (1 / I_m + 1 / c), keeping I_m w_m + c w_c.
+    """
+    sim = _core_primary_sim(tmp_path, integrator)
+    primary = sim.to_xarray("data").sel(name="Primary")
+    t = primary.time.values
+    wm = primary.rot.values[:, 2]
+    wc = primary.core_rot.values[:, 2]
+    Im, c = 0.4 - 0.04, 0.04
+    rate = 2.0 * (1 / Im + 1 / c)
+    np.testing.assert_allclose(wm - wc, (wm[0] - wc[0]) * np.exp(-rate * t), rtol=0, atol=1e-6 * (wm[0] - wc[0]))
+    total = Im * wm + c * wc
+    np.testing.assert_allclose(total, total[0], rtol=1e-5)
+
+
+@pytest.mark.parametrize("integrator", ["whm", "rmvs", "helio", "symba", "tu4", "ias15"])
+def test_the_core_of_a_central_body_keeps_angular_momentum_and_books_its_energy_to_the_tides(tmp_path, integrator):
+    """The friction in the central body exchanges angular momentum within it and its energy goes to the tides."""
+    sim = _core_primary_sim(tmp_path, integrator)
+    cons = sim.conservation
+    L = sum(np.column_stack([np.asarray(cons[name][c]) for c in "xyz"]) for name in ("L_orbit", "L_rot"))
+    assert np.abs(L - L[0]).max() < 1e-12 * np.linalg.norm(L[0])
+    primary = sim.to_xarray("data").sel(name="Primary")
+    w0 = np.radians(primary.rot.values[0, 2])
+    Im, c = 0.36, 0.04
+    lost = 0.5 * 0.01**2 * Im * c / (Im + c) * w0**2  # the energy of the differential rotation, all of it lost
+    led = sim.ledger
+    tides = np.asarray(led[led.name == "tides"].E)
+    assert tides[-1] == pytest.approx(-lost, rel=1e-3)
+    assert abs(np.asarray(cons["dE_numerical"])[-1]) < 1e-4 * lost
+
+
+@pytest.mark.parametrize("integrator", ["whm", "helio", "ias15"])
+def test_a_restart_with_a_core_in_the_central_body_is_exact(tmp_path, integrator):
+    """The angular velocity of the central body's core is saved with each frame, and a restart takes the same steps."""
+    full = _core_primary_sim(tmp_path / "full", integrator, tstop=0.5)
+    restart = swiftest.Simulation(simdir=tmp_path / "full", read_data=True, verbose=False)
+    restart.run(restart_from=4)
+    a = full.to_xarray("data")
+    b = restart.to_xarray("data")
+    for var in ("rh", "rot", "Ip", "attitude", "core_rot"):
+        np.testing.assert_array_equal(b[var].values[..., -1, :], a[var].values[..., -1, :])

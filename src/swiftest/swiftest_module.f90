@@ -435,6 +435,16 @@ module swiftest
          !! Quaternion of the principal frame in the body frame of a central body with an attitude, zero if they are the
          !! same: the frame of its field is the body frame, and its degree-2 terms give the principal frame and moments
          !! (swiftest_figure_setup)
+      real(DP)                                    :: core_inertia = 0.0_DP
+         !! Moment of inertia per M R^2 of the spherical fluid core of a central body with an attitude whose figure responds,
+         !! zero for none: only its mantle rotates as a rigid body, with the moments Ip - core_inertia, and L0 + dL is the
+         !! spin angular momentum of mantle and core together (the core of the figure of id 0, see swiftest_figure)
+      real(DP)                                    :: core_friction = 0.0_DP
+         !! Friction coefficient k_c of its core-mantle boundary per M R^2 (1 / TU)
+      real(DP), dimension(NDIM)                   :: core_rot = 0.0_DP
+         !! Angular velocity of the core in the inertial frame (deg / TU)
+      logical                                     :: lcore_rot = .false.
+         !! core_rot is known: given, or read on a restart
       real(DP)                                    :: k2       = 0.0_DP
          !! Tidal Love number
       real(DP)                                    :: Q        = 0.0_DP
@@ -3073,6 +3083,16 @@ module swiftest
          real(DP),                     intent(in)    :: dt
             !! Time over which the figures act
       end subroutine swiftest_figure_kick_system
+
+      module subroutine swiftest_figure_cb_core_friction(self, t, h)
+         implicit none
+         class(swiftest_nbody_system), intent(inout) :: self
+            !! Swiftest nbody system object
+         real(DP),                     intent(in)    :: t
+            !! Time
+         real(DP),                     intent(in)    :: h
+            !! Time over which the friction acts
+      end subroutine swiftest_figure_cb_core_friction
 
       module subroutine swiftest_rotation_ode_layout(self, param, t)
          implicit none

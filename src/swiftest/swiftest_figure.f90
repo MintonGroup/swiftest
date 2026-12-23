@@ -223,6 +223,44 @@ contains
    end subroutine figure_forces
 
 
+   module subroutine swiftest_figure_cb_core_friction(self, t, h)
+      !! author: David A. Minton
+      !!
+      !! The friction over a time h at the boundary of the fluid core of a central body with an attitude, at its attitude
+      !! at t (rigid_body_core_friction), as swiftest_spin_rigid_drift applies it to the massive bodies: the swiftest_step_system
+      !! applies it over half the step at each end, around the free rotation of the mantle. It moves angular momentum
+      !! between the core and the mantle and keeps the total, L0 + dL. The energy it takes is booked to the tides.
+      implicit none
+      ! Arguments
+      class(swiftest_nbody_system), intent(inout) :: self !! Swiftest nbody system object
+      real(DP),                     intent(in)    :: t    !! Time
+      real(DP),                     intent(in)    :: h    !! Time over which the friction acts
+      ! Internals
+      real(DP), dimension(NDIM) :: Im, w, wc
+      real(DP), dimension(3,3)  :: a
+      real(DP)                  :: ke0, ke1
+
+      associate(cb => self%cb)
+         if (cb%core_inertia <= 0.0_DP) return
+         call cb%drift_attitude(t)
+         Im(:) = cb%Ip(:) - cb%core_inertia
+         a = rigid_body_principal_matrix(cb%attitude, cb%principal)
+         w = matmul(cb%rot(:), a) * DEG2RAD
+         wc = matmul(cb%core_rot(:), a) * DEG2RAD
+         ke0 = dot_product(w, Im * w) + cb%core_inertia * dot_product(wc, wc)
+         call rigid_body_core_friction(Im, cb%core_inertia, cb%core_friction, w, wc, h)
+         ke1 = dot_product(w, Im * w) + cb%core_inertia * dot_product(wc, wc)
+         cb%core_rot(:) = matmul(a, wc) * RAD2DEG
+         call swiftest_obl_set_cb_rot(cb)
+         if (self%ledger_id_tides == 0) self%ledger_id_tides = self%get_ledger_id("tides")
+         if (self%ledger_id_tides > 0) call self%book_ledger(self%ledger_id_tides, &
+                                                             dE=0.5_DP * cb%mass * cb%radius**2 * (ke1 - ke0))
+      end associate
+
+      return
+   end subroutine swiftest_figure_cb_core_friction
+
+
    module subroutine swiftest_rotation_ode_layout(self, param, t)
       !! author: David A. Minton
       !!
@@ -278,9 +316,26 @@ contains
       n = 7
       k = rot_ode_figure(self, b)
       if (k == 0) return
-      if (self%figures(k)%core_inertia > 0.0_DP .and. (b > 0)) n = n + 3
+      if (rot_ode_core(self, b) > 0.0_DP) n = n + 3
       if (rot_ode_responds(self, param, k)) n = n + 6 * count(self%figures(k)%mode_time(:) > 0.0_DP)
    end function rot_ode_slots
+
+
+   pure real(DP) function rot_ode_core(self, b) result(c)
+      !! The moment of inertia per m R^2 of the fluid core of body b (0: the central body), zero for none
+      implicit none
+      class(swiftest_nbody_system), intent(in) :: self !! Swiftest nbody system object
+      integer(I4B),                 intent(in) :: b    !! Index of the body, 0 for the central body
+      integer(I4B) :: k
+
+      c = 0.0_DP
+      if (b == 0) then
+         c = self%cb%core_inertia
+      else
+         k = self%figure_index(self%pl%id(b))
+         if (k > 0) c = self%figures(k)%core_inertia
+      end if
+   end function rot_ode_core
 
 
    pure integer(I4B) function rot_ode_figure(self, b) result(k)
@@ -341,12 +396,16 @@ contains
                y(o + 5:o + 7) = matmul(a, Im(:) * matmul(pl%rot(:, b), a)) * DEG2RAD
             end if
             o = o + 7
+            if (rot_ode_core(self, b) > 0.0_DP) then
+               if (b == 0) then
+                  y(o + 1:o + 3) = cb%core_inertia * cb%core_rot(:) * DEG2RAD
+               else
+                  y(o + 1:o + 3) = self%figures(k)%core_inertia * self%figures(k)%core_rot(:) * DEG2RAD
+               end if
+               o = o + 3
+            end if
             if (k == 0) cycle
             associate(fig => self%figures(k))
-               if ((b > 0) .and. (fig%core_inertia > 0.0_DP)) then
-                  y(o + 1:o + 3) = fig%core_inertia * fig%core_rot(:) * DEG2RAD
-                  o = o + 3
-               end if
                if (.not. rot_ode_responds(self, param, k)) cycle
                do m = 1, size(fig%mode_time)
                   if (fig%mode_time(m) <= 0.0_DP) cycle
@@ -397,10 +456,18 @@ contains
                cb%attitude(:) = q(:)
                cb%attitude_t = t
                cb%dL(:) = y(o + 5:o + 7)
+               ! The mantle has the angular momentum of the whole body less that of a fluid core
+               L(:) = (cb%L0(:) + cb%dL(:)) / (cb%mass * cb%radius**2)
+               c = cb%core_inertia
+               o = o + 7
+               if (c > 0.0_DP) then
+                  cb%core_rot(:) = y(o + 1:o + 3) / c * RAD2DEG
+                  L(:) = L(:) - y(o + 1:o + 3)
+                  o = o + 3
+               end if
                if (rot_ode_responds(self, param, k)) then
                   call cb_raisers(self, rpert, d, gsrc)
-                  L(:) = (cb%L0(:) + cb%dL(:)) / (cb%mass * cb%radius**2)
-                  call rot_ode_respond(self%figures(k), y(o + 8:), q, L, 0.0_DP, cb%Gmass, cb%radius, d, gsrc, t, &
+                  call rot_ode_respond(self%figures(k), y(o + 1:), q, L, c, cb%Gmass, cb%radius, d, gsrc, t, &
                                        cb%rot, tensor)
                   call rigid_body_principal_axes(tensor, cb%Ip, cb%principal)
                   call set_degree_two(cb%c_lm, rigid_body_inertia_stokes(tensor))
@@ -589,13 +656,18 @@ contains
             o = o + 7
             if (k == 0) cycle
             associate(fig => self%figures(k))
-               c = 0.0_DP
-               if (b > 0) c = fig%core_inertia
+               c = rot_ode_core(self, b)
                if (c > 0.0_DP) then
-                  ! The friction at the core-mantle boundary, k_c (w - w_c) on the core and the opposite on the mantle
-                  wc(:) = fig%core_rot(:) * DEG2RAD
-                  tf(:) = fig%core_friction * (w(:) - wc(:))
-                  dydt(o - 2:o) = dydt(o - 2:o) - tf(:)
+                  ! The friction at the core-mantle boundary, k_c (w - w_c) on the core and the opposite on the mantle.
+                  ! The central body's slots hold the angular momentum of the whole body, which it does not change.
+                  if (b == 0) then
+                     wc(:) = cb%core_rot(:) * DEG2RAD
+                     tf(:) = cb%core_friction * (w(:) - wc(:))
+                  else
+                     wc(:) = fig%core_rot(:) * DEG2RAD
+                     tf(:) = fig%core_friction * (w(:) - wc(:))
+                     dydt(o - 2:o) = dydt(o - 2:o) - tf(:)
+                  end if
                   dydt(o + 1:o + 3) = tf(:)
                   torque(:) = torque(:) - tf(:)
                   rates(1) = rates(1) - mr2 * dot_product(tf, w(:) - wc(:))
@@ -1083,13 +1155,29 @@ contains
                end associate
                call set_degree_two(cb%c_lm, rigid_body_inertia_stokes(tensor))
             end if
-            ! The spin given is kept, with the angular momentum of the tensor in its frame: from the start, and whenever
-            ! the moments change
+            ! A fluid core starts turning with the mantle unless its spin was given
+            if (cb%core_inertia > 0.0_DP) then
+               if (self%figure_cb == 0) then
+                  write(*,*) "Error: only a central body whose figure responds can have a fluid core"
+                  call base_util_exit(FAILURE, param%display_unit)
+               end if
+               if (cb%core_inertia >= minval(cb%Ip(:))) then
+                  write(*,*) "Error: the fluid core of the central body has core_inertia at least its smallest moment"
+                  call base_util_exit(FAILURE, param%display_unit)
+               end if
+               if (.not. cb%lcore_rot) then
+                  cb%core_rot(:) = cb%rot(:)
+                  cb%lcore_rot = .true.
+               end if
+            end if
+            ! The spin given is kept, with the angular momentum of the tensor in its frame (the mantle's, and the core's):
+            ! from the start, and whenever the moments change
             if ((.not. param%lrestart) .or. any(cb%Ip(:) /= Ip0(:))) then
                mr2 = cb%mass * cb%radius**2
                a = rigid_body_principal_matrix(cb%attitude, cb%principal)
                w(:) = matmul(cb%rot(:), a) * DEG2RAD
-               cb%L0(:) = mr2 * matmul(a, cb%Ip(:) * w(:)) - cb%dL(:)
+               cb%L0(:) = mr2 * (matmul(a, (cb%Ip(:) - cb%core_inertia) * w(:)) + cb%core_inertia * cb%core_rot(:) * DEG2RAD) &
+                          - cb%dL(:)
             end if
          end if
 
@@ -1322,8 +1410,9 @@ contains
 
          if (self%ledger_id_tides == 0) self%ledger_id_tides = self%get_ledger_id("tides")
          if (self%ledger_id_tides > 0) then
-            ! The change of the spin energy, and of the potential energy of the massive bodies in the field
-            L(:) = cb%L0(:) + cb%dL(:)
+            ! The change of the spin energy, and of the potential energy of the massive bodies in the field. The angular
+            ! momentum of the mantle is kept (the whole body's unless it has a fluid core, which keeps its own)
+            L(:) = cb%L0(:) + cb%dL(:) - cb%mass * cb%radius**2 * cb%core_inertia * cb%core_rot(:) * DEG2RAD
             dE = 0.5_DP * dot_product(L, cb%rot(:) * DEG2RAD - om0)
             inertia1 = rigid_body_inertia(rigid_body_principal_matrix(cb%attitude, cb%principal), cb%Ip)
             do j = 1, pl%nbody

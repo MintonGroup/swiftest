@@ -46,8 +46,11 @@ contains
          call swiftest_spin_step_system(self, param, spin_dt)
       end if
       if (param%ltides) call swiftest_tides_step_system(self, param, 0.5_DP * dt, lbeg=.true.)
-      if (param%lrigid_rotation .and. (.not. self%lrotation_in_orbits)) &
+      if (param%lrigid_rotation .and. (.not. self%lrotation_in_orbits)) then
          call swiftest_figure_kick_system(self, param, 0.5_DP * dt)
+         ! The friction of a fluid core of the central body brackets the free rotation of its mantle over the step
+         if (self%cb%core_inertia > 0.0_DP) call swiftest_figure_cb_core_friction(self, t, 0.5_DP * dt)
+      end if
 
       ! The rotation phase is measured from the node of the spin axis at the start and at the end of the step; within
       ! the step it is measured from that at the start (see swiftest_drift_cb_phase_twist)
@@ -72,6 +75,8 @@ contains
       self%t = param%t0 + param%iloop * dt
       ! A central body with an attitude rotates freely to the end of the step, before anything changes its spin there
       call self%cb%drift_attitude(self%t)
+      if (param%lrigid_rotation .and. (.not. self%lrotation_in_orbits) .and. (self%cb%core_inertia > 0.0_DP)) &
+         call swiftest_figure_cb_core_friction(self, self%t, 0.5_DP * dt)
       ! The thermal states of the Yarkovsky force follow the heating at the end of the step
       if (param%lyarkovsky) call swiftest_yarkovsky_thermal_step(self, param)
 

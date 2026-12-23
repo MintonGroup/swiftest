@@ -1467,7 +1467,12 @@ contains
                nbody_system%ke_rot_cb0 = 0.0_DP
                rigid_a = rigid_body_principal_matrix(cb%attitude, cb%principal)
                rigid_w = matmul(transpose(rigid_a), cb%rot(:)) * DEG2RAD
-               call rigid_body_momentum_energy(rigid_a, cb%Ip, rigid_w, Lcbrot, kerotcb)
+               ! A fluid core turns on its own, as in the massive bodies below
+               call rigid_body_momentum_energy(rigid_a, cb%Ip - cb%core_inertia, rigid_w, Lcbrot, kerotcb)
+               if (cb%core_inertia > 0.0_DP) then
+                  Lcbrot(:) = Lcbrot(:) + cb%core_inertia * cb%core_rot(:) * DEG2RAD
+                  kerotcb = kerotcb + cb%core_inertia * dot_product(cb%core_rot, cb%core_rot) * DEG2RAD**2
+               end if
                Lcbrot(:) = cb%mass * cb%radius**2 * Lcbrot(:)
                kerotcb = cb%mass * cb%radius**2 * kerotcb
             else

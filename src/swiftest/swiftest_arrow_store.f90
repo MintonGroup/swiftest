@@ -327,6 +327,7 @@ contains
       if (param%lrotation .and. ldlmag) ncols = ncols + 1 ! cb_dLmag
       if (param%lrigid_rotation) ncols = ncols + 1 ! cb_attitude
       if (param%lfigure_response) ncols = ncols + 1 ! cb_deformation
+      if (param%lfigure_core) ncols = ncols + 1 ! cb_core_rot
       if (lenergy_cols) ncols = ncols + 11 ! KE_orbit..GMescape, L_orbit, L_rot, L_escape
 
       call schema%init(ncols, "build_frames_schema")
@@ -378,6 +379,10 @@ contains
       ! The deformation of a central body whose figure responds, as the massive bodies' "deformation" (NaN if it does not)
       if (param%lfigure_response) then
          c = c + 1; call schema%set_col(c, "cb_deformation", v3_type, 6 * (param%nfigure_mode + 1))
+      end if
+      ! The angular velocity of the fluid core of the central body, as the massive bodies' "core_rot" (NaN if it has none)
+      if (param%lfigure_core) then
+         c = c + 1; call schema%set_col(c, "cb_core_rot", v3_type, NDIM)
       end if
       if (lenergy_cols) then
          c = c + 1; call schema%set_col(c, "KE_orbit",     s_type)
@@ -1634,9 +1639,8 @@ contains
                                     "with k2_mode >= 0 and relaxation_time >= 0, with a fluid Love number above 0"
                call base_util_exit(FAILURE, param%display_unit)
             end if
-            if ((core_col(r) < 0.0_DP) .or. (kc_col(r) < 0.0_DP) .or. ((core_col(r) > 0.0_DP) .and. (id_col(r) == 0))) then
-               write(ERROR_UNIT, *) "Error in figures.arrows: a fluid core needs core_inertia >= 0 and core_friction >= 0, " // &
-                                    "and only an orbiting body can have one"
+            if ((core_col(r) < 0.0_DP) .or. (kc_col(r) < 0.0_DP)) then
+               write(ERROR_UNIT, *) "Error in figures.arrows: a fluid core needs core_inertia >= 0 and core_friction >= 0"
                call base_util_exit(FAILURE, param%display_unit)
             end if
             k = 0
@@ -1663,6 +1667,11 @@ contains
                fig%core_inertia = core_col(r)
                fig%core_friction = kc_col(r)
             end associate
+            ! The central body keeps its core itself, as its field and spin are its own
+            if (id_col(r) == 0) then
+               nbody_system%cb%core_inertia = core_col(r)
+               nbody_system%cb%core_friction = kc_col(r)
+            end if
             param%lfigure_response = .true.
             param%nfigure_mode = max(param%nfigure_mode, m)
             if (core_col(r) > 0.0_DP) param%lfigure_core = .true.
@@ -2834,7 +2843,7 @@ contains
       integer(I4B), dimension(:), allocatable :: f_npl, f_ntp, f_nplm, f_cb_id
       real(DP), dimension(:), allocatable :: f_time, f_cb_Gmass, f_cb_mass, f_cb_radius, f_cb_density, f_cb_rotphase
       real(DP), dimension(:), allocatable :: f_cb_dLmag
-      real(DP), dimension(:,:), allocatable :: f_cb_att, f_cb_def
+      real(DP), dimension(:,:), allocatable :: f_cb_att, f_cb_def, f_cb_core
       real(DP), dimension(:), allocatable :: f_cb_j2, f_cb_j4, f_cb_GM0, f_cb_dGM, f_cb_R0, f_cb_dR
       real(DP), dimension(:), allocatable :: f_ke_orb, f_ke_rot, f_pe, f_be, f_te, f_ecoll, f_euntr, f_gmesc, f_gmbod
       real(DP), dimension(:), allocatable :: f_peext, f_denum, f_demod
@@ -2928,6 +2937,7 @@ contains
       end if
       if (param%lrigid_rotation) allocate(f_cb_att(4, nf))
       if (param%lfigure_response) allocate(f_cb_def(6 * (param%nfigure_mode + 1), nf))
+      if (param%lfigure_core) allocate(f_cb_core(NDIM, nf))
       if (param%lenergy) then
          allocate(f_ke_orb(nf), f_ke_rot(nf), f_pe(nf), f_be(nf), f_te(nf), f_peext(nf), f_denum(nf), f_demod(nf))
          allocate(f_ecoll(nf), f_euntr(nf), f_gmesc(nf), f_gmbod(nf))
@@ -3081,6 +3091,10 @@ contains
                      end if
                   end if
                end if
+            end if
+            if (param%lfigure_core) then
+               f_cb_core(:, iframe) = ieee_value(0.0_DP, IEEE_QUIET_NAN)
+               if (snap%cb%core_inertia > 0.0_DP) f_cb_core(:, iframe) = snap%cb%core_rot(:)
             end if
             if (param%lenergy) then
                f_ke_orb(iframe)   = snap%ke_orbit
@@ -3308,6 +3322,9 @@ contains
          end if
          if (param%lfigure_response) then
             c = c + 1; call writer%set_col(c, f_cb_def, "dump frames.arrows")
+         end if
+         if (param%lfigure_core) then
+            c = c + 1; call writer%set_col(c, f_cb_core, "dump frames.arrows")
          end if
          if (param%lenergy .and. system_history%larrow_frames_energy) then
             c = c + 1; call writer%set_col(c, f_ke_orb, "dump frames.arrows")
@@ -4874,7 +4891,7 @@ contains
       real(DP), dimension(:,:), allocatable :: v_buf
       real(DP) :: found_t, shard_t
       real(DP), dimension(:,:), allocatable :: deform_buf, core_buf
-      real(DP), dimension(:), allocatable :: cb_deform
+      real(DP), dimension(:), allocatable :: cb_deform, cb_core
       logical :: lfound, lpseudo_pl, lpseudo_tp, lshard_pseudo, ltp_single_exists, lshard_exists
 
       ierr = -1_I4B
@@ -5026,6 +5043,12 @@ contains
                   call reader%get_col("cb_deformation", d_buf, "read_frame cb_deformation")
                   cb_deform = d_buf(:, f_row)
                end if
+               ! The angular velocity of its fluid core, kept until its figure is read
+               if (reader%has_col("cb_core_rot")) then
+                  allocate(cb_core(NDIM))
+                  call reader%get_col("cb_core_rot", v_buf, "read_frame cb_core_rot")
+                  cb_core = v_buf(:, f_row)
+               end if
             end block
             if (reader%has_col("cb_rotphase")) then
                call reader%get_col("cb_rotphase", r_buf, "read_frame cb_rotphase"); cb%rotphase = r_buf(f_row)
@@ -5082,6 +5105,13 @@ contains
                ifig = findloc(self%figures(:)%id, 0, dim=1)
                if (ifig > 0) then
                   if (self%figures(ifig)%lresponse) call set_figure_deformation(self%figures(ifig), cb_deform)
+               end if
+            end if
+            ! The saved spin of the central body's fluid core, or the one the initial conditions give it
+            if (allocated(cb_core)) then
+               if ((cb%core_inertia > 0.0_DP) .and. (.not. any(ieee_is_nan(cb_core)))) then
+                  cb%core_rot(:) = cb_core(:)
+                  cb%lcore_rot = .true.
                end if
             end if
          end if

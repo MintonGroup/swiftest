@@ -1968,7 +1968,8 @@ class SwiftestArrowStore:
         # xx, yy, zz, xy, xz, yz each, which initial conditions taken from a frame carry on
         has_deformation = "deformation" in frames["pl"].fields or "deformation" in frames["cb"].fields
         # The angular velocity of the fluid cores of the figures that respond (#291), in the inertial frame
-        core_rot = np.full((nb, nt, 3), np.nan, dtype=np.float64) if "core_rot" in frames["pl"].fields else None
+        has_core = "core_rot" in frames["pl"].fields or "core_rot" in frames["cb"].fields
+        core_rot = np.full((nb, nt, 3), np.nan, dtype=np.float64) if has_core else None
         deformation = None
         if has_deformation:
             if "deformation" in frames["cb"].fields:
@@ -2001,6 +2002,8 @@ class SwiftestArrowStore:
             attitude[cb_slot, :, :] = ak.to_numpy(cb["attitude"]).astype(np.float64)
         if deformation is not None and "deformation" in cb.fields:
             deformation[cb_slot, :, :] = ak.to_numpy(cb["deformation"]).astype(np.float64)
+        if core_rot is not None and "core_rot" in cb.fields:
+            core_rot[cb_slot, :, :] = _vector3d_to_numpy(cb["core_rot"])
 
         # Extra per-body columns of registered integrators, read only where the file has them
         extra_pl = {
@@ -2901,6 +2904,10 @@ def _write_arrow_init_cond_into(
         f_cols.append(("cb_attitude", _pa_fixed_list_array(att_all[cb_idx : cb_idx + 1, :], ftype)))
         if "deformation" in frame:
             f_cols.append(("cb_deformation", _pa_fixed_list_array(_body_deformation(frame)[cb_idx : cb_idx + 1], ftype)))
+        if "core_rot" in frame:
+            # The angular velocity of the central body's fluid core (NaN: it starts with the mantle)
+            cb_core = _extract_vec3_body_var(frame, "core_rot", default=np.nan)[cb_idx : cb_idx + 1]
+            f_cols.append(("cb_core_rot", _pa_fixed_list_array(cb_core, ftype)))
     frames_tbl = pa.table(dict(f_cols))
     _write_arrow_stream(out_path / "frames.arrows", frames_tbl)
 
@@ -3081,7 +3088,7 @@ def _write_figures_init_arrow(
     """
     if "k2_mode" not in frame:
         if "core_inertia" in frame and np.any(np.nan_to_num(_extract_1d_body_var(frame, "core_inertia", default=0.0)) > 0):
-            raise ValueError("A body has a core_inertia, but only an orbiting body whose figure responds can have a core")
+            raise ValueError("A body has a core_inertia, but only a body whose figure responds can have a core")
         return
 
     def per_mode(var: str) -> np.ndarray:
@@ -3105,8 +3112,8 @@ def _write_figures_init_arrow(
     for index in indices:
         modes = np.isfinite(k2_mode[index])
         has_core = core is not None and np.nan_to_num(core[index]) > 0
-        if has_core and (not modes.any() or int(ids[index]) == 0):
-            raise ValueError(f"Body {ids[index]} has a core_inertia, but only an orbiting body whose figure responds can have a core")
+        if has_core and not modes.any():
+            raise ValueError(f"Body {ids[index]} has a core_inertia, but only a body whose figure responds can have a core")
         if not modes.any():
             continue
         if att_all is None or not np.all(np.isfinite(att_all[index])):

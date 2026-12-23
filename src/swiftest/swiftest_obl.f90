@@ -379,7 +379,8 @@ contains
       !! author: David A. Minton
       !!
       !! Angular velocity in the principal frame of a central body with an attitude, from its spin angular momentum
-      !! (L0 + dL) and its full inertia tensor, at attitude_t (zero without a moment of inertia)
+      !! (L0 + dL) and its full inertia tensor, at attitude_t (zero without a moment of inertia). With a fluid core it is
+      !! that of the mantle, whose angular momentum is the total less the core's, with the moments Ip - core_inertia.
       implicit none
       ! Arguments
       class(swiftest_cb), intent(in) :: cb !! Swiftest central body object
@@ -391,7 +392,12 @@ contains
       w(:) = 0.0_DP
       mr2 = cb%mass * cb%radius**2
       if (mr2 <= 0.0_DP .or. any(cb%Ip(:) <= 0.0_DP)) return
-      w(:) = matmul(cb%L0(:) + cb%dL(:), rigid_body_principal_matrix(cb%attitude, cb%principal)) / (mr2 * cb%Ip(:))
+      if (cb%core_inertia > 0.0_DP) then
+         w(:) = matmul((cb%L0(:) + cb%dL(:)) / mr2 - cb%core_inertia * cb%core_rot(:) * DEG2RAD, &
+                       rigid_body_principal_matrix(cb%attitude, cb%principal)) / (cb%Ip(:) - cb%core_inertia)
+      else
+         w(:) = matmul(cb%L0(:) + cb%dL(:), rigid_body_principal_matrix(cb%attitude, cb%principal)) / (mr2 * cb%Ip(:))
+      end if
 
       return
    end function cb_body_spin
@@ -403,7 +409,8 @@ contains
       !! The attitude of the central body at time t: it rotates freely from its attitude at attitude_t with its spin
       !! angular momentum, by the exact torque-free flow (rigid_body_free_flow). The torques change its spin only in kicks,
       !! each of which first rotates it to the time of the kick (swiftest_obl_cb_drift_attitude), so this is the drift
-      !! of the Lie-Poisson splitting at whatever times an integrator kicks.
+      !! of the Lie-Poisson splitting at whatever times an integrator kicks. A fluid core keeps its angular velocity
+      !! meanwhile, and the mantle turns freely with the moments Ip - core_inertia (swiftest_spin_rigid_drift).
       implicit none
       ! Arguments
       class(swiftest_cb), intent(in) :: self !! Swiftest central body object
@@ -416,7 +423,7 @@ contains
       q(:) = self%attitude(:)
       if ((t == self%attitude_t) .or. (.not. self%is_rigid())) return
       w(:) = cb_body_spin(self)
-      call rigid_body_free_flow_framed(self%Ip, self%principal, q, w, t - self%attitude_t)
+      call rigid_body_free_flow_framed(self%Ip - self%core_inertia, self%principal, q, w, t - self%attitude_t)
 
       return
    end function swiftest_obl_cb_attitude_at
