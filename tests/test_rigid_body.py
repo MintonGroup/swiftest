@@ -864,6 +864,84 @@ def test_the_relaxation_modes_are_checked(tmp_path, arguments, match):
         sim.add_body(name="Moon", mass=1e-6, radius=1e-3, a=1.0, attitude=[1.0, 0.0, 0.0, 0.0], **arguments)
 
 
+def _steady_moon_sim(simdir, e=0.2, spin=1.0, tau=None, tstop=0.0, k2_fluid=1.5):
+    """
+    A moon at the pericenter of an eccentric orbit about a primary, spinning about the orbit normal at ``spin`` times
+    its mean motion, with a spherical observed figure and one relaxation mode of time ``tau`` (orbital periods), whose
+    frozen part the solver works out.
+    """
+    mass, radius, a = 1e-6, 1e-3, 1.0
+    sim = swiftest.Simulation(
+        simdir=simdir, integrator="whm", DU="AU", TU="y", MU="Msun", tstop=max(tstop, 1e-3), dt=1e-3,
+        tstep_out=min(0.05, max(tstop, 1e-3)),
+        general_relativity=False, rotation=True, verbose=False,
+    )  # fmt: skip
+    mu = sim.GU * (1 + mass)
+    n = np.sqrt(mu / a**3)
+    sim.add_body(name="Primary", mass=1.0, radius=5e-3, rh=[0.0, 0.0, 0.0], vh=[0.0, 0.0, 0.0])
+    sim.add_body(
+        name="Moon", mass=mass, radius=radius, rh=[a * (1 - e), 0.0, 0.0], vh=[0.0, np.sqrt(mu * (1 + e) / (a * (1 - e))), 0.0],
+        rot=[0.0, 0.0, np.degrees(spin * n)], Ip=[0.4, 0.4, 0.4], attitude=[1.0, 0.0, 0.0, 0.0], k2_fluid=k2_fluid,
+        relaxation_time=tau * 2 * np.pi / n,
+    )  # fmt: skip
+    sim.run()
+    return sim, mass, radius, a, n
+
+
+def _hansen(e, k):
+    """The mean of (a / r)^3 cos(k (f - M)) over an orbit of eccentricity e, by quadrature (X_k^{-3,k})."""
+    mean_anomaly = np.linspace(0.0, 2 * np.pi, 4096, endpoint=False)
+    ecc_anomaly = mean_anomaly.copy()
+    for _ in range(50):
+        ecc_anomaly = mean_anomaly + e * np.sin(ecc_anomaly)
+    f = 2 * np.arctan2(np.sqrt(1 + e) * np.sin(ecc_anomaly / 2), np.sqrt(1 - e) * np.cos(ecc_anomaly / 2))
+    r = 1 - e * np.cos(ecc_anomaly)
+    return np.mean(np.cos(k * (f - mean_anomaly)) / r**3)
+
+
+@pytest.mark.parametrize("e", [0.0, 0.2])
+def test_a_synchronous_figure_starts_from_the_mean_tide_in_its_frame(tmp_path, e):
+    """
+    A slowly relaxing moon in synchronous rotation holds the mean tide of its primary in its own frame, not the tide of
+    the moment, so its frozen figure is the observed one less the response to its spin and to that mean,
+    a^-3 [X_0 diag(1/6, 1/6, -1/3) + (X_2 / 2) diag(1, -1, 0)] with the Hansen coefficients X_0 = (1 - e^2)^(-3/2) and
+    X_2 = 1 - 5 e^2 / 2 + ... (Matsuyama 2013, Eq. 3).
+    """
+    sim, mass, radius, a, n = _steady_moon_sim(tmp_path, e=e, tau=1e9)
+    frozen = swiftest.Simulation(simdir=tmp_path, read_data=True, verbose=False).to_xarray("data")
+    frozen = frozen.frozen_inertia.sel(name="Moon").values
+    mean_tide = (_hansen(e, 0) * np.diag([1 / 6, 1 / 6, -1 / 3]) + _hansen(e, 2) / 2 * np.diag([1.0, -1.0, 0.0])) / a**3
+    assert _hansen(e, 0) == pytest.approx((1 - e**2) ** -1.5, rel=1e-12)
+    spin = n**2 * np.diag([-1 / 3, -1 / 3, 2 / 3]) / (3 * sim.GU * mass)
+    expected = 0.4 * np.eye(3) - 1.5 * radius**3 * (spin - mean_tide / mass)
+    np.testing.assert_allclose(frozen, expected, rtol=0, atol=1e-9 * np.abs(expected - 0.4 * np.eye(3)).max())
+
+
+def test_a_figure_out_of_resonance_starts_from_the_mean_tide_about_its_spin(tmp_path):
+    """Out of resonance a slow mode holds the tide averaged over the orbit and about the spin axis as well."""
+    e = 0.1
+    sim, mass, radius, a, n = _steady_moon_sim(tmp_path, e=e, spin=2.3, tau=1e9)
+    frozen = swiftest.Simulation(simdir=tmp_path, read_data=True, verbose=False).to_xarray("data")
+    frozen = frozen.frozen_inertia.sel(name="Moon").values
+    mean_tide = (1 - e**2) ** -1.5 * np.diag([1 / 6, 1 / 6, -1 / 3]) / a**3
+    spin = (2.3 * n) ** 2 * np.diag([-1 / 3, -1 / 3, 2 / 3]) / (3 * sim.GU * mass)
+    expected = 0.4 * np.eye(3) - 1.5 * radius**3 * (spin - mean_tide / mass)
+    np.testing.assert_allclose(frozen, expected, rtol=0, atol=1e-6 * np.abs(expected - 0.4 * np.eye(3)).max())
+
+
+def test_a_figure_that_starts_in_its_steady_state_stays_there(tmp_path):
+    """
+    A synchronous moon on an eccentric orbit whose mode relaxes over a hundred orbits keeps the figure it starts with,
+    as its response is already in the steady state of its orbit: it only wobbles by the small part of the tide that the
+    mode follows, far less than the difference between the tide of the moment and its mean.
+    """
+    e = 0.2
+    sim, mass, radius, a, n = _steady_moon_sim(tmp_path, e=e, tau=100.0, tstop=3.0)  # three orbits
+    Ip = sim.to_xarray("data").sel(name="Moon").Ip.values
+    gap = 1.5 * radius**3 / (mass * a**3) * ((1 - e) ** -3 - _hansen(e, 2))  # tide at pericenter less its mean
+    assert np.abs(Ip - Ip[0]).max() < 1e-2 * gap
+
+
 # --- A central body whose figure responds (#291) ---
 
 

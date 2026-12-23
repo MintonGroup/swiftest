@@ -364,9 +364,9 @@ contains
       !! author: David A. Minton
       !!
       !! Start the figures that respond to their spin and the tides (swiftest_figure_deform), the central body's included,
-      !! once the external perturbers that raise tides on them are set up: the frozen part is the figure less its response
-      !! at the start, unless it was given (or saved, on a restart), and the response starts relaxed to its equilibrium,
-      !! unless it was saved. The tensor of a rigid central body with a field follows (swiftest_figure_setup), with its
+      !! once the external perturbers that raise tides on them are set up: each relaxation mode starts in the steady state
+      !! of the spin and the orbits the bodies have now (steady_modes), and the frozen part is the figure less that
+      !! response, unless they were given or saved on a restart. The tensor of a rigid central body with a field follows (swiftest_figure_setup), with its
       !! angular momentum, and the figures that respond are written out (swiftest_arrow_write_figures).
       implicit none
       ! Arguments
@@ -378,10 +378,12 @@ contains
       real(DP), dimension(5)                :: c2
       real(DP), dimension(3,3)              :: a, tensor
       real(DP)                              :: mr2
-      real(DP), dimension(:,:), allocatable :: rpert
+      real(DP), dimension(:,:), allocatable :: rpert, vpert, d, v
+      real(DP), dimension(:),   allocatable :: gsrc
 
       if (.not. param%lrigid_rotation) return
       rpert = swiftest_figure_perturbers(self, self%t)
+      vpert = perturber_velocities(self, self%t)
       associate(cb => self%cb, pl => self%pl)
          if (cb%is_rigid() .and. (allocated(cb%c_lm) .or. (cb%j2rp2 /= 0.0_DP)) .and. (cb%radius > 0.0_DP)) then
             if (allocated(cb%c_lm)) then
@@ -392,8 +394,13 @@ contains
             Ip0(:) = cb%Ip(:)
             call principal_from_field(c2, cb%Ip, cb%principal)
             if (self%figure_cb > 0) then
-               call start_response(self%figures(self%figure_cb), cb_equilibrium(self, rpert), self%t, cb%Ip, &
-                                   cb%principal, tensor)
+               call cb_raisers(self, rpert, d, gsrc, vpert, v)
+               a = rigid_body_quat_to_matrix(cb%attitude)
+               associate(fig => self%figures(self%figure_cb))
+                  call start_response(fig, cb_equilibrium(self, rpert), &
+                                      steady_modes(fig, a, cb%rot(:) * DEG2RAD, cb%Gmass, cb%radius, d, v, gsrc), self%t, &
+                                      cb%Ip, cb%principal, tensor)
+               end associate
                call set_degree_two(cb%c_lm, rigid_body_inertia_stokes(tensor))
             end if
             ! The spin given is kept, with the angular momentum of the tensor in its frame: from the start, and whenever
@@ -415,8 +422,13 @@ contains
                   self%figures(k)%lresponse = .false.
                   cycle
                end if
-               call start_response(self%figures(k), swiftest_figure_equilibrium(self, i, rpert), self%t, pl%Ip(:, i), &
-                                   self%figures(k)%principal, tensor)
+               call pl_raisers(self, i, rpert, d, gsrc, vpert, v)
+               a = rigid_body_quat_to_matrix(pl%attitude(:, i))
+               associate(fig => self%figures(k))
+                  call start_response(fig, swiftest_figure_equilibrium(self, i, rpert), &
+                                      steady_modes(fig, a, pl%rot(:, i) * DEG2RAD, pl%Gmass(i), pl%radius(i), d, v, gsrc), &
+                                      self%t, pl%Ip(:, i), fig%principal, tensor)
+               end associate
             end do
          end if
       end associate
@@ -444,27 +456,28 @@ contains
    end subroutine principal_from_field
 
 
-   subroutine start_response(fig, eq, t, Ip, pq, tensor)
-      !! Start the response of a figure from its equilibrium eq at time t, and give the principal moments and frame of
-      !! the tensor it makes
+   subroutine start_response(fig, eq, steady, t, Ip, pq, tensor)
+      !! Start the response of a figure at time t, from its equilibrium eq and the steady state of its relaxation modes
+      !! (steady_modes), unless a restart saved them, and give the principal moments and frame of the tensor it makes.
+      !! The frozen part, unless it was given or saved, is the observed figure less the response, so the figure starts
+      !! as observed.
       implicit none
-      type(swiftest_figure),     intent(inout) :: fig    !! The figure
-      real(DP), dimension(3,3),  intent(in)    :: eq     !! Its equilibrium response now
-      real(DP),                  intent(in)    :: t      !! Time now
-      real(DP), dimension(NDIM), intent(inout) :: Ip     !! Principal moments
-      real(DP), dimension(4),    intent(inout) :: pq     !! Quaternion of the principal frame in the body frame
-      real(DP), dimension(3,3),  intent(out)   :: tensor !! The inertia tensor, per M R^2 in the body frame
-      integer(I4B) :: i
+      type(swiftest_figure),      intent(inout) :: fig    !! The figure
+      real(DP), dimension(3,3),   intent(in)    :: eq     !! Its equilibrium response now
+      real(DP), dimension(:,:,:), intent(in)    :: steady !! Steady state of each of its relaxation modes now
+      real(DP),                   intent(in)    :: t      !! Time now
+      real(DP), dimension(NDIM),  intent(inout) :: Ip     !! Principal moments
+      real(DP), dimension(4),     intent(inout) :: pq     !! Quaternion of the principal frame in the body frame
+      real(DP), dimension(3,3),   intent(out)   :: tensor !! The inertia tensor, per M R^2 in the body frame
 
-      if (.not. fig%lfrozen) then
-         fig%frozen = body_tensor(Ip, pq) - eq
-         fig%lfrozen = .true.
-      end if
       if (.not. fig%lviscous) then
-         do i = 1, size(fig%mode_love)
-            fig%viscous(:, :, i) = (fig%mode_love(i) / fig%k2_fluid) * eq
-         end do
+         fig%viscous = steady
          fig%lviscous = .true.
+      end if
+      if (.not. fig%lfrozen) then
+         fig%frozen = 0.0_DP
+         fig%frozen = body_tensor(Ip, pq) - figure_tensor(fig, eq)
+         fig%lfrozen = .true.
       end if
       ! A restart continues from the saved equilibrium, so that it gives the same tensor as the run it continues
       if (.not. fig%lequilibrium) then
@@ -701,28 +714,13 @@ contains
       integer(I4B),                 intent(in) :: i     !! Index of the massive body
       real(DP), dimension(:,:),     intent(in) :: rpert !! Positions of the external perturbers relative to the central body
       real(DP), dimension(NDIM, NDIM)          :: eq
-      integer(I4B)                          :: j, k, n
       real(DP), dimension(:,:), allocatable :: d
       real(DP), dimension(:),   allocatable :: gsrc
 
+      call pl_raisers(self, i, rpert, d, gsrc)
       associate(pl => self%pl, fig => self%figures(self%figure_index(self%pl%id(i))))
-         allocate(d(NDIM, 1 + pl%nbody + size(rpert, 2)), gsrc(1 + pl%nbody + size(rpert, 2)))
-         n = 1
-         d(:, 1) = -pl%rh(:, i)
-         gsrc(1) = self%cb%Gmass
-         do j = 1, pl%nbody
-            if ((j == i) .or. (.not. pl%lmask(j))) cycle
-            n = n + 1
-            d(:, n) = pl%rh(:, j) - pl%rh(:, i)
-            gsrc(n) = pl%Gmass(j)
-         end do
-         do k = 1, size(rpert, 2)
-            n = n + 1
-            d(:, n) = rpert(:, k) - pl%rh(:, i)
-            gsrc(n) = self%ext_pert%Gmass(k)
-         end do
          eq = equilibrium_tensor(rigid_body_quat_to_matrix(pl%attitude(:, i)), pl%rot(:, i) * DEG2RAD, pl%Gmass(i), &
-                                 pl%radius(i), fig%k2_fluid, d(:, 1:n), gsrc(1:n))
+                                 pl%radius(i), fig%k2_fluid, d, gsrc)
       end associate
    end function swiftest_figure_equilibrium
 
@@ -736,28 +734,118 @@ contains
       class(swiftest_nbody_system), intent(in) :: self  !! Swiftest nbody system object
       real(DP), dimension(:,:),     intent(in) :: rpert !! Positions of the external perturbers relative to the central body
       real(DP), dimension(NDIM, NDIM)          :: eq
-      integer(I4B)                          :: j, k, n
       real(DP), dimension(:,:), allocatable :: d
       real(DP), dimension(:),   allocatable :: gsrc
 
-      associate(cb => self%cb, pl => self%pl)
-         allocate(d(NDIM, pl%nbody + size(rpert, 2)), gsrc(pl%nbody + size(rpert, 2)))
+      call cb_raisers(self, rpert, d, gsrc)
+      associate(cb => self%cb)
+         eq = equilibrium_tensor(rigid_body_quat_to_matrix(cb%attitude), cb%rot(:) * DEG2RAD, cb%Gmass, &
+                                 cb%radius, self%figures(self%figure_cb)%k2_fluid, d, gsrc)
+      end associate
+   end function cb_equilibrium
+
+
+   subroutine pl_raisers(self, i, rpert, d, gsrc, vpert, v)
+      !! author: David A. Minton
+      !!
+      !! The bodies that raise tides on massive body i: the central body, the other massive bodies and the external
+      !! perturbers, with their positions relative to it and their G m, and their velocities if those of the perturbers
+      !! are given
+      implicit none
+      class(swiftest_nbody_system),       intent(in)  :: self  !! Swiftest nbody system object
+      integer(I4B),                       intent(in)  :: i     !! Index of the massive body
+      real(DP), dimension(:,:),           intent(in)  :: rpert !! Positions of the external perturbers, central body frame
+      real(DP), dimension(:,:), allocatable, intent(out) :: d  !! Positions of the raisers relative to body i
+      real(DP), dimension(:),   allocatable, intent(out) :: gsrc !! Their G m
+      real(DP), dimension(:,:), optional, intent(in)  :: vpert !! Velocities of the external perturbers, central body frame
+      real(DP), dimension(:,:), allocatable, optional, intent(out) :: v !! Velocities of the raisers relative to body i
+      integer(I4B) :: j, k, n
+
+      associate(pl => self%pl)
+         n = 1 + count(pl%lmask(1:pl%nbody)) - merge(1, 0, pl%lmask(i)) + size(rpert, 2)
+         allocate(d(NDIM, n), gsrc(n))
+         if (present(v)) allocate(v(NDIM, n))
+         n = 1
+         d(:, 1) = -pl%rh(:, i)
+         gsrc(1) = self%cb%Gmass
+         if (present(v)) v(:, 1) = -pl%vh(:, i)
+         do j = 1, pl%nbody
+            if ((j == i) .or. (.not. pl%lmask(j))) cycle
+            n = n + 1
+            d(:, n) = pl%rh(:, j) - pl%rh(:, i)
+            gsrc(n) = pl%Gmass(j)
+            if (present(v)) v(:, n) = pl%vh(:, j) - pl%vh(:, i)
+         end do
+         do k = 1, size(rpert, 2)
+            n = n + 1
+            d(:, n) = rpert(:, k) - pl%rh(:, i)
+            gsrc(n) = self%ext_pert%Gmass(k)
+            if (present(v)) v(:, n) = vpert(:, k) - pl%vh(:, i)
+         end do
+      end associate
+   end subroutine pl_raisers
+
+
+   subroutine cb_raisers(self, rpert, d, gsrc, vpert, v)
+      !! author: David A. Minton
+      !!
+      !! The bodies that raise tides on the central body, the massive bodies and the external perturbers, as pl_raisers
+      implicit none
+      class(swiftest_nbody_system),       intent(in)  :: self  !! Swiftest nbody system object
+      real(DP), dimension(:,:),           intent(in)  :: rpert !! Positions of the external perturbers, central body frame
+      real(DP), dimension(:,:), allocatable, intent(out) :: d  !! Positions of the raisers relative to the central body
+      real(DP), dimension(:),   allocatable, intent(out) :: gsrc !! Their G m
+      real(DP), dimension(:,:), optional, intent(in)  :: vpert !! Velocities of the external perturbers, central body frame
+      real(DP), dimension(:,:), allocatable, optional, intent(out) :: v !! Velocities of the raisers
+      integer(I4B) :: j, k, n
+
+      associate(pl => self%pl)
+         n = count(pl%lmask(1:pl%nbody)) + size(rpert, 2)
+         allocate(d(NDIM, n), gsrc(n))
+         if (present(v)) allocate(v(NDIM, n))
          n = 0
          do j = 1, pl%nbody
             if (.not. pl%lmask(j)) cycle
             n = n + 1
             d(:, n) = pl%rh(:, j)
             gsrc(n) = pl%Gmass(j)
+            if (present(v)) v(:, n) = pl%vh(:, j)
          end do
          do k = 1, size(rpert, 2)
             n = n + 1
             d(:, n) = rpert(:, k)
             gsrc(n) = self%ext_pert%Gmass(k)
+            if (present(v)) v(:, n) = vpert(:, k)
          end do
-         eq = equilibrium_tensor(rigid_body_quat_to_matrix(cb%attitude), cb%rot(:) * DEG2RAD, cb%Gmass, &
-                                 cb%radius, self%figures(self%figure_cb)%k2_fluid, d(:, 1:n), gsrc(1:n))
       end associate
-   end function cb_equilibrium
+   end subroutine cb_raisers
+
+
+   function perturber_velocities(self, t) result(vpert)
+      !! author: David A. Minton
+      !!
+      !! The velocities of the external perturbers relative to the central body at time t (none without them), as
+      !! swiftest_ext_pert_positions_cb gives their positions
+      implicit none
+      class(swiftest_nbody_system), intent(in) :: self !! Swiftest nbody system object
+      real(DP),                     intent(in) :: t    !! Time
+      real(DP), dimension(:,:), allocatable    :: vpert
+      real(DP), dimension(NDIM) :: offset
+      integer(I4B) :: k
+
+      allocate(vpert(NDIM, 0))
+      if (.not. allocated(self%ext_pert)) return
+      if (self%ext_pert%npert == 0) return
+      deallocate(vpert)
+      allocate(vpert(NDIM, self%ext_pert%npert))
+      call swiftest_ext_pert_velocity(self%ext_pert, t, vpert)
+      associate(pl => self%pl, npl => self%pl%nbody)
+         offset(:) = matmul(pl%vh(:, 1:npl), pl%Gmass(1:npl)) / (self%cb%Gmass + sum(pl%Gmass(1:npl)))
+      end associate
+      do k = 1, self%ext_pert%npert
+         vpert(:, k) = vpert(:, k) + offset(:)
+      end do
+   end function perturber_velocities
 
 
    pure function equilibrium_tensor(a, w, gm, radius, k2_fluid, d, gsrc) result(eq)
@@ -788,37 +876,202 @@ contains
       eq = k2_fluid * radius**3 * eq
 
       return
-
-   contains
-
-      pure function spin_part(w) result(t)
-         !! The traceless tensor ww - w^2 / 3
-         implicit none
-         real(DP), dimension(NDIM), intent(in) :: w
-         real(DP), dimension(NDIM, NDIM)       :: t
-         integer(I4B) :: m
-
-         do m = 1, NDIM
-            t(:, m) = w(:) * w(m)
-         end do
-         do m = 1, NDIM
-            t(m, m) = t(m, m) - dot_product(w, w) / 3
-         end do
-      end function spin_part
-
-      pure function tide_part(d, ratio) result(t)
-         !! The traceless tensor (ratio / d^3) (d^ d^ - 1/3) of a body at d in the body frame
-         implicit none
-         real(DP), dimension(NDIM), intent(in) :: d
-         real(DP),                  intent(in) :: ratio
-         real(DP), dimension(NDIM, NDIM)       :: t
-         real(DP) :: d2
-
-         d2 = dot_product(d, d)
-         t = spin_part(d) * (ratio / (d2 * d2 * sqrt(d2)))
-      end function tide_part
-
    end function equilibrium_tensor
+
+
+   pure function spin_part(w) result(t)
+      !! author: David A. Minton
+      !!
+      !! The traceless tensor ww - w^2 / 3
+      implicit none
+      real(DP), dimension(NDIM), intent(in) :: w
+      real(DP), dimension(NDIM, NDIM)       :: t
+      integer(I4B) :: m
+
+      do m = 1, NDIM
+         t(:, m) = w(:) * w(m)
+      end do
+      do m = 1, NDIM
+         t(m, m) = t(m, m) - dot_product(w, w) / 3
+      end do
+   end function spin_part
+
+
+   pure function tide_part(d, ratio) result(t)
+      !! author: David A. Minton
+      !!
+      !! The traceless tensor (ratio / d^3) (d^ d^ - 1/3) of a body at d in the body frame
+      implicit none
+      real(DP), dimension(NDIM), intent(in) :: d
+      real(DP),                  intent(in) :: ratio
+      real(DP), dimension(NDIM, NDIM)       :: t
+      real(DP) :: d2
+
+      d2 = dot_product(d, d)
+      t = spin_part(d) * (ratio / (d2 * d2 * sqrt(d2)))
+   end function tide_part
+
+
+   function steady_modes(fig, a, w, gm, radius, d, v, gsrc) result(x)
+      !! author: David A. Minton
+      !!
+      !! The relaxation modes X_i of a figure in the steady state of the motion it has now, from which its response starts:
+      !! its spin is kept, and each body that raises a tide on it is on the Kepler orbit it has now (steady_tide). A mode
+      !! that relaxes much faster than the tides change is in their equilibrium now, while a slow one holds their mean,
+      !! which for the Moon is the mean tide of the Earth in its frame and not the tide of the moment, so the frozen part
+      !! the start works out is its fossil figure (Keane & Matsuyama 2014, GRL 41, 6610; Matsuyama 2013, Icarus 222, 411).
+      implicit none
+      type(swiftest_figure),     intent(in) :: fig    !! The figure
+      real(DP), dimension(3,3),  intent(in) :: a      !! Its attitude matrix, body frame to inertial frame
+      real(DP), dimension(NDIM), intent(in) :: w      !! Its angular velocity in the inertial frame (rad / TU)
+      real(DP),                  intent(in) :: gm     !! Its G M
+      real(DP),                  intent(in) :: radius !! Its radius
+      real(DP), dimension(:,:),  intent(in) :: d, v   !! Positions and velocities of the raisers relative to it
+      real(DP), dimension(:),    intent(in) :: gsrc   !! Their G m
+      real(DP), dimension(NDIM, NDIM, size(fig%mode_love)) :: x
+      integer(I4B) :: i, j
+
+      do i = 1, size(fig%mode_love)
+         x(:, :, i) = spin_part(matmul(w, a)) / (3 * gm)
+      end do
+      do j = 1, size(gsrc)
+         x = x - steady_tide(fig%mode_time, a, w, gm + gsrc(j), d(:, j), v(:, j), gsrc(j) / gm)
+      end do
+      do i = 1, size(fig%mode_love)
+         x(:, :, i) = fig%mode_love(i) * radius**3 * x(:, :, i)
+      end do
+   end function steady_modes
+
+
+   function steady_tide(tau, a, w, mu, d0, v0, ratio) result(x)
+      !! author: David A. Minton
+      !!
+      !! The tide (tide_part) of one body, filtered by a relaxation over each time tau_i, in the steady state of the motion
+      !! now: the body is on the Kepler orbit it has now relative to the figure, which turns at a fixed rate about its spin
+      !! axis. The relaxation (relax) runs over a history of the tide sampled back in time, so each mode holds what a
+      !! long run would have given it. In a spin-orbit resonance p:q (1:1 or 3:2) the figure turns at exactly p/q of the
+      !! mean motion with its present attitude, and the tide repeats every q orbits: a mode is then the fixed point of a
+      !! relaxation over one such period. Otherwise the figure turns at its spin rate, and a mode starts long ago at the
+      !! mean tide, ratio X0 / a^3 (1/2)(1/3 - h h) for an orbit of normal h, averaged about the spin axis s to
+      !! ratio X0 / a^3 (1/2) P2(h.s)(1/3 - s s) with X0 = (1 - e^2)^(-3/2) (the Hansen coefficient X0^{-3,0}). A mode
+      !! with no relaxation time, or the tide of a body not bound to the figure, is the tide now.
+      implicit none
+      real(DP), dimension(:),    intent(in) :: tau    !! Relaxation time of each mode
+      real(DP), dimension(3,3),  intent(in) :: a      !! Attitude matrix of the figure, body frame to inertial frame
+      real(DP), dimension(NDIM), intent(in) :: w      !! Its angular velocity in the inertial frame (rad / TU)
+      real(DP),                  intent(in) :: mu     !! G (M + m) of the figure and the body
+      real(DP), dimension(NDIM), intent(in) :: d0, v0 !! Position and velocity of the body relative to the figure
+      real(DP),                  intent(in) :: ratio  !! Mass of the body over that of the figure
+      real(DP), dimension(NDIM, NDIM, size(tau)) :: x
+      integer(I4B), parameter :: PER_TURN = 64      !! Samples per cycle of the fastest frequency of the tide
+      integer(I4B), parameter :: MAX_STEP = 2**18   !! Most samples of a history
+      real(DP),     parameter :: RESONANCE = 1e-2_DP !! Relative width of a spin-orbit resonance in spin rate
+      real(DP),     parameter :: MEMORY = 30.0_DP    !! Length of a history, in relaxation times
+      real(DP), dimension(2), parameter :: PQ_RATIO = [1.0_DP, 1.5_DP]
+      integer(I4B), dimension(2), parameter :: PQ_ORBITS = [1, 2]
+      real(DP), dimension(:,:,:), allocatable :: hist
+      real(DP), dimension(NDIM, NDIM) :: mean, xm
+      real(DP), dimension(NDIM) :: h, s, r, vel
+      real(DP) :: energy, sma, nmot, ecc2, spin, rate, span, step, slow, gain, total
+      integer(I4B) :: i, k, nstep, iflag
+      logical :: lres
+
+      tide_now: block
+         energy = dot_product(v0, v0) / 2 - mu / norm2(d0)
+         if ((energy < 0.0_DP) .and. any(tau(:) > 0.0_DP)) exit tide_now
+         do i = 1, size(tau)
+            x(:, :, i) = tide_part(matmul(d0, a), ratio)
+         end do
+         return
+      end block tide_now
+
+      sma = -mu / (2 * energy)
+      nmot = sqrt(mu / sma**3)
+      h = d0 .cross. v0
+      ecc2 = max(1 - dot_product(h, h) / (mu * sma), 0.0_DP)
+      h = h / norm2(h)
+      spin = norm2(w)
+      s = h
+      if (spin > 0.0_DP) s = w / spin
+
+      ! The rate at which the figure turns, and the span of the history
+      lres = .false.
+      rate = spin
+      do k = 1, size(PQ_RATIO)
+         if (abs(spin / nmot - PQ_RATIO(k)) < RESONANCE * PQ_RATIO(k)) then
+            lres = .true.
+            rate = PQ_RATIO(k) * nmot
+            span = PQ_ORBITS(k) * TWOPI / nmot
+            exit
+         end if
+      end do
+      if (.not. lres) then
+         ! The mean tide, and a history long enough to hold the memory of each mode or several cycles of the slowest
+         ! frequency of the tide in the frame of the figure
+         xm = spin_part(matmul(h, a))
+         if (spin > 0.0_DP) xm = (3 * dot_product(h, s)**2 - 1) / 2 * spin_part(matmul(s, a))
+         mean = -ratio / (2 * sma**3 * (1 - ecc2)**1.5_DP) * xm
+         slow = max(nmot, VSMALL)
+         if (spin > 0.0_DP) slow = min(slow, spin, max(abs(spin - nmot), VSMALL))
+         span = min(MEMORY * maxval(tau), 10 * TWOPI / slow)
+      end if
+      nstep = min(max(ceiling(span * PER_TURN * (2 * abs(rate) + 3 * nmot) / TWOPI), 4 * PER_TURN), MAX_STEP)
+      step = span / nstep
+
+      ! The tide back in time, in the frame of the figure as it was then
+      allocate(hist(NDIM, NDIM, 0:nstep))
+      r = d0
+      vel = v0
+      hist(:, :, 0) = tide_part(matmul(d0, a), ratio)
+      do k = 1, nstep
+         call swiftest_drift_one(mu, r(1), r(2), r(3), vel(1), vel(2), vel(3), -step, iflag)
+         if (iflag /= 0) then
+            do i = 1, size(tau)
+               x(:, :, i) = hist(:, :, 0)
+            end do
+            return
+         end if
+         hist(:, :, k) = tide_part(matmul(turn(r, s, rate * k * step), a), ratio)
+      end do
+
+      do i = 1, size(tau)
+         if (tau(i) <= 0.0_DP) then
+            x(:, :, i) = hist(:, :, 0)
+            cycle
+         end if
+         if (lres) then
+            ! The fixed point of a relaxation over one period: X = X_p / (1 - e^(-span / tau)), with X_p the relaxation
+            ! from zero
+            xm = 0.0_DP
+            total = 0.0_DP
+            gain = relax_gain(step / tau(i))
+            do k = nstep, 1, -1
+               xm = relax(xm, hist(:, :, k), hist(:, :, k - 1), step, tau(i))
+               total = gain + (1 - gain) * total
+            end do
+            x(:, :, i) = xm / total
+         else
+            xm = mean
+            do k = nstep, 1, -1
+               xm = relax(xm, hist(:, :, k), hist(:, :, k - 1), step, tau(i))
+            end do
+            x(:, :, i) = xm
+         end if
+      end do
+   end function steady_tide
+
+
+   pure function turn(r, s, angle) result(rt)
+      !! author: David A. Minton
+      !!
+      !! The vector r turned by an angle about the unit vector s (Rodrigues)
+      implicit none
+      real(DP), dimension(NDIM), intent(in) :: r, s  !! Vector and axis
+      real(DP),                  intent(in) :: angle !! Angle (rad)
+      real(DP), dimension(NDIM)             :: rt
+
+      rt = r * cos(angle) + (s .cross. r) * sin(angle) + s * dot_product(s, r) * (1 - cos(angle))
+   end function turn
 
 
    pure function swiftest_figure_degree_two(c_lm) result(c2)
@@ -877,11 +1130,10 @@ contains
          return
       end if
       z = h / tau
+      gain = relax_gain(z)
       if (abs(z) < 1e-3_DP) then
-         gain = z * (1 - z / 2 * (1 - z / 3 * (1 - z / 4)))
          ramp = z / 2 * (1 - z / 3 * (1 - z / 4))
       else
-         gain = 1 - exp(-z)
          ramp = 1 - gain / z
       end if
       decay = 1 - gain
@@ -889,6 +1141,23 @@ contains
 
       return
    end function relax
+
+
+   pure function relax_gain(z) result(gain)
+      !! author: David A. Minton
+      !!
+      !! The fraction 1 - e^(-z) of its target that a relaxing state takes in a time z tau (relax), without cancellation
+      !! for small z
+      implicit none
+      real(DP), intent(in) :: z     !! Time over the relaxation time
+      real(DP)             :: gain
+
+      if (abs(z) < 1e-3_DP) then
+         gain = z * (1 - z / 2 * (1 - z / 3 * (1 - z / 4)))
+      else
+         gain = 1 - exp(-z)
+      end if
+   end function relax_gain
 
 
    pure function body_tensor(Ip, pq) result(t)

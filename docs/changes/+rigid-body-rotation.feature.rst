@@ -16,8 +16,10 @@ Its inertia tensor is then a frozen part plus a response that relaxes toward the
 tides of the central body, the other massive bodies and the external perturbers. A body can have several relaxation
 modes instead, each with its Love number and time (``k2_mode`` and a list ``relaxation_time``): its Love number is then
 k(s) = k2_elastic + sum of k2_mode / (1 + s relaxation_time), the form of any linear viscoelastic body, such as the
-layered Maxwell interiors of Gevorgyan, Matsuyama & Ragazzo (2023). By default the frozen part is the
-observed figure less its equilibrium response, as for the fossil figure of the Moon (Keane & Matsuyama 2014). The
+layered Maxwell interiors of Gevorgyan, Matsuyama & Ragazzo (2023). Each relaxation mode starts in the steady state of the body's present spin and orbit, so a slow mode holds
+the mean tide in the body's frame (in a 1:1 or 3:2 spin-orbit resonance, or averaged about the spin axis), and by
+default the frozen part is the observed figure less that response, as for the fossil figure of the Moon (Keane &
+Matsuyama 2014). The
 deformation keeps the total angular momentum, the work done on the figure is booked to the tides, and such a body is left
 out of the constant-time-lag tides. The central body's figure responds in the same way: its field, carried as ``c_lm``,
 follows its figure, and it deforms where the field acts within each integrator's step, so it does not lag. The fields of
