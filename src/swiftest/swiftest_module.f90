@@ -2277,6 +2277,16 @@ module swiftest
             !! Central body whose field it takes
       end subroutine swiftest_obl_cb_copy_field
 
+      pure module function swiftest_obl_cb_takes_torque(cb, lrigid) result(ltakes)
+         implicit none
+         class(swiftest_cb), intent(in) :: cb
+            !! Swiftest central body object
+         logical,            intent(in) :: lrigid
+            !! It has an attitude (cb%is_rigid)
+         logical                        :: ltakes
+            !! Its spin takes the torque
+      end function swiftest_obl_cb_takes_torque
+
       module subroutine swiftest_obl_cb_turn(cb, dw, h)
          implicit none
          class(swiftest_cb),        intent(inout) :: cb

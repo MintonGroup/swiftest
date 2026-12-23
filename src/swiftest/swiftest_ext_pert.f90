@@ -667,13 +667,7 @@ contains
       if (param%lrigid_rotation) lrigid = nbody_system%cb%is_rigid()
       associate(ext_pert => nbody_system%ext_pert, cb => nbody_system%cb, pl => nbody_system%pl, npl => nbody_system%pl%nbody)
          if (ext_pert%npert == 0) return
-         if (lrigid) then
-            ! The field of a central body with an attitude is oriented by it, spinning or not
-            if (any(cb%Ip(:) <= 0.0_DP) .or. (cb%mass * cb%radius**2 <= 0.0_DP)) return
-         else
-            if (.not. (dot_product(cb%rot(:), cb%rot(:)) > 0.0_DP)) return
-            if (cb%Ip(3) * cb%mass * cb%radius**2 <= 0.0_DP) return
-         end if
+         if (.not. swiftest_obl_cb_takes_torque(cb, lrigid)) return
          lactive = .true.
 
          ! The work space of swiftest_ext_pert_acc, as this is called in every kick: the positions of the perturbers

@@ -136,7 +136,7 @@ contains
       logical,                      intent(in)  :: ltp  !! The test particles feel the figures
       logical,                      intent(out) :: lany !! Some figure acts
       ! Internals
-      integer(I4B)                          :: i, j, npl, ntp, ifig
+      integer(I4B)                          :: i, j, npl, ntp
       real(DP), dimension(3,3)              :: a, inertia
       logical                               :: ltpi
 
@@ -183,12 +183,7 @@ contains
 
          do i = 1, npl
             if (.not. figure_acts(self, i)) cycle
-            ifig = self%figure_index(pl%id(i))
-            if (ifig > 0) then
-               a = rigid_body_principal_matrix(pl%attitude(:, i), self%figures(ifig)%principal)
-            else
-               a = rigid_body_quat_to_matrix(pl%attitude(:, i))
-            end if
+            a = rigid_body_principal_matrix(pl%attitude(:, i), self%figure_principal(pl%id(i)))
             inertia = rigid_body_inertia(a, pl%Ip(:, i))
             call figure_body_pull(self, i, inertia, ltpi, .true.)
          end do
@@ -921,7 +916,7 @@ contains
                   o = o + 3
                end if
                if (rot_ode_responds(self, param, k)) then
-                  call cb_raisers(self, work_rpert, work_d, work_gsrc)
+                  call figure_raisers(self, 0, work_rpert, work_d, work_gsrc)
                   call rot_ode_respond(self%figures(k), y(o + 1:), q, L, c, cb%Gmass, cb%radius, work_d, work_gsrc, t, &
                                        cb%rot, tensor)
                   call rigid_body_principal_axes(tensor, cb%Ip, cb%principal)
@@ -941,7 +936,7 @@ contains
                o = o + 3
             end if
             if (rot_ode_responds(self, param, k)) then
-               call pl_raisers(self, b, work_rpert, work_d, work_gsrc)
+               call figure_raisers(self, b, work_rpert, work_d, work_gsrc)
                call rot_ode_respond(self%figures(k), y(o + 1:), q, L, c, pl%Gmass(b), pl%radius(b), work_d, work_gsrc, t, &
                                     pl%rot(:, b), tensor)
                call rigid_body_principal_axes(tensor, pl%Ip(:, b), self%figures(k)%principal)
@@ -1008,19 +1003,15 @@ contains
       Lb(:) = matmul(L, a)
       w(:) = matmul(rot, a) * DEG2RAD
       do iter = 1, MAXITER
-         eq = etide + fig%k2_fluid * radius**3 * spin_part(w) / (3 * gm)
-         tensor = t0 + r * eq
-         if (lfriction) tensor = tensor + friction_part(eq)
+         call figure_at(w)
          wnew(:) = solve3(tensor - c * identity3(), Lb)
-         if (all(abs(wnew(:) - w(:)) <= 4 * epsilon(1.0_DP) * maxval(abs(wnew(:))))) then
+         if (all(abs(wnew(:) - w(:)) <= ROUNDOFF_TOL * maxval(abs(wnew(:))))) then
             w(:) = wnew(:)
             exit
          end if
          w(:) = wnew(:)
       end do
-      eq = etide + fig%k2_fluid * radius**3 * spin_part(w) / (3 * gm)
-      tensor = t0 + r * eq
-      if (lfriction) tensor = tensor + friction_part(eq)
+      call figure_at(w)
       do m = 1, size(fig%mode_time)
          if (fig%mode_time(m) > 0.0_DP) cycle
          if (fig%mode_yield(m) > 0.0_DP) then
@@ -1037,6 +1028,18 @@ contains
       rot(:) = matmul(a, w) * RAD2DEG
 
    contains
+
+      subroutine figure_at(ws)
+         !! author: David A. Minton
+         !!
+         !! Sets the equilibrium eq and the tensor at the angular velocity ws
+         implicit none
+         real(DP), dimension(NDIM), intent(in) :: ws !! Angular velocity of the mantle, body frame (rad / TU)
+
+         eq = etide + fig%k2_fluid * radius**3 * spin_part(ws) / (3 * gm)
+         tensor = t0 + r * eq
+         if (lfriction) tensor = tensor + friction_part(eq)
+      end subroutine figure_at
 
       pure function friction_part(e) result(f)
          !! author: David A. Minton
@@ -1175,13 +1178,13 @@ contains
                      o = o + 6
                   end do
                   if (b == 0) then
-                     call cb_raisers(self, work_rpert, work_d, work_gsrc, work_vpert, work_v)
+                     call figure_raisers(self, 0, work_rpert, work_d, work_gsrc, work_vpert, work_v)
                      ! All of its raisers are part of the energy, the external perturbers too (swiftest_ext_pert_potential)
                      nh = size(work_gsrc)
                      rates(1) = rates(1) + rot_ode_tide_power(fig, xdot, a, w, torque, c, cb%Gmass, cb%mass, cb%radius, &
                                                               work_d, work_v, work_gsrc, nh)
                   else
-                     call pl_raisers(self, b, work_rpert, work_d, work_gsrc, work_vpert, work_v)
+                     call figure_raisers(self, b, work_rpert, work_d, work_gsrc, work_vpert, work_v)
                      nh = size(work_gsrc) - size(work_rpert, 2)
                      rates(1) = rates(1) + rot_ode_tide_power(fig, xdot, a, w, torque, c, pl%Gmass(b), pl%mass(b), &
                                                               pl%radius(b), work_d, work_v, work_gsrc, nh)
@@ -1262,21 +1265,33 @@ contains
       Lbdot(:) = matmul(torque, a) - (wb .cross. Lb)
       edot = edot_tide
       do iter = 1, MAXITER
-         idot = xsum + r * edot
-         if (lfriction) idot = idot + friction_rate(edot)
+         idot = tensor_rate(edot)
          wbdot(:) = solve3(tensor - c * identity3(), Lbdot(:) - matmul(idot, wb))
          edot_new = edot_tide + kr3 * sym_outer(wbdot, wb) / (3 * gm)
-         if (all(abs(edot_new - edot) <= 4 * epsilon(1.0_DP) * maxval(abs(edot_new)))) then
+         if (all(abs(edot_new - edot) <= ROUNDOFF_TOL * maxval(abs(edot_new)))) then
             edot = edot_new
             exit
          end if
          edot = edot_new
       end do
-      idot = xsum + r * edot
-      if (lfriction) idot = idot + friction_rate(edot)
+      idot = tensor_rate(edot)
       power = -1.5_DP * gm * mass / (fig%k2_fluid * radius) * sum(eh * idot)
 
    contains
+
+      pure function tensor_rate(ed) result(f)
+         !! author: David A. Minton
+         !!
+         !! The rate of the tensor for the rate ed of the equilibrium: that of the relaxation modes, of the part that follows
+         !! the equilibrium at once, and of the modes that slip by friction
+         implicit none
+         real(DP), dimension(3,3), intent(in) :: ed !! Rate of change of the equilibrium, per M R^2 per TU, body frame
+         real(DP), dimension(3,3)             :: f  !! Rate of change of the tensor, per M R^2 per TU, body frame
+
+         f = xsum + r * ed
+         if (lfriction) f = f + friction_rate(ed)
+      end function tensor_rate
+
 
       pure function friction_rate(ed) result(f)
          !! author: David A. Minton
@@ -1511,14 +1526,10 @@ contains
             if (.not. rigid_body_has_attitude(pl%attitude(:, i), pl%Ip(:, i))) cycle
             if (pl%radius(i) <= 0.0_DP) cycle
             ifig = self%figure_index(pl%id(i))
+            a = rigid_body_principal_matrix(pl%attitude(:, i), self%figure_principal(pl%id(i)))
             lhigh = .false.
-            if (ifig > 0) then
-               a = rigid_body_principal_matrix(pl%attitude(:, i), self%figures(ifig)%principal)
-               lhigh = allocated(self%figures(ifig)%c_lm_high)
-               if (lhigh) call swiftest_figure_frame(rigid_body_quat_to_matrix(pl%attitude(:, i)), axis, phase)
-            else
-               a = rigid_body_quat_to_matrix(pl%attitude(:, i))
-            end if
+            if (ifig > 0) lhigh = allocated(self%figures(ifig)%c_lm_high)
+            if (lhigh) call swiftest_figure_frame(rigid_body_quat_to_matrix(pl%attitude(:, i)), axis, phase)
             inertia = rigid_body_inertia(a, pl%Ip(:, i))
             phi = cb%mass * rigid_body_figure_potential(inertia, -pl%rh(:, i))
             do j = 1, npl
@@ -1665,16 +1676,8 @@ contains
             Ip0(:) = cb%Ip(:)
             call principal_from_field(c2, cb%Ip, cb%principal)
             if (self%figure_cb > 0) then
-               call cb_raisers(self, rpert, d, gsrc, vpert, v)
-               call warn_inside_roche(param, 0, cb%Gmass, cb%radius, d, gsrc)
-               a = rigid_body_quat_to_matrix(cb%attitude)
-               associate(fig => self%figures(self%figure_cb))
-                  call start_response(fig, cb_equilibrium(self, rpert), matmul(cb%rot(:), a) * DEG2RAD, &
-                                      cb%radius**3 / (3 * cb%Gmass), &
-                                      steady_modes(fig, a, cb%rot(:) * DEG2RAD, cb%Gmass, cb%radius, d, v, gsrc), self%t, &
-                                      cb%Ip, cb%principal, tensor)
-                  call cb_take_drift_frame(cb, fig, self%lrotation_in_orbits)
-               end associate
+               call start_figure(0, self%figures(self%figure_cb), cb%Ip, cb%principal, tensor)
+               call cb_take_drift_frame(cb, self%figures(self%figure_cb), self%lrotation_in_orbits)
                call set_degree_two(cb%c_lm, rigid_body_inertia_stokes(tensor))
             end if
             ! A fluid core starts turning with the mantle unless its spin was given
@@ -1712,14 +1715,8 @@ contains
                   self%figures(k)%lresponse = .false.
                   cycle
                end if
-               call pl_raisers(self, i, rpert, d, gsrc, vpert, v)
-               call warn_inside_roche(param, pl%id(i), pl%Gmass(i), pl%radius(i), d, gsrc)
-               a = rigid_body_quat_to_matrix(pl%attitude(:, i))
+               call start_figure(i, self%figures(k), pl%Ip(:, i), self%figures(k)%principal, tensor)
                associate(fig => self%figures(k))
-                  call start_response(fig, swiftest_figure_equilibrium(self, i, rpert), matmul(pl%rot(:, i), a) * DEG2RAD, &
-                                      pl%radius(i)**3 / (3 * pl%Gmass(i)), &
-                                      steady_modes(fig, a, pl%rot(:, i) * DEG2RAD, pl%Gmass(i), pl%radius(i), d, v, gsrc), &
-                                      self%t, pl%Ip(:, i), fig%principal, tensor)
                   ! A fluid core starts turning with the mantle unless its spin was given
                   if (fig%core_inertia >= minval(pl%Ip(:, i))) then
                      write(*, '(A,I0,A)') "Error: the fluid core of body ", pl%id(i), " has core_inertia at least its smallest moment"
@@ -1736,6 +1733,49 @@ contains
       call swiftest_arrow_write_figures(self, param)
 
       return
+
+   contains
+
+      subroutine start_figure(b, fig, Ip, pq, tensor)
+         !! author: David A. Minton
+         !!
+         !! Starts the figure of body b (0: the central body) in the steady state of its spin and the orbits of the bodies
+         !! that raise tides on it (start_response, steady_modes), and warns if it is inside their fluid Roche limit
+         implicit none
+         ! Arguments
+         integer(I4B),              intent(in)    :: b      !! Index of the massive body, 0 for the central body
+         type(swiftest_figure),     intent(inout) :: fig    !! Its figure
+         real(DP), dimension(NDIM), intent(inout) :: Ip     !! Its principal moments, per M R^2
+         real(DP), dimension(4),    intent(inout) :: pq     !! Quaternion of its principal frame in its body frame
+         real(DP), dimension(3,3),  intent(out)   :: tensor !! Its inertia tensor, per M R^2, body frame
+         ! Internals
+         real(DP), dimension(4)    :: q
+         real(DP), dimension(NDIM) :: rot, wb
+         real(DP), dimension(3,3)  :: a
+         real(DP)                  :: gm, radius
+         integer(I4B)              :: id
+
+         if (b == 0) then
+            q(:) = self%cb%attitude(:)
+            rot(:) = self%cb%rot(:) * DEG2RAD
+            gm = self%cb%Gmass
+            radius = self%cb%radius
+            id = 0
+         else
+            q(:) = self%pl%attitude(:, b)
+            rot(:) = self%pl%rot(:, b) * DEG2RAD
+            gm = self%pl%Gmass(b)
+            radius = self%pl%radius(b)
+            id = self%pl%id(b)
+         end if
+         call figure_raisers(self, b, rpert, d, gsrc, vpert, v)
+         call warn_inside_roche(param, id, gm, radius, d, gsrc)
+         a = rigid_body_quat_to_matrix(q)
+         wb(:) = matmul(rot, a)
+         call start_response(fig, swiftest_figure_equilibrium(self, b, rpert), wb, radius**3 / (3 * gm), &
+                             steady_modes(fig, a, rot, gm, radius, d, v, gsrc), self%t, Ip, pq, tensor)
+      end subroutine start_figure
+
    end subroutine swiftest_figure_start
 
 
@@ -1819,7 +1859,9 @@ contains
       end if
       if (.not. fig%lfrozen) then
          fig%frozen = 0.0_DP
-         fig%frozen = body_tensor(Ip, pq) - figure_tensor(fig, eq)
+         ! The tensor of the body in its body frame: its principal frame in it, from the identity attitude
+         fig%frozen = rigid_body_inertia(rigid_body_principal_matrix([1.0_DP, 0.0_DP, 0.0_DP, 0.0_DP], pq), Ip) &
+                      - figure_tensor(fig, eq)
          fig%lfrozen = .true.
       end if
       ! A restart continues from the saved equilibrium, so that it gives the same tensor as the run it continues
@@ -1945,7 +1987,7 @@ contains
                if (id_tides > 0) then
                   ! The work done on it. Its potential in the field of the external perturbers is not part of the
                   ! energy (swiftest_ext_pert_potential), so their share of its equilibrium, the last of its raisers
-                  ! (pl_raisers, as swiftest_figure_equilibrium left them), is taken out
+                  ! (figure_raisers, as swiftest_figure_equilibrium left them), is taken out
                   nh = size(work_gsrc) - size(work_rpert, 2)
                   if (nh < size(work_gsrc)) then
                      eout = equilibrium_tensor(rigid_body_quat_to_matrix(pl%attitude(:, i)), [0.0_DP, 0.0_DP, 0.0_DP], &
@@ -2000,7 +2042,7 @@ contains
          h = t - fig%t_response
          eq0 = fig%equilibrium
          call figure_perturbers(self, t, work_rpert)
-         eq = cb_equilibrium(self, work_rpert)
+         eq = swiftest_figure_equilibrium(self, 0, work_rpert)
          ab = rigid_body_quat_to_matrix(cb%attitude)
          wb(:) = matmul(cb%rot, ab) * DEG2RAD
          call respond(fig, eq, t, wb, cb%radius**3 / (3 * cb%Gmass), tensor0, tensor, work)
@@ -2317,119 +2359,90 @@ contains
    end function work_on_figure
 
 
-   function swiftest_figure_equilibrium(self, i, rpert) result(eq)
+   function swiftest_figure_equilibrium(self, b, rpert) result(eq)
       !! author: David A. Minton
       !!
-      !! The equilibrium response of the figure of massive body i (equilibrium_tensor) to its spin and to the tides of the
-      !! central body, the other massive bodies and the external perturbers
+      !! The equilibrium response of the figure of body b (0: the central body) to its spin and to the tides of the bodies
+      !! that raise them (equilibrium_tensor, figure_raisers), at the time of its attitude
       implicit none
+      ! Arguments
       class(swiftest_nbody_system), intent(in) :: self  !! Swiftest nbody system object
-      integer(I4B),                 intent(in) :: i     !! Index of the massive body
+      integer(I4B),                 intent(in) :: b     !! Index of the massive body, 0 for the central body
       real(DP), dimension(:,:),     intent(in) :: rpert !! Positions of the external perturbers relative to the central body
+      ! Result
       real(DP), dimension(NDIM, NDIM)          :: eq    !! Equilibrium response E, per M R^2, body frame
-      integer(I4B) :: k
+      ! Internals
+      real(DP), dimension(NDIM) :: w
 
-      call pl_raisers(self, i, rpert, work_d, work_gsrc)
-      k = self%figure_index(self%pl%id(i))
-      associate(pl => self%pl, fig => self%figures(k))
-         eq = equilibrium_tensor(rigid_body_quat_to_matrix(pl%attitude(:, i)), pl%rot(:, i) * DEG2RAD, pl%Gmass(i), &
-                                 pl%radius(i), fig%k2_fluid, work_d, work_gsrc)
+      call figure_raisers(self, b, rpert, work_d, work_gsrc)
+      associate(cb => self%cb, pl => self%pl)
+         if (b == 0) then
+            w(:) = cb%rot(:) * DEG2RAD
+            eq = equilibrium_tensor(rigid_body_quat_to_matrix(cb%attitude), w, cb%Gmass, cb%radius, &
+                                    self%figures(self%figure_cb)%k2_fluid, work_d, work_gsrc)
+         else
+            w(:) = pl%rot(:, b) * DEG2RAD
+            eq = equilibrium_tensor(rigid_body_quat_to_matrix(pl%attitude(:, b)), w, pl%Gmass(b), pl%radius(b), &
+                                    self%figures(self%figure_index(pl%id(b)))%k2_fluid, work_d, work_gsrc)
+         end if
       end associate
    end function swiftest_figure_equilibrium
 
 
-   function cb_equilibrium(self, rpert) result(eq)
+   subroutine figure_raisers(self, b, rpert, d, gsrc, vpert, v)
       !! author: David A. Minton
       !!
-      !! The equilibrium response of the figure of the central body (equilibrium_tensor) to its spin and to the tides of
-      !! the massive bodies and the external perturbers, at the time of its attitude
+      !! The bodies that raise tides on body b (0: the central body): the central body, the massive bodies other than b and
+      !! the external perturbers, in that order, with their positions relative to it and their G m, and their velocities
+      !! if those of the perturbers are given
       implicit none
-      class(swiftest_nbody_system), intent(in) :: self  !! Swiftest nbody system object
-      real(DP), dimension(:,:),     intent(in) :: rpert !! Positions of the external perturbers relative to the central body
-      real(DP), dimension(NDIM, NDIM)          :: eq    !! Equilibrium response E, per M R^2, body frame
-
-      call cb_raisers(self, rpert, work_d, work_gsrc)
-      associate(cb => self%cb)
-         eq = equilibrium_tensor(rigid_body_quat_to_matrix(cb%attitude), cb%rot(:) * DEG2RAD, cb%Gmass, &
-                                 cb%radius, self%figures(self%figure_cb)%k2_fluid, work_d, work_gsrc)
-      end associate
-   end function cb_equilibrium
-
-
-   subroutine pl_raisers(self, i, rpert, d, gsrc, vpert, v)
-      !! author: David A. Minton
-      !!
-      !! The bodies that raise tides on massive body i: the central body, the other massive bodies and the external
-      !! perturbers, with their positions relative to it and their G m, and their velocities if those of the perturbers
-      !! are given
-      implicit none
-      class(swiftest_nbody_system),       intent(in)  :: self  !! Swiftest nbody system object
-      integer(I4B),                       intent(in)  :: i     !! Index of the massive body
-      real(DP), dimension(:,:),           intent(in)  :: rpert !! Positions of the external perturbers, central body frame
-      real(DP), dimension(:,:), allocatable, intent(inout) :: d  !! Positions of the raisers relative to body i
-      real(DP), dimension(:),   allocatable, intent(inout) :: gsrc !! Their G m
-      real(DP), dimension(:,:), optional, intent(in)  :: vpert !! Velocities of the external perturbers, central body frame
-      real(DP), dimension(:,:), allocatable, optional, intent(inout) :: v !! Velocities of the raisers relative to body i
-      integer(I4B) :: j, k, n
+      ! Arguments
+      class(swiftest_nbody_system),                    intent(in)    :: self  !! Swiftest nbody system object
+      integer(I4B),                                    intent(in)    :: b     !! Index of the body, 0 for the central body
+      real(DP), dimension(:,:),                        intent(in)    :: rpert
+         !! Positions of the external perturbers, central body frame
+      real(DP), dimension(:,:), allocatable,           intent(inout) :: d     !! Positions of the raisers relative to body b
+      real(DP), dimension(:),   allocatable,           intent(inout) :: gsrc  !! Their G m
+      real(DP), dimension(:,:),              optional, intent(in)    :: vpert
+         !! Velocities of the external perturbers, central body frame
+      real(DP), dimension(:,:), allocatable, optional, intent(inout) :: v     !! Velocities of the raisers relative to body b
+      ! Internals
+      real(DP), dimension(NDIM) :: r0, v0
+      integer(I4B)              :: j, k, n
 
       associate(pl => self%pl)
-         n = 1 + count(pl%lmask(1:pl%nbody)) - merge(1, 0, pl%lmask(i)) + size(rpert, 2)
-         call work_size(d, n, gsrc)
-         if (present(v)) call work_size(v, n)
-         n = 1
-         d(:, 1) = -pl%rh(:, i)
-         gsrc(1) = self%cb%Gmass
-         if (present(v)) v(:, 1) = -pl%vh(:, i)
-         do j = 1, pl%nbody
-            if ((j == i) .or. (.not. pl%lmask(j))) cycle
-            n = n + 1
-            d(:, n) = pl%rh(:, j) - pl%rh(:, i)
-            gsrc(n) = pl%Gmass(j)
-            if (present(v)) v(:, n) = pl%vh(:, j) - pl%vh(:, i)
-         end do
-         do k = 1, size(rpert, 2)
-            n = n + 1
-            d(:, n) = rpert(:, k) - pl%rh(:, i)
-            gsrc(n) = self%ext_pert%Gmass(k)
-            if (present(v)) v(:, n) = vpert(:, k) - pl%vh(:, i)
-         end do
-      end associate
-   end subroutine pl_raisers
-
-
-   subroutine cb_raisers(self, rpert, d, gsrc, vpert, v)
-      !! author: David A. Minton
-      !!
-      !! The bodies that raise tides on the central body, the massive bodies and the external perturbers, as pl_raisers
-      implicit none
-      class(swiftest_nbody_system),       intent(in)  :: self  !! Swiftest nbody system object
-      real(DP), dimension(:,:),           intent(in)  :: rpert !! Positions of the external perturbers, central body frame
-      real(DP), dimension(:,:), allocatable, intent(inout) :: d  !! Positions of the raisers relative to the central body
-      real(DP), dimension(:),   allocatable, intent(inout) :: gsrc !! Their G m
-      real(DP), dimension(:,:), optional, intent(in)  :: vpert !! Velocities of the external perturbers, central body frame
-      real(DP), dimension(:,:), allocatable, optional, intent(inout) :: v !! Velocities of the raisers
-      integer(I4B) :: j, k, n
-
-      associate(pl => self%pl)
+         r0(:) = 0.0_DP
+         v0(:) = 0.0_DP
          n = count(pl%lmask(1:pl%nbody)) + size(rpert, 2)
+         if (b > 0) then
+            r0(:) = pl%rh(:, b)
+            v0(:) = pl%vh(:, b)
+            n = n + 1 - merge(1, 0, pl%lmask(b))
+         end if
          call work_size(d, n, gsrc)
          if (present(v)) call work_size(v, n)
          n = 0
+         if (b > 0) then
+            n = 1
+            d(:, 1) = -r0(:)
+            gsrc(1) = self%cb%Gmass
+            if (present(v)) v(:, 1) = -v0(:)
+         end if
          do j = 1, pl%nbody
-            if (.not. pl%lmask(j)) cycle
+            if ((j == b) .or. (.not. pl%lmask(j))) cycle
             n = n + 1
-            d(:, n) = pl%rh(:, j)
+            d(:, n) = pl%rh(:, j) - r0(:)
             gsrc(n) = pl%Gmass(j)
-            if (present(v)) v(:, n) = pl%vh(:, j)
+            if (present(v)) v(:, n) = pl%vh(:, j) - v0(:)
          end do
          do k = 1, size(rpert, 2)
             n = n + 1
-            d(:, n) = rpert(:, k)
+            d(:, n) = rpert(:, k) - r0(:)
             gsrc(n) = self%ext_pert%Gmass(k)
-            if (present(v)) v(:, n) = vpert(:, k)
+            if (present(v)) v(:, n) = vpert(:, k) - v0(:)
          end do
       end associate
-   end subroutine cb_raisers
+   end subroutine figure_raisers
 
 
    subroutine perturber_velocities(self, t, vpert)
@@ -2827,30 +2840,6 @@ contains
          xdot = 0.0_DP
       end if
    end function play_rate
-
-
-   pure function body_tensor(Ip, pq) result(t)
-      !! author: David A. Minton
-      !!
-      !! The inertia tensor in the body frame of a body with principal moments Ip and principal frame pq in it
-      implicit none
-      ! Arguments
-      real(DP), dimension(NDIM), intent(in) :: Ip !! Principal moments
-      real(DP), dimension(4),    intent(in) :: pq !! Quaternion of the principal frame in the body frame, or zero
-      ! Result
-      real(DP), dimension(NDIM, NDIM)       :: t  !! Inertia tensor in the body frame
-
-      if (all(pq(:) == 0.0_DP)) then
-         t = 0.0_DP
-         t(1, 1) = Ip(1)
-         t(2, 2) = Ip(2)
-         t(3, 3) = Ip(3)
-      else
-         t = rigid_body_inertia(rigid_body_quat_to_matrix(pq), Ip)
-      end if
-
-      return
-   end function body_tensor
 
 
    module subroutine swiftest_figure_index_build(self)

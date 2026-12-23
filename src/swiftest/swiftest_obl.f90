@@ -580,6 +580,27 @@ contains
    end subroutine swiftest_obl_cb_copy_field
 
 
+   pure module function swiftest_obl_cb_takes_torque(cb, lrigid) result(ltakes)
+      !! author: David A. Minton
+      !!
+      !! Whether the spin of the central body takes the torque on its field. The field of a central body with an attitude
+      !! is oriented by it, spinning or not, so it needs only its moments. The pole of the field of one without is its spin
+      !! axis, so one that does not spin has no axis to turn: its field keeps its pole on the z axis and takes no torque.
+      implicit none
+      ! Arguments
+      class(swiftest_cb), intent(in) :: cb     !! Swiftest central body object
+      logical,            intent(in) :: lrigid !! It has an attitude (cb%is_rigid)
+      ! Result
+      logical                        :: ltakes !! Its spin takes the torque
+
+      if (lrigid) then
+         ltakes = all(cb%Ip(:) > 0.0_DP) .and. (cb%mass * cb%radius**2 > 0.0_DP)
+      else
+         ltakes = (dot_product(cb%rot(:), cb%rot(:)) > 0.0_DP) .and. (cb%Ip(3) * cb%mass * cb%radius**2 > 0.0_DP)
+      end if
+   end function swiftest_obl_cb_takes_torque
+
+
    pure function cb_tisserand_spin(cb, dL) result(w)
       !! author: David A. Minton
       !!
@@ -860,15 +881,7 @@ contains
       associate(cb => nbody_system%cb, pl => nbody_system%pl)
          if (pl%nbody == 0) return
          if (.not. allocated(pl%aobl)) return
-         if (cb%is_rigid()) then
-            ! The field of a central body with an attitude is oriented by it, spinning or not
-            if (any(cb%Ip(:) <= 0.0_DP) .or. (cb%mass * cb%radius**2 <= 0.0_DP)) return
-         else
-            ! The pole of the field is the spin axis, so a central body that does not spin has no axis to turn: its field
-            ! keeps its pole on the z axis and takes no torque
-            if (.not. (dot_product(cb%rot(:), cb%rot(:)) > 0.0_DP)) return
-            if (cb%Ip(3) * cb%mass * cb%radius**2 <= 0.0_DP) return
-         end if
+         if (.not. swiftest_obl_cb_takes_torque(cb, cb%is_rigid())) return
          lactive = .true.
          do i = 1, pl%nbody
             if (pl%lmask(i)) torque(:) = torque(:) - pl%mass(i) * (pl%rh(:, i) .cross. pl%aobl(:, i))
