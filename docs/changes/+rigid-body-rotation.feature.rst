@@ -19,7 +19,10 @@ k(s) = k2_elastic + sum of k2_mode / (1 + s relaxation_time), the form of any li
 layered Maxwell interiors of Gevorgyan, Matsuyama & Ragazzo (2023). Each relaxation mode starts in the steady state of the body's present spin and orbit, so a slow mode holds
 the mean tide in the body's frame (in a 1:1 or 3:2 spin-orbit resonance, or averaged about the spin axis), and by
 default the frozen part is the observed figure less that response, as for the fossil figure of the Moon (Keane &
-Matsuyama 2014). The
+Matsuyama 2014). An orbiting body whose figure responds can have a spherical fluid core (``core_inertia`` and
+``core_friction``): only its mantle then rotates as a rigid body, and the core, which keeps its own angular velocity
+(``core_rot``), is coupled to it by friction at their boundary (Ragazzo et al. 2022), whose energy is booked to the
+tides. The
 deformation keeps the total angular momentum, the work done on the figure is booked to the tides, and such a body is left
 out of the constant-time-lag tides. The central body's figure responds in the same way: its field, carried as ``c_lm``,
 follows its figure, and it deforms where the field acts within each integrator's step, so it does not lag. The fields of

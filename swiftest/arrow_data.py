@@ -1967,6 +1967,8 @@ class SwiftestArrowStore:
         # The deformation of the figures that respond (#291): the equilibrium response and then each relaxation mode, as
         # xx, yy, zz, xy, xz, yz each, which initial conditions taken from a frame carry on
         has_deformation = "deformation" in frames["pl"].fields or "deformation" in frames["cb"].fields
+        # The angular velocity of the fluid cores of the figures that respond (#291), in the inertial frame
+        core_rot = np.full((nb, nt, 3), np.nan, dtype=np.float64) if "core_rot" in frames["pl"].fields else None
         deformation = None
         if has_deformation:
             if "deformation" in frames["cb"].fields:
@@ -2038,6 +2040,8 @@ class SwiftestArrowStore:
                 attitude[pl_slots, pl_t_idx, :] = ak.to_numpy(pl_flat["attitude"]).astype(np.float64)
             if deformation is not None and len(pl_flat) > 0 and "deformation" in pl_flat.fields:
                 deformation[pl_slots, pl_t_idx, :] = ak.to_numpy(pl_flat["deformation"]).astype(np.float64)
+            if core_rot is not None and len(pl_flat) > 0:
+                core_rot[pl_slots, pl_t_idx, :] = _vector3d_to_numpy(pl_flat["core_rot"])
             for col, arr in extra_pl.items():
                 arr[pl_slots, pl_t_idx] = np.asarray(pl_flat[col], dtype=np.float64)
             if thermal is not None and "thermal_state" in pl_flat.fields:
@@ -2102,6 +2106,8 @@ class SwiftestArrowStore:
             data_vars["thermal_state"] = (("name", "time", "thermal"), thermal)
         if deformation is not None:
             data_vars["deformation"] = (("name", "time", "deformation_component"), deformation)
+        if core_rot is not None:
+            data_vars["core_rot"] = (("name", "time", "space"), core_rot)
         for col, arr in extra_pl.items():
             data_vars[col] = (("name", "time"), arr)
 
@@ -2228,6 +2234,11 @@ class SwiftestArrowStore:
                 np.where(np.isnan(k2_mode).all(axis=1), np.nan, ds["k2_elastic"].values + np.nansum(k2_mode, axis=1)),
             )
             ds = ds.assign_coords(relaxation_mode=np.arange(ds.sizes["relaxation_mode"]))
+            if "core_inertia" in tbl.column_names:
+                for col in ("core_inertia", "core_friction"):
+                    values = np.full(nb, np.nan)
+                    values[index] = tbl[col].to_numpy(zero_copy_only=False)[keep]
+                    ds[col] = ("name", values)
             six = np.asarray(ak.to_numpy(ak.from_arrow(tbl["frozen_inertia"])), dtype=np.float64)[keep]
             frozen = np.full((nb, 3, 3), np.nan)
             frozen[index] = _tensor_from_six(six)
@@ -2924,6 +2935,10 @@ def _write_arrow_init_cond_into(
             # The deformation of the figures that respond, from an output frame, which the solver continues
             deform = _body_deformation(frame)
             pl_cols.append(("deformation", _pa_fixed_list_array(deform[pl_idx_arr].reshape(-1, deform.shape[1]), ftype)))
+        if "core_rot" in frame:
+            # The angular velocity of the fluid cores, which a run from a frame continues (NaN: it starts with the mantle)
+            core_rot = _extract_vec3_body_var(frame, "core_rot", default=np.nan)
+            pl_cols.append(("core_rot", _pa_fixed_list_array(core_rot[pl_idx_arr], ftype)))
     # Extra per-body columns of registered integrators, after the standard ones as the Fortran writer puts them
     for col in extensions.pl_state_columns():
         if col in frame:
@@ -3065,6 +3080,8 @@ def _write_figures_init_arrow(
     tensor (xx, yy, zz, xy, xz, yz) is NaN where it is not given, so the solver works it out.
     """
     if "k2_mode" not in frame:
+        if "core_inertia" in frame and np.any(np.nan_to_num(_extract_1d_body_var(frame, "core_inertia", default=0.0)) > 0):
+            raise ValueError("A body has a core_inertia, but only an orbiting body whose figure responds can have a core")
         return
 
     def per_mode(var: str) -> np.ndarray:
@@ -3076,6 +3093,8 @@ def _write_figures_init_arrow(
     k2_mode = per_mode("k2_mode")
     tau = per_mode("relaxation_time") if "relaxation_time" in frame else np.zeros_like(k2_mode)
     k2_elastic = _extract_1d_body_var(frame, "k2_elastic", default=0.0) if "k2_elastic" in frame else None
+    core = _extract_1d_body_var(frame, "core_inertia", default=0.0) if "core_inertia" in frame else None
+    friction = _extract_1d_body_var(frame, "core_friction", default=0.0) if "core_friction" in frame else None
     frozen = None
     if "frozen_inertia" in frame:
         values = frame["frozen_inertia"]
@@ -3085,6 +3104,9 @@ def _write_figures_init_arrow(
     rows = []
     for index in indices:
         modes = np.isfinite(k2_mode[index])
+        has_core = core is not None and np.nan_to_num(core[index]) > 0
+        if has_core and (not modes.any() or int(ids[index]) == 0):
+            raise ValueError(f"Body {ids[index]} has a core_inertia, but only an orbiting body whose figure responds can have a core")
         if not modes.any():
             continue
         if att_all is None or not np.all(np.isfinite(att_all[index])):
@@ -3097,11 +3119,13 @@ def _write_figures_init_arrow(
                 k2_mode[index][modes],
                 np.nan_to_num(tau[index][modes]),
                 [t[0, 0], t[1, 1], t[2, 2], t[0, 1], t[0, 2], t[1, 2]],
+                0.0 if core is None else float(np.nan_to_num(core[index])),
+                0.0 if friction is None else float(np.nan_to_num(friction[index])),
             )
         )
     if not rows:
         return
-    body_id, ke_col, love, time, frozen_col = zip(*rows, strict=True)
+    body_id, ke_col, love, time, frozen_col, core_col, kc_col = zip(*rows, strict=True)
     nmode = max(len(m) for m in love)
 
     def padded(values: tuple[np.ndarray, ...]) -> list[list[float]]:
@@ -3116,6 +3140,8 @@ def _write_figures_init_arrow(
                 "k2_mode": pa.array(padded(love), type=pa.list_(pa.float64(), nmode)),
                 "relaxation_time": pa.array(padded(time), type=pa.list_(pa.float64(), nmode)),
                 "frozen_inertia": pa.array(frozen_col, type=pa.list_(pa.float64(), 6)),
+                "core_inertia": pa.array(core_col, type=pa.float64()),
+                "core_friction": pa.array(kc_col, type=pa.float64()),
             }
         ),
     )

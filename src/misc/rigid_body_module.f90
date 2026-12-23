@@ -29,7 +29,7 @@ module rigid_body
    use elliptic
    implicit none
    private
-   public :: rigid_body_free_flow, rigid_body_quat_to_matrix, rigid_body_matrix_to_quat, rigid_body_quat_mul, &
+   public :: rigid_body_free_flow, rigid_body_core_friction, rigid_body_quat_to_matrix, rigid_body_matrix_to_quat, rigid_body_quat_mul, &
              rigid_body_axis_quat, rigid_body_momentum_energy, rigid_body_has_attitude, rigid_body_inertia, &
              rigid_body_figure_field, rigid_body_figure_potential, rigid_body_principal_matrix, rigid_body_free_flow_framed, &
              rigid_body_stokes_inertia, rigid_body_inertia_stokes, rigid_body_principal_axes
@@ -374,6 +374,36 @@ contains
 
       return
    end subroutine rigid_body_momentum_energy
+
+
+   pure subroutine rigid_body_core_friction(Im, c, kc, w, wc, h)
+      !! author: David A. Minton
+      !!
+      !! Friction at the boundary of a spherical fluid core over a time h, the torque k_c (w_m - w_c) of Ragazzo et al.
+      !! (2022, CeMDA 134, 10, Eqs. 3.17-3.19) between the mantle and the core, with the mantle at a fixed attitude:
+      !! \( \dot\pi_c = k_c (\omega_m - \omega_c) = -\dot\pi_m \). In the principal frame of the mantle, of moments
+      !! I_m, the core angular momentum \( \pi_c = c \omega_c \) relaxes exactly toward the shared rotation,
+      !! \( \pi_{c,k} \to c L_k / (I_{m,k} + c) \), at the rate \( k_c (1 / I_{m,k} + 1 / c) \), keeping the total
+      !! \( L = I_m \omega_m + c \omega_c \). Everything is per m R^2.
+      implicit none
+      ! Arguments
+      real(DP), dimension(3), intent(in)    :: Im !! Principal moments of the mantle
+      real(DP),               intent(in)    :: c  !! Moment of the core
+      real(DP),               intent(in)    :: kc !! Friction coefficient k_c (per time unit)
+      real(DP), dimension(3), intent(inout) :: w  !! Angular velocity of the mantle, its principal frame
+      real(DP), dimension(3), intent(inout) :: wc !! Angular velocity of the core, the same frame
+      real(DP),               intent(in)    :: h  !! Time
+      ! Internals
+      real(DP), dimension(3) :: L, pc, pstar
+
+      L(:) = Im(:) * w(:) + c * wc(:)
+      pstar(:) = c * L(:) / (Im(:) + c)
+      pc(:) = pstar(:) + (c * wc(:) - pstar(:)) * exp(-kc * (1 / Im(:) + 1 / c) * h)
+      wc(:) = pc(:) / c
+      w(:) = (L(:) - pc(:)) / Im(:)
+
+      return
+   end subroutine rigid_body_core_friction
 
 
    pure function rigid_body_quat_to_matrix(q) result(a)

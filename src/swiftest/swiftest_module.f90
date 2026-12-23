@@ -139,6 +139,17 @@ module swiftest
          !! equilibrium is known: read on a restart, or set at the start
       real(DP)                                   :: t_response = 0.0_DP
          !! Time at which viscous and equilibrium hold
+      ! A spherical fluid core, which turns on its own inside the mantle, coupled to it by friction at their boundary
+      ! (Ragazzo et al. 2022, CeMDA 134, 10): only the mantle rotates as a rigid body, with the moments Ip - core_inertia
+      real(DP)                                   :: core_inertia = 0.0_DP
+         !! Moment of inertia of the core per M R^2, zero for none
+      real(DP)                                   :: core_friction = 0.0_DP
+         !! Friction coefficient k_c of the core-mantle boundary per M R^2 (1 / TU): the torque on the core is
+         !! k_c (w_mantle - w_core)
+      real(DP), dimension(NDIM)                  :: core_rot = 0.0_DP
+         !! Angular velocity of the core in the inertial frame (deg / TU)
+      logical                                    :: lcore_rot = .false.
+         !! core_rot is known: given, or read on a restart
    end type swiftest_figure
 
    ! The following extended types or their children should be used, where possible, as the base of any types defined in additional

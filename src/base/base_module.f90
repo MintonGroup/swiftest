@@ -198,6 +198,9 @@ module base
       integer(I4B) :: nfigure_mode = 0
          !! The most relaxation modes of any figure that responds, which sets the width of the deformation columns of the
          !! frames (swiftest_figure)
+      logical :: lfigure_core = .false.
+         !! Some bodies whose figure responds have a fluid core (swiftest_figure%core_inertia), whose angular velocity the
+         !! frames save
       logical :: lgr            = .true.
          !! Turn on GR
       logical :: lgr_pseudovel  = .false.

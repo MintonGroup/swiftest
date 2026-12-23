@@ -4245,6 +4245,9 @@ class Simulation:
         k2_elastic: float | list[float] | npt.NDArray[np.float64] | None = None,
         relaxation_time: float | list[float] | npt.NDArray[np.float64] | None = None,
         k2_mode: list[float] | list[list[float]] | npt.NDArray[np.float64] | None = None,
+        core_inertia: float | list[float] | npt.NDArray[np.float64] | None = None,
+        core_friction: float | list[float] | npt.NDArray[np.float64] | None = None,
+        core_rot: list[float] | list[npt.NDArray[np.float64]] | npt.NDArray[np.float64] | None = None,
         frozen_inertia: list[float] | npt.NDArray[np.float64] | None = None,
         luminosity: float | list[float] | npt.NDArray[np.float64] | None = None,
         density: float | list[float] | npt.NDArray[np.float64] | None = None,
@@ -4354,10 +4357,23 @@ class Simulation:
             is then k(s) = k2_elastic + sum of k2_mode / (1 + s relaxation_time), the form of any linear viscoelastic
             body, such as the layered Maxwell models of Gevorgyan, Matsuyama & Ragazzo (2023, MNRAS 523, 1822). One mode
             is the Maxwell body of ``k2_fluid`` and ``relaxation_time``.
+        core_inertia : float or array-like of float, optional
+            Moment of inertia of a spherical fluid core of an orbiting body whose figure responds, per mass times radius
+            squared. The core turns on its own inside the mantle, which alone rotates as a rigid body with the moments
+            ``Ip`` less this, and the two are coupled by friction at their boundary (Ragazzo et al. 2022, CeMDA 134, 10).
+            Default 0, no core.
+        core_friction : float or array-like of float, optional
+            Friction coefficient k_c of the core-mantle boundary per mass times radius squared, in inverse simulation time
+            units: the torque on the core is k_c (w_mantle - w_core). Lunar laser ranging gives the Moon's as K / C times
+            its C / (M R^2) (Williams et al. 2001, JGR 106, 27933). Default 0.
+        core_rot : (3) or (n,3) array-like of float, optional
+            Angular velocity of the core in the inertial frame, in degrees per simulation time unit. By default it starts
+            turning with the mantle.
         frozen_inertia : (3,3) or (n,3,3) array-like of float, optional
             Frozen (fossil) part of the inertia tensor of such a body, per mass times radius squared, in its body frame.
             By default it is worked out at the start as the observed tensor (from ``Ip`` and ``c_lm``) less its
-            equilibrium shape, which is exact for a body in synchronous rotation such as the Moon. NaN leaves it so.
+            response in the steady state of its spin and orbit, which for a body in synchronous rotation such as the Moon
+            holds the mean tide in its frame. NaN leaves it so.
         luminosity : float or array-like of float, optional
             Luminosity of a massive body or the central body, in system units (MU DU**2 / TU**3). A body with a
             positive luminosity is a light source for the radiation forces, which take its position and radius from the
@@ -4465,6 +4481,13 @@ class Simulation:
         rh, nbodies = input_to_array_3d(rh, nbodies)
         vh, nbodies = input_to_array_3d(vh, nbodies)
         rot, nbodies = input_to_array_3d(rot, nbodies)
+        core_rot, nbodies = input_to_array_3d(core_rot, nbodies)
+        core_inertia, nbodies = input_to_array(core_inertia, "f", nbodies)
+        core_friction, nbodies = input_to_array(core_friction, "f", nbodies)
+        if core_inertia is not None and np.any(core_inertia < 0):
+            raise ValueError("core_inertia must be nonnegative")
+        if core_friction is not None and np.any(core_friction < 0):
+            raise ValueError("core_friction must be nonnegative")
         Ip, nbodies = input_to_array_3d(Ip, nbodies)
         rotphase, nbodies = input_to_array(rotphase, "f", nbodies)
         if attitude is not None:
@@ -4598,6 +4621,9 @@ class Simulation:
             "k2_elastic": k2_elastic,
             "relaxation_time": relaxation_time,
             "k2_mode": k2_mode,
+            "core_inertia": core_inertia,
+            "core_friction": core_friction,
+            "core_rot": core_rot,
             "frozen_inertia": frozen_inertia,
             "luminosity": luminosity,
             "nbodies": nbodies,
@@ -4639,6 +4665,9 @@ class Simulation:
         k2_elastic: float | list[float] | npt.NDArray[np.float64] | None = None,
         relaxation_time: float | list[float] | npt.NDArray[np.float64] | None = None,
         k2_mode: list[float] | list[list[float]] | npt.NDArray[np.float64] | None = None,
+        core_inertia: float | list[float] | npt.NDArray[np.float64] | None = None,
+        core_friction: float | list[float] | npt.NDArray[np.float64] | None = None,
+        core_rot: list[float] | list[npt.NDArray[np.float64]] | npt.NDArray[np.float64] | None = None,
         frozen_inertia: list[float] | npt.NDArray[np.float64] | None = None,
         luminosity: float | list[float] | npt.NDArray[np.float64] | None = None,
         *,
@@ -4775,10 +4804,23 @@ class Simulation:
             is then k(s) = k2_elastic + sum of k2_mode / (1 + s relaxation_time), the form of any linear viscoelastic
             body, such as the layered Maxwell models of Gevorgyan, Matsuyama & Ragazzo (2023, MNRAS 523, 1822). One mode
             is the Maxwell body of ``k2_fluid`` and ``relaxation_time``.
+        core_inertia : float or array-like of float, optional
+            Moment of inertia of a spherical fluid core of an orbiting body whose figure responds, per mass times radius
+            squared. The core turns on its own inside the mantle, which alone rotates as a rigid body with the moments
+            ``Ip`` less this, and the two are coupled by friction at their boundary (Ragazzo et al. 2022, CeMDA 134, 10).
+            Default 0, no core.
+        core_friction : float or array-like of float, optional
+            Friction coefficient k_c of the core-mantle boundary per mass times radius squared, in inverse simulation time
+            units: the torque on the core is k_c (w_mantle - w_core). Lunar laser ranging gives the Moon's as K / C times
+            its C / (M R^2) (Williams et al. 2001, JGR 106, 27933). Default 0.
+        core_rot : (3) or (n,3) array-like of float, optional
+            Angular velocity of the core in the inertial frame, in degrees per simulation time unit. By default it starts
+            turning with the mantle.
         frozen_inertia : (3,3) or (n,3,3) array-like of float, optional
             Frozen (fossil) part of the inertia tensor of such a body, per mass times radius squared, in its body frame.
             By default it is worked out at the start as the observed tensor (from ``Ip`` and ``c_lm``) less its
-            equilibrium shape, which is exact for a body in synchronous rotation such as the Moon. NaN leaves it so.
+            response in the steady state of its spin and orbit, which for a body in synchronous rotation such as the Moon
+            holds the mean tide in its frame. NaN leaves it so.
         luminosity : float or array-like of float, optional
             Luminosity of a massive body or the central body, in system units (MU DU**2 / TU**3). A body with a
             positive luminosity is a light source for the radiation forces, which take its position and radius from the
@@ -4848,6 +4890,9 @@ class Simulation:
         k2_elastic = arguments["k2_elastic"]
         relaxation_time = arguments["relaxation_time"]
         k2_mode = arguments["k2_mode"]
+        core_inertia = arguments["core_inertia"]
+        core_friction = arguments["core_friction"]
+        core_rot = arguments["core_rot"]
         frozen_inertia = arguments["frozen_inertia"]
         luminosity = arguments["luminosity"]
         Q = arguments["Q"]
@@ -4949,6 +4994,9 @@ class Simulation:
             k2_elastic=k2_elastic,
             relaxation_time=relaxation_time,
             k2_mode=k2_mode,
+            core_inertia=core_inertia,
+            core_friction=core_friction,
+            core_rot=core_rot,
             frozen_inertia=frozen_inertia,
             Q=Q,
             luminosity=luminosity,
@@ -5322,6 +5370,9 @@ class Simulation:
         k2_elastic: float | list[float] | npt.NDArray[np.float64] | None = None,
         relaxation_time: float | list[float] | npt.NDArray[np.float64] | None = None,
         k2_mode: list[float] | list[list[float]] | npt.NDArray[np.float64] | None = None,
+        core_inertia: float | list[float] | npt.NDArray[np.float64] | None = None,
+        core_friction: float | list[float] | npt.NDArray[np.float64] | None = None,
+        core_rot: list[float] | list[npt.NDArray[np.float64]] | npt.NDArray[np.float64] | None = None,
         frozen_inertia: list[float] | npt.NDArray[np.float64] | None = None,
         luminosity: float | list[float] | npt.NDArray[np.float64] | None = None,
         density: float | list[float] | npt.NDArray[np.float64] | None = None,
@@ -5429,10 +5480,23 @@ class Simulation:
             is then k(s) = k2_elastic + sum of k2_mode / (1 + s relaxation_time), the form of any linear viscoelastic
             body, such as the layered Maxwell models of Gevorgyan, Matsuyama & Ragazzo (2023, MNRAS 523, 1822). One mode
             is the Maxwell body of ``k2_fluid`` and ``relaxation_time``.
+        core_inertia : float or array-like of float, optional
+            Moment of inertia of a spherical fluid core of an orbiting body whose figure responds, per mass times radius
+            squared. The core turns on its own inside the mantle, which alone rotates as a rigid body with the moments
+            ``Ip`` less this, and the two are coupled by friction at their boundary (Ragazzo et al. 2022, CeMDA 134, 10).
+            Default 0, no core.
+        core_friction : float or array-like of float, optional
+            Friction coefficient k_c of the core-mantle boundary per mass times radius squared, in inverse simulation time
+            units: the torque on the core is k_c (w_mantle - w_core). Lunar laser ranging gives the Moon's as K / C times
+            its C / (M R^2) (Williams et al. 2001, JGR 106, 27933). Default 0.
+        core_rot : (3) or (n,3) array-like of float, optional
+            Angular velocity of the core in the inertial frame, in degrees per simulation time unit. By default it starts
+            turning with the mantle.
         frozen_inertia : (3,3) or (n,3,3) array-like of float, optional
             Frozen (fossil) part of the inertia tensor of such a body, per mass times radius squared, in its body frame.
             By default it is worked out at the start as the observed tensor (from ``Ip`` and ``c_lm``) less its
-            equilibrium shape, which is exact for a body in synchronous rotation such as the Moon. NaN leaves it so.
+            response in the steady state of its spin and orbit, which for a body in synchronous rotation such as the Moon
+            holds the mean tide in its frame. NaN leaves it so.
         luminosity : float or array-like of float, optional
             Luminosity of a massive body or the central body, in system units (MU DU**2 / TU**3). A body with a
             positive luminosity is a light source for the radiation forces, which take its position and radius from the
@@ -5460,7 +5524,7 @@ class Simulation:
         vector_dims = ["name", "space"]
         space_coords = np.array(["x", "y", "z"])
 
-        vector_vars = ["rh", "vh", "Ip", "rot"]
+        vector_vars = ["rh", "vh", "Ip", "rot", "core_rot"]
         scalar_vars = [
             "id",
             "a",
@@ -5487,6 +5551,8 @@ class Simulation:
             "tidal_time_lag",
             "k2_fluid",
             "k2_elastic",
+            "core_inertia",
+            "core_friction",
             "Q",
             "luminosity",
         ]
@@ -5497,6 +5563,7 @@ class Simulation:
             "vh",
             "Ip",
             "rot",
+            "core_rot",
             "a",
             "e",
             "inc",
@@ -5887,6 +5954,9 @@ class Simulation:
         k2_elastic: float | list[float] | npt.NDArray[np.float64] | None = None,
         relaxation_time: float | list[float] | npt.NDArray[np.float64] | None = None,
         k2_mode: list[float] | list[list[float]] | npt.NDArray[np.float64] | None = None,
+        core_inertia: float | list[float] | npt.NDArray[np.float64] | None = None,
+        core_friction: float | list[float] | npt.NDArray[np.float64] | None = None,
+        core_rot: list[float] | list[npt.NDArray[np.float64]] | npt.NDArray[np.float64] | None = None,
         frozen_inertia: list[float] | npt.NDArray[np.float64] | None = None,
         luminosity: float | list[float] | npt.NDArray[np.float64] | None = None,
         align_to_central_body_rotation: bool = False,
@@ -6011,10 +6081,23 @@ class Simulation:
             is then k(s) = k2_elastic + sum of k2_mode / (1 + s relaxation_time), the form of any linear viscoelastic
             body, such as the layered Maxwell models of Gevorgyan, Matsuyama & Ragazzo (2023, MNRAS 523, 1822). One mode
             is the Maxwell body of ``k2_fluid`` and ``relaxation_time``.
+        core_inertia : float or array-like of float, optional
+            Moment of inertia of a spherical fluid core of an orbiting body whose figure responds, per mass times radius
+            squared. The core turns on its own inside the mantle, which alone rotates as a rigid body with the moments
+            ``Ip`` less this, and the two are coupled by friction at their boundary (Ragazzo et al. 2022, CeMDA 134, 10).
+            Default 0, no core.
+        core_friction : float or array-like of float, optional
+            Friction coefficient k_c of the core-mantle boundary per mass times radius squared, in inverse simulation time
+            units: the torque on the core is k_c (w_mantle - w_core). Lunar laser ranging gives the Moon's as K / C times
+            its C / (M R^2) (Williams et al. 2001, JGR 106, 27933). Default 0.
+        core_rot : (3) or (n,3) array-like of float, optional
+            Angular velocity of the core in the inertial frame, in degrees per simulation time unit. By default it starts
+            turning with the mantle.
         frozen_inertia : (3,3) or (n,3,3) array-like of float, optional
             Frozen (fossil) part of the inertia tensor of such a body, per mass times radius squared, in its body frame.
             By default it is worked out at the start as the observed tensor (from ``Ip`` and ``c_lm``) less its
-            equilibrium shape, which is exact for a body in synchronous rotation such as the Moon. NaN leaves it so.
+            response in the steady state of its spin and orbit, which for a body in synchronous rotation such as the Moon
+            holds the mean tide in its frame. NaN leaves it so.
         luminosity : float or array-like of float, optional
             Luminosity of a massive body or the central body, in system units (MU DU**2 / TU**3). A body with a
             positive luminosity is a light source for the radiation forces, which take its position and radius from the
@@ -7081,6 +7164,9 @@ class Simulation:
             "k2_elastic",
             "relaxation_time",
             "k2_mode",
+            "core_inertia",
+            "core_friction",
+            "core_rot",
             "Q",
             "luminosity",
             *extensions.pl_state_columns(),

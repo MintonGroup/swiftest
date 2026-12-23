@@ -166,7 +166,7 @@ contains
       !! attitude are untouched.
       implicit none
       ! Internals
-      integer(I4B)              :: i
+      integer(I4B)              :: i, k
       real(DP), dimension(3,3)  :: a
       real(DP), dimension(NDIM) :: w
 
@@ -177,6 +177,13 @@ contains
          do i = 1, pl%nbody
             if (pl%status(i) /= ACTIVE) cycle
             if (.not. rigid_body_has_attitude(pl%attitude(:, i), pl%Ip(:, i))) cycle
+            k = self%figure_index(pl%id(i))
+            if (k > 0) then
+               if (self%figures(k)%core_inertia > 0.0_DP) then
+                  call drift_with_core(i, self%figures(k))
+                  cycle
+               end if
+            end if
             pq = self%figure_principal(pl%id(i))
             a = rigid_body_principal_matrix(pl%attitude(:, i), pq)
             w = matmul(transpose(a), pl%rot(:, i)) * DEG2RAD
@@ -187,6 +194,43 @@ contains
       end associate
 
       return
+
+   contains
+
+      subroutine drift_with_core(i, fig)
+         !! The drift of a body with a fluid core: the friction at the core-mantle boundary over half the step
+         !! (rigid_body_core_friction), the free rotation of the mantle, whose moments are those of the body less the
+         !! core's, while the core keeps its angular velocity, and the friction over the other half. The energy the
+         !! friction takes is booked to the tides.
+         implicit none
+         integer(I4B),          intent(in)    :: i   !! Index of the massive body
+         type(swiftest_figure), intent(inout) :: fig !! Its figure
+         real(DP), dimension(NDIM) :: Im, wc, w
+         real(DP), dimension(3,3)  :: a
+         real(DP)                  :: ke0, ke1
+         integer(I4B)              :: id_tides
+
+         associate(pl => self%pl)
+            Im(:) = pl%Ip(:, i) - fig%core_inertia
+            a = rigid_body_principal_matrix(pl%attitude(:, i), fig%principal)
+            w = matmul(pl%rot(:, i), a) * DEG2RAD
+            wc = matmul(fig%core_rot(:), a) * DEG2RAD
+            ke0 = dot_product(w, Im * w) + fig%core_inertia * dot_product(wc, wc)
+            call rigid_body_core_friction(Im, fig%core_inertia, fig%core_friction, w, wc, dt / 2)
+            fig%core_rot(:) = matmul(a, wc) * RAD2DEG
+            call rigid_body_free_flow_framed(Im, fig%principal, pl%attitude(:, i), w, dt)
+            a = rigid_body_principal_matrix(pl%attitude(:, i), fig%principal)
+            wc = matmul(fig%core_rot(:), a) * DEG2RAD
+            call rigid_body_core_friction(Im, fig%core_inertia, fig%core_friction, w, wc, dt / 2)
+            fig%core_rot(:) = matmul(a, wc) * RAD2DEG
+            pl%rot(:, i) = matmul(a, w) * RAD2DEG
+            ke1 = dot_product(w, Im * w) + fig%core_inertia * dot_product(wc, wc)
+            if (self%ledger_id_tides == 0) self%ledger_id_tides = self%get_ledger_id("tides")
+            id_tides = self%ledger_id_tides
+            if (id_tides > 0) call self%book_ledger(id_tides, dE=0.5_DP * pl%mass(i) * pl%radius(i)**2 * (ke1 - ke0))
+         end associate
+      end subroutine drift_with_core
+
    end procedure swiftest_spin_rigid_drift
 
 

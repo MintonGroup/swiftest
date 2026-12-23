@@ -1399,7 +1399,8 @@ contains
          !! The pair potential energy of the massive bodies, when the caller already knows it. The O(N^2) pair sum is then
          !! skipped, and only the central body terms are computed
       ! Internals
-      integer(I4B) :: i, j, npl
+      integer(I4B) :: i, j, k, npl
+      real(DP) :: core
       real(DP) :: kecb, kerotcb
       real(DP), dimension(self%pl%nbody) :: kepl, kerotpl
       real(DP), dimension(NDIM, self%pl%nbody) :: Lplorbit
@@ -1508,7 +1509,17 @@ contains
                      if (all(pl%attitude(:, i) == 0.0_DP)) cycle
                      rigid_a = rigid_body_principal_matrix(pl%attitude(:, i), nbody_system%figure_principal(pl%id(i)))
                      rigid_w = matmul(transpose(rigid_a), pl%rot(:, i)) * DEG2RAD
-                     call rigid_body_momentum_energy(rigid_a, pl%Ip(:, i), rigid_w, Lplrot(:, i), kerotpl(i))
+                     ! A fluid core turns on its own: the mantle has the moments of the body less the core's
+                     core = 0.0_DP
+                     k = nbody_system%figure_index(pl%id(i))
+                     if (k > 0) core = nbody_system%figures(k)%core_inertia
+                     call rigid_body_momentum_energy(rigid_a, pl%Ip(:, i) - core, rigid_w, Lplrot(:, i), kerotpl(i))
+                     if (core > 0.0_DP) then
+                        associate(wc => nbody_system%figures(k)%core_rot(:))
+                           Lplrot(:, i) = Lplrot(:, i) + core * wc(:) * DEG2RAD
+                           kerotpl(i) = kerotpl(i) + core * dot_product(wc, wc) * DEG2RAD**2
+                        end associate
+                     end if
                      Lplrot(:, i) = pl%mass(i) * pl%radius(i)**2 * Lplrot(:, i)
                      kerotpl(i) = pl%mass(i) * pl%radius(i)**2 * kerotpl(i)
                   end do
@@ -3951,6 +3962,8 @@ contains
             snapshot%figures(i)%id = nbody_system%figures(i)%id
             snapshot%figures(i)%lresponse = nbody_system%figures(i)%lresponse
             if (allocated(nbody_system%figures(i)%viscous)) snapshot%figures(i)%viscous = nbody_system%figures(i)%viscous
+            snapshot%figures(i)%core_inertia = nbody_system%figures(i)%core_inertia
+            snapshot%figures(i)%core_rot(:) = nbody_system%figures(i)%core_rot(:)
             snapshot%figures(i)%equilibrium(:,:) = nbody_system%figures(i)%equilibrium(:,:)
          end do
       end if

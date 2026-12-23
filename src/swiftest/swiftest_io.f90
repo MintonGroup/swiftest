@@ -2535,6 +2535,7 @@ contains
          param%ltp_migration = tmp_param%ltp_migration ! Found in the input: test particles carry a migration timescale
          param%lfigure_response = tmp_param%lfigure_response ! Found in the input: figures that respond (figures.arrows)
          param%nfigure_mode = tmp_param%nfigure_mode
+         param%lfigure_core = tmp_param%lfigure_core
          ! Their deformation is booked to the tides, whose ledger entry must exist before a restart reads its totals
          if (param%lfigure_response .and. param%lenergy) i = self%register_ledger("tides")
          deallocate(tmp_param)

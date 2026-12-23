@@ -41,7 +41,7 @@ contains
       ! Internals
       integer(I4B)                          :: i, j, k, npl, ntp, id_ext, ifig
       real(DP), dimension(3,3)              :: a, inertia
-      real(DP), dimension(NDIM)             :: d, f, dL, dLext, w0, w1, w2, L1, L2, axis
+      real(DP), dimension(NDIM)             :: d, f, dL, dLext, w0, w1, w2, L1, L2, axis, Im
       real(DP)                              :: gmr2, r2, mr2, ke1, ke2, phase
       real(DP), dimension(:,:), allocatable :: rpert
       logical                               :: lany
@@ -166,15 +166,18 @@ contains
                end do
             end if
 
-            ! The torques change the body-frame angular momentum, I_p w, at the fixed attitude
+            ! The torques change the body-frame angular momentum of the mantle, I_m w, at the fixed attitude: the whole body
+            ! unless it has a fluid core, which no torque turns
+            Im(:) = pl%Ip(:, i)
+            if (ifig > 0) Im(:) = Im(:) - self%figures(ifig)%core_inertia
             w0(:) = matmul(pl%rot(:, i), a) * DEG2RAD ! A^T rot, in the principal frame
-            w1(:) = w0(:) + matmul(dL, a) / pl%Ip(:, i)
-            w2(:) = w1(:) + matmul(dLext, a) / pl%Ip(:, i)
+            w1(:) = w0(:) + matmul(dL, a) / Im(:)
+            w2(:) = w1(:) + matmul(dLext, a) / Im(:)
             pl%rot(:, i) = matmul(a, w2) * RAD2DEG
             if ((id_ext > 0) .and. any(dLext(:) /= 0.0_DP)) then
                mr2 = pl%mass(i) * r2
-               call rigid_body_momentum_energy(a, pl%Ip(:, i), w1, L1, ke1)
-               call rigid_body_momentum_energy(a, pl%Ip(:, i), w2, L2, ke2)
+               call rigid_body_momentum_energy(a, Im, w1, L1, ke1)
+               call rigid_body_momentum_energy(a, Im, w2, L2, ke2)
                call self%book_ledger(id_ext, dE=0.5_DP * mr2 * (ke2 - ke1), dL=mr2 * (L2 - L1))
             end if
          end do
@@ -428,6 +431,15 @@ contains
                   call start_response(fig, swiftest_figure_equilibrium(self, i, rpert), &
                                       steady_modes(fig, a, pl%rot(:, i) * DEG2RAD, pl%Gmass(i), pl%radius(i), d, v, gsrc), &
                                       self%t, pl%Ip(:, i), fig%principal, tensor)
+                  ! A fluid core starts turning with the mantle unless its spin was given
+                  if (fig%core_inertia >= minval(pl%Ip(:, i))) then
+                     write(*,*) "Error: the fluid core of body ", pl%id(i), " has core_inertia at least its smallest moment"
+                     call base_util_exit(FAILURE, param%display_unit)
+                  end if
+                  if ((fig%core_inertia > 0.0_DP) .and. (.not. fig%lcore_rot)) then
+                     fig%core_rot(:) = pl%rot(:, i)
+                     fig%lcore_rot = .true.
+                  end if
                end associate
             end do
          end if
@@ -555,16 +567,17 @@ contains
                eq = swiftest_figure_equilibrium(self, i, rpert)
                call respond(fig, eq, self%t, tensor0, tensor)
 
-               ! The new tensor at the same attitude and spin angular momentum
+               ! The new tensor at the same attitude and spin angular momentum of the mantle (the whole body unless it has a
+               ! fluid core, which keeps its own)
                om0(:) = pl%rot(:, i) * DEG2RAD
                a = rigid_body_principal_matrix(pl%attitude(:, i), fig%principal)
                inertia0 = rigid_body_inertia(a, pl%Ip(:, i))
                w0(:) = matmul(pl%rot(:, i), a) * DEG2RAD
-               L(:) = matmul(a, pl%Ip(:, i) * w0(:))
+               L(:) = matmul(a, (pl%Ip(:, i) - fig%core_inertia) * w0(:))
                call rigid_body_principal_axes(tensor, pl%Ip(:, i), fig%principal)
                a = rigid_body_principal_matrix(pl%attitude(:, i), fig%principal)
                inertia1 = rigid_body_inertia(a, pl%Ip(:, i))
-               w1(:) = matmul(L, a) / pl%Ip(:, i)
+               w1(:) = matmul(L, a) / (pl%Ip(:, i) - fig%core_inertia)
                pl%rot(:, i) = matmul(a, w1) * RAD2DEG
 
                if (id_tides > 0) then

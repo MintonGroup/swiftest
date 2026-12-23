@@ -942,6 +942,80 @@ def test_a_figure_that_starts_in_its_steady_state_stays_there(tmp_path):
     assert np.abs(Ip - Ip[0]).max() < 1e-2 * gap
 
 
+def _core_moon_sim(simdir, tstop=1.0, core_rot=None, core_friction=2.0, **kwargs):
+    """
+    An axisymmetric moon in a circular orbit spinning about its polar axis at twice its mean motion, whose figure responds
+    weakly, with a fluid core of a tenth of its moment of inertia coupled to the mantle by friction.
+    """
+    sim = swiftest.Simulation(
+        simdir=simdir, integrator="whm", DU="AU", TU="y", MU="Msun", tstop=tstop, dt=0.002, tstep_out=0.05,
+        general_relativity=False, rotation=True, compute_conservation_values=True, verbose=False, **kwargs,
+    )  # fmt: skip
+    mass, radius = 1e-6, 1e-3
+    n = np.sqrt(sim.GU * (1 + mass))
+    sim.add_body(name="Primary", mass=1.0, radius=5e-3, rh=[0.0, 0.0, 0.0], vh=[0.0, 0.0, 0.0])
+    sim.add_body(
+        name="Moon", mass=mass, radius=radius, rh=[1.0, 0.0, 0.0], vh=[0.0, n, 0.0], rot=[0.0, 0.0, np.degrees(2 * n)],
+        Ip=[0.39, 0.39, 0.4], attitude=[1.0, 0.0, 0.0, 0.0], k2_fluid=1e-3, relaxation_time=0.01, core_inertia=0.04,
+        core_friction=core_friction, core_rot=core_rot,
+    )  # fmt: skip
+    sim.run()
+    return sim, n
+
+
+def test_a_fluid_core_spins_up_with_the_mantle_by_friction(tmp_path):
+    """
+    A core at rest inside a mantle spinning about its polar axis takes up the spin by the friction at their boundary
+    (Ragazzo et al. 2022, Eq. 3.19): the difference of their angular velocities decays at the rate k_c (1 / I_m + 1 / c),
+    while the total angular momentum, I_m w_m + c w_c, stays the same.
+    """
+    sim, n = _core_moon_sim(tmp_path, core_rot=[0.0, 0.0, 0.0])
+    moon = sim.to_xarray("data").sel(name="Moon")
+    t = moon.time.values
+    wm = moon.rot.values[:, 2]
+    wc = moon.core_rot.values[:, 2]
+    assert moon.core_inertia.item() == 0.04
+    Im, c = 0.4 - 0.04, 0.04
+    rate = 2.0 * (1 / Im + 1 / c)
+    # Late on the core lags the slow tidal despinning of the mantle by a little
+    np.testing.assert_allclose(wm - wc, (wm[0] - wc[0]) * np.exp(-rate * t), rtol=0, atol=1e-6 * (wm[0] - wc[0]))
+    total = Im * wm + c * wc  # less the small exchange with the orbit by the weak tides
+    np.testing.assert_allclose(total, total[0], rtol=1e-5)
+
+
+def test_the_friction_of_a_core_keeps_angular_momentum_and_books_its_energy_to_the_tides(tmp_path):
+    """The friction exchanges angular momentum within the body and dissipates the energy of their differential rotation."""
+    sim, n = _core_moon_sim(tmp_path, core_rot=[0.0, 0.0, 0.0])
+    cons = sim.conservation
+    L = sum(np.column_stack([np.asarray(cons[name][c]) for c in "xyz"]) for name in ("L_orbit", "L_rot"))
+    assert np.abs(L - L[0]).max() < 1e-12 * np.linalg.norm(L[0])
+    led = sim.ledger
+    tides = np.asarray(led[led.name == "tides"].E)
+    Im, c, w0 = 0.36, 0.04, 2 * n
+    lost = 0.5 * 1e-6 * 1e-3**2 * Im * c / (Im + c) * w0**2  # the energy of the differential rotation, all of it lost
+    assert tides[-1] == pytest.approx(-lost, rel=1e-3)
+    assert abs(np.asarray(cons["dE_numerical"])[-1]) < 1e-4 * lost
+
+
+def test_a_restart_with_a_fluid_core_is_exact(tmp_path):
+    """The angular velocity of the core is saved with each frame, and a restart takes the same steps."""
+    full, _ = _core_moon_sim(tmp_path / "full", core_rot=[0.0, 0.0, 0.0], tstop=0.5)
+    restart = swiftest.Simulation(simdir=tmp_path / "full", read_data=True, verbose=False)
+    restart.run(restart_from=4)
+    a = full.to_xarray("data")
+    b = restart.to_xarray("data")
+    for var in ("rh", "rot", "Ip", "attitude", "core_rot"):
+        np.testing.assert_array_equal(b[var].values[..., -1, :], a[var].values[..., -1, :])
+
+
+def test_only_an_orbiting_body_whose_figure_responds_has_a_core(tmp_path):
+    sim = swiftest.Simulation(simdir=tmp_path, rotation=True, verbose=False)
+    sim.add_body(name="Sun", mass=1.0, radius=0.005, rh=[0.0, 0.0, 0.0], vh=[0.0, 0.0, 0.0])
+    sim.add_body(name="Moon", mass=1e-6, radius=1e-3, a=1.0, attitude=[1.0, 0.0, 0.0, 0.0], core_inertia=0.04)
+    with pytest.raises(ValueError, match="core"):
+        sim.save()
+
+
 # --- A central body whose figure responds (#291) ---
 
 
