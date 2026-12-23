@@ -162,7 +162,7 @@ contains
       !!
       !! Free rigid-body rotation over dt of the massive bodies that have an attitude (pl%attitude nonzero): the exact torque-free
       !! flow (rigid_body_free_flow), the drift of the Lie-Poisson splitting whose kicks are the torques. pl%rot is the
-      !! angular velocity in the inertial frame, which the flow takes into the body frame and back. Bodies without an
+      !! angular velocity in the inertial frame, which the flow takes into the principal frame and back. Bodies without an
       !! attitude are untouched.
       implicit none
       ! Internals
@@ -170,16 +170,21 @@ contains
       real(DP), dimension(3,3)  :: a
       real(DP), dimension(NDIM) :: w
 
-      if (.not. allocated(pl%attitude)) return
-      do i = 1, pl%nbody
-         if (pl%status(i) /= ACTIVE) cycle
-         if (.not. rigid_body_has_attitude(pl%attitude(:, i), pl%Ip(:, i))) cycle
-         a = rigid_body_quat_to_matrix(pl%attitude(:, i))
-         w = matmul(transpose(a), pl%rot(:, i)) * DEG2RAD
-         call rigid_body_free_flow(pl%Ip(:, i), pl%attitude(:, i), w, dt)
-         a = rigid_body_quat_to_matrix(pl%attitude(:, i))
-         pl%rot(:, i) = matmul(a, w) * RAD2DEG
-      end do
+      real(DP), dimension(4)    :: pq
+
+      associate(pl => self%pl)
+         if (.not. allocated(pl%attitude)) return
+         do i = 1, pl%nbody
+            if (pl%status(i) /= ACTIVE) cycle
+            if (.not. rigid_body_has_attitude(pl%attitude(:, i), pl%Ip(:, i))) cycle
+            pq = self%figure_principal(pl%id(i))
+            a = rigid_body_principal_matrix(pl%attitude(:, i), pq)
+            w = matmul(transpose(a), pl%rot(:, i)) * DEG2RAD
+            call rigid_body_free_flow_framed(pl%Ip(:, i), pq, pl%attitude(:, i), w, dt)
+            a = rigid_body_principal_matrix(pl%attitude(:, i), pq)
+            pl%rot(:, i) = matmul(a, w) * RAD2DEG
+         end do
+      end associate
 
       return
    end procedure swiftest_spin_rigid_drift

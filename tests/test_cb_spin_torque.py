@@ -18,13 +18,20 @@ takes the opposite torque, so the spin axis, and with it the axis of the field, 
 
 from __future__ import annotations
 
+import sys
 import tempfile
 import unittest
+from pathlib import Path
 
 import numpy as np
 from scipy.spatial.transform import Rotation
 
 import swiftest
+
+sys.path.insert(0, str(Path(__file__).parent))
+from rigid_body_reference import c_lm_from_tensor, quat_matrix, quat_mul  # noqa: E402
+
+P_FRAME = np.array([0.95, 0.1, -0.2, 0.15]) / np.linalg.norm([0.95, 0.1, -0.2, 0.15])  # principal frame in the body frame
 
 CB_RADIUS = 0.01  # AU
 J2 = 1.0e-2
@@ -86,7 +93,7 @@ def _attitude(Q, Ip=None):
 
 
 def _run(simdir, field="j2", integrator="symba", dt=2e-4, tstop=0.5, Q=TILT, C22=0.0, spin=True, attitude=None, Ip=None,
-         S22=0.0, massive=True):  # fmt: skip
+         S22=0.0, massive=True, c_lm=None):  # fmt: skip
     """
     Moons around an oblate central body whose spin is Q times the z axis; the moons' orbits are rotated by Q too. With an
     attitude the central body rotates as a rigid body with principal moments Ip (#291). Without massive moons they are
@@ -120,7 +127,9 @@ def _run(simdir, field="j2", integrator="symba", dt=2e-4, tstop=0.5, Q=TILT, C22
     }
     if attitude is not None:
         cb["attitude"] = attitude
-    if field == "j2":
+    if c_lm is not None:
+        cb["c_lm"] = c_lm
+    elif field == "j2":
         cb["j2rp2"] = J2 * CB_RADIUS**2
     else:
         c_lm = np.zeros((2, 3, 3))
@@ -350,6 +359,24 @@ class TestOrientedCentralBody(unittest.TestCase):
                 r_spin = _final_rh(_run(d0, **kwargs))
                 r_attitude = _final_rh(_run(d1, attitude=_attitude(TILT), **kwargs))
                 np.testing.assert_allclose(r_attitude, r_spin, rtol=0, atol=1e-12 * np.abs(r_spin).max())
+
+    def test_a_field_in_a_turned_body_frame_turns_the_central_body_as_its_principal_frame(self):
+        """
+        A central body whose field is given in a body frame turned from its principal frame moves its moons, and turns,
+        as the same body with its field in the principal frame: the field sets the inertia tensor and its frame.
+        """
+        ip = np.array([0.30, 0.31, 0.33])
+        pmat = quat_matrix(P_FRAME)
+        q_principal = _attitude(TILT @ _rotation_matrix([1.0, 0.0, 0.0], np.radians(5.0)))
+        q_body = quat_mul(q_principal, P_FRAME * [1.0, -1.0, -1.0, -1.0])
+        with tempfile.TemporaryDirectory() as d0, tempfile.TemporaryDirectory() as d1:
+            kwargs = {"integrator": "whm", "tstop": 0.1, "Ip": [0.2, 0.2, ip[2]]}
+            a = _run(d0, attitude=q_principal, c_lm=c_lm_from_tensor(np.diag(ip)), **kwargs)
+            b = _run(d1, attitude=q_body, c_lm=c_lm_from_tensor(pmat @ np.diag(ip) @ pmat.T), **kwargs)
+            np.testing.assert_allclose(_final_rh(b), _final_rh(a), rtol=0, atol=1e-12 * np.abs(_final_rh(a)).max())
+            qa = a.to_xarray("data").attitude.sel(name="CB").values[-1]
+            qb = b.to_xarray("data").attitude.sel(name="CB").values[-1]
+            np.testing.assert_allclose(quat_matrix(qb) @ pmat, quat_matrix(qa), rtol=0, atol=1e-11)
 
     def test_tumbling_triaxial_central_body_conserves_angular_momentum_and_energy_converges(self):
         """

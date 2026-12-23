@@ -1464,7 +1464,7 @@ contains
                ! A central body with an attitude has its full inertia tensor, whose energy depends on how the body is
                ! turned, so its whole spin energy is here and none is left out (see swiftest_nbody_system%ke_rot_cb0)
                nbody_system%ke_rot_cb0 = 0.0_DP
-               rigid_a = rigid_body_quat_to_matrix(cb%attitude)
+               rigid_a = rigid_body_principal_matrix(cb%attitude, cb%principal)
                rigid_w = matmul(transpose(rigid_a), cb%rot(:)) * DEG2RAD
                call rigid_body_momentum_energy(rigid_a, cb%Ip, rigid_w, Lcbrot, kerotcb)
                Lcbrot(:) = cb%mass * cb%radius**2 * Lcbrot(:)
@@ -1500,12 +1500,13 @@ contains
                      kerotpl(i) = pl%mass(i) * pl%Ip(3, i) * pl%radius(i)**2 * dot_product(pl%rot(:, i), pl%rot(:, i)) * DEG2RAD**2
                   end if
                end do
-               ! A body with an attitude has the full inertia tensor A diag(Ip) A^T in the inertial frame
+               ! A body with an attitude has the full inertia tensor A diag(Ip) A^T in the inertial frame, with A the
+               ! rotation from its principal frame
                if (allocated(pl%attitude)) then
                   do i = 1, npl
                      if (.not. pl%lmask(i)) cycle
                      if (all(pl%attitude(:, i) == 0.0_DP)) cycle
-                     rigid_a = rigid_body_quat_to_matrix(pl%attitude(:, i))
+                     rigid_a = rigid_body_principal_matrix(pl%attitude(:, i), nbody_system%figure_principal(pl%id(i)))
                      rigid_w = matmul(transpose(rigid_a), pl%rot(:, i)) * DEG2RAD
                      call rigid_body_momentum_energy(rigid_a, pl%Ip(:, i), rigid_w, Lplrot(:, i), kerotpl(i))
                      Lplrot(:, i) = pl%mass(i) * pl%radius(i)**2 * Lplrot(:, i)

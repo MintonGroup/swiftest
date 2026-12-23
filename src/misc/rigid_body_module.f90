@@ -31,7 +31,8 @@ module rigid_body
    private
    public :: rigid_body_free_flow, rigid_body_quat_to_matrix, rigid_body_matrix_to_quat, rigid_body_quat_mul, &
              rigid_body_axis_quat, rigid_body_momentum_energy, rigid_body_has_attitude, rigid_body_inertia, &
-             rigid_body_figure_field, rigid_body_figure_potential
+             rigid_body_figure_field, rigid_body_figure_potential, rigid_body_principal_matrix, rigid_body_free_flow_framed, &
+             rigid_body_stokes_inertia, rigid_body_principal_axes
 
 contains
 
@@ -100,6 +101,181 @@ contains
 
       return
    end function rigid_body_inertia
+
+
+   pure function rigid_body_principal_matrix(q, pq) result(a)
+      !! author: David A. Minton
+      !!
+      !! The rotation matrix from a body's principal frame to the inertial frame, $E(q) E(p)$, from the attitude q of its
+      !! body frame and the attitude p of its principal frame in the body frame (zero when the two frames are the same)
+      implicit none
+      ! Arguments
+      real(DP), dimension(4), intent(in) :: q  !! Attitude quaternion of the body frame
+      real(DP), dimension(4), intent(in) :: pq !! Quaternion of the principal frame in the body frame, zero if the same
+      ! Result
+      real(DP), dimension(3,3)           :: a
+
+      if (all(pq(:) == 0.0_DP)) then
+         a = rigid_body_quat_to_matrix(q)
+      else
+         a = rigid_body_quat_to_matrix(rigid_body_quat_mul(q, pq))
+      end if
+
+      return
+   end function rigid_body_principal_matrix
+
+
+   pure subroutine rigid_body_free_flow_framed(Ip, pq, q, omega, dt)
+      !! author: David A. Minton
+      !!
+      !! The torque-free flow (rigid_body_free_flow) of a body whose attitude q is that of a body frame in which the
+      !! principal frame has the attitude pq (zero when the two frames are the same)
+      implicit none
+      ! Arguments
+      real(DP), dimension(3), intent(in)    :: Ip    !! Principal moments of inertia, per $m R^2$
+      real(DP), dimension(4), intent(in)    :: pq    !! Quaternion of the principal frame in the body frame, or zero
+      real(DP), dimension(4), intent(inout) :: q     !! Attitude quaternion of the body frame
+      real(DP), dimension(3), intent(inout) :: omega !! Angular velocity in the principal frame
+      real(DP),               intent(in)    :: dt    !! Time step
+      ! Internals
+      real(DP), dimension(4) :: qp
+
+      if (all(pq(:) == 0.0_DP)) then
+         call rigid_body_free_flow(Ip, q, omega, dt)
+         return
+      end if
+      qp = rigid_body_quat_mul(q, pq)
+      call rigid_body_free_flow(Ip, qp, omega, dt)
+      q = rigid_body_quat_mul(qp, [pq(1), -pq(2:4)])
+      q = q / norm2(q)
+
+      return
+   end subroutine rigid_body_free_flow_framed
+
+
+   pure function rigid_body_stokes_inertia(c2) result(inertia)
+      !! author: David A. Minton
+      !!
+      !! The traceless part of the inertia tensor, per $m R^2$ in the body frame, given by the unnormalized degree-2
+      !! gravity coefficients (C20, C21, S21, C22, S22) with reference radius R (MacCullagh's formula, e.g. Lambeck 1980):
+      !! $I_{11} = C_{20}/3 - 2 C_{22}$, $I_{22} = C_{20}/3 + 2 C_{22}$, $I_{33} = -2 C_{20}/3$, $I_{12} = -2 S_{22}$,
+      !! $I_{13} = -C_{21}$, $I_{23} = -S_{21}$. The mean moment, which the field does not fix, is added to its diagonal.
+      implicit none
+      ! Arguments
+      real(DP), dimension(5), intent(in) :: c2      !! C20, C21, S21, C22, S22, unnormalized
+      ! Result
+      real(DP), dimension(3,3)           :: inertia
+
+      inertia(1, 1) = c2(1) / 3 - 2 * c2(4)
+      inertia(2, 2) = c2(1) / 3 + 2 * c2(4)
+      inertia(3, 3) = -2 * c2(1) / 3
+      inertia(1, 2) = -2 * c2(5)
+      inertia(1, 3) = -c2(2)
+      inertia(2, 3) = -c2(3)
+      inertia(2, 1) = inertia(1, 2)
+      inertia(3, 1) = inertia(1, 3)
+      inertia(3, 2) = inertia(2, 3)
+
+      return
+   end function rigid_body_stokes_inertia
+
+
+   pure subroutine rigid_body_principal_axes(inertia, Ip, pq)
+      !! author: David A. Minton
+      !!
+      !! The principal moments and axes of a symmetric inertia tensor given in the body frame, by cyclic Jacobi rotations
+      !! (Golub & Van Loan, Matrix Computations, Sec. 8.5). Each axis is labeled by the body axis it is closest to and
+      !! points along it, so that a diagonal tensor gives its own diagonal and no rotation (pq zero); otherwise pq is the
+      !! quaternion of the principal frame in the body frame.
+      implicit none
+      ! Arguments
+      real(DP), dimension(3,3), intent(in)  :: inertia !! Symmetric inertia tensor in the body frame
+      real(DP), dimension(3),   intent(out) :: Ip      !! Principal moments
+      real(DP), dimension(4),   intent(out) :: pq      !! Quaternion of the principal frame in the body frame, or zero
+      ! Internals
+      real(DP), dimension(3,3) :: m, v, vs
+      real(DP)                 :: theta, t, c, s, off, scale
+      integer(I4B)             :: sweep, p, r, k, j
+      integer(I4B), dimension(3) :: label
+      logical, dimension(3)    :: lfree
+
+      m = inertia
+      v = 0.0_DP
+      do k = 1, 3
+         v(k, k) = 1.0_DP
+      end do
+      scale = sqrt(sum(m**2))
+      do sweep = 1, 50
+         off = m(1, 2)**2 + m(1, 3)**2 + m(2, 3)**2
+         if (off <= (epsilon(1.0_DP) * scale)**2 * 1e-4_DP) exit
+         do p = 1, 2
+            do r = p + 1, 3
+               if (m(p, r) == 0.0_DP) cycle
+               theta = (m(r, r) - m(p, p)) / (2 * m(p, r))
+               t = sign(1.0_DP, theta) / (abs(theta) + sqrt(theta**2 + 1))
+               c = 1 / sqrt(t**2 + 1)
+               s = t * c
+               call rotate(m, v, p, r, c, s)
+            end do
+         end do
+      end do
+
+      ! Label each principal axis by the body axis it is closest to
+      lfree(:) = .true.
+      do k = 1, 3
+         j = maxloc(abs(v(k, :)), dim=1, mask=lfree)
+         label(k) = j
+         lfree(j) = .false.
+      end do
+      do k = 1, 3
+         vs(:, k) = v(:, label(k))
+         if (vs(k, k) < 0.0_DP) vs(:, k) = -vs(:, k)
+         Ip(k) = m(label(k), label(k))
+      end do
+      ! A right-handed frame
+      if (dot_product(vs(:, 3), [vs(2, 1) * vs(3, 2) - vs(3, 1) * vs(2, 2), vs(3, 1) * vs(1, 2) - vs(1, 1) * vs(3, 2), &
+                                 vs(1, 1) * vs(2, 2) - vs(2, 1) * vs(1, 2)]) < 0.0_DP) vs(:, 3) = -vs(:, 3)
+      if (all(vs(1, 2:3) == 0.0_DP) .and. all(vs(2, [1, 3]) == 0.0_DP) .and. all(vs(3, 1:2) == 0.0_DP)) then
+         pq(:) = 0.0_DP
+      else
+         pq = rigid_body_matrix_to_quat(vs)
+      end if
+
+      return
+
+   contains
+
+      pure subroutine rotate(m, v, p, r, c, s)
+         !! Apply the Jacobi rotation in the (p, r) plane that zeroes m(p, r), and accumulate it in v
+         implicit none
+         real(DP), dimension(3,3), intent(inout) :: m, v
+         integer(I4B),             intent(in)    :: p, r
+         real(DP),                 intent(in)    :: c, s
+         real(DP), dimension(3) :: mp, mr
+         real(DP)               :: app, arr, apr
+
+         app = m(p, p)
+         arr = m(r, r)
+         apr = m(p, r)
+         mp(:) = m(:, p)
+         mr(:) = m(:, r)
+         m(:, p) = c * mp(:) - s * mr(:)
+         m(:, r) = s * mp(:) + c * mr(:)
+         m(p, :) = m(:, p)
+         m(r, :) = m(:, r)
+         m(p, p) = c**2 * app - 2 * c * s * apr + s**2 * arr
+         m(r, r) = s**2 * app + 2 * c * s * apr + c**2 * arr
+         m(p, r) = 0.0_DP
+         m(r, p) = 0.0_DP
+         mp(:) = v(:, p)
+         mr(:) = v(:, r)
+         v(:, p) = c * mp(:) - s * mr(:)
+         v(:, r) = s * mp(:) + c * mr(:)
+
+         return
+      end subroutine rotate
+
+   end subroutine rigid_body_principal_axes
 
 
    pure function rigid_body_figure_field(inertia, d) result(f)

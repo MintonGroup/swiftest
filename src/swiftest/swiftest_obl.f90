@@ -389,7 +389,7 @@ contains
       w(:) = 0.0_DP
       mr2 = cb%mass * cb%radius**2
       if (mr2 <= 0.0_DP .or. any(cb%Ip(:) <= 0.0_DP)) return
-      w(:) = matmul(cb%L0(:) + cb%dL(:), rigid_body_quat_to_matrix(cb%attitude)) / (mr2 * cb%Ip(:))
+      w(:) = matmul(cb%L0(:) + cb%dL(:), rigid_body_principal_matrix(cb%attitude, cb%principal)) / (mr2 * cb%Ip(:))
 
       return
    end function cb_body_spin
@@ -414,7 +414,7 @@ contains
       q(:) = self%attitude(:)
       if ((t == self%attitude_t) .or. (.not. self%is_rigid())) return
       w(:) = cb_body_spin(self)
-      call rigid_body_free_flow(self%Ip, q, w, t - self%attitude_t)
+      call rigid_body_free_flow_framed(self%Ip, self%principal, q, w, t - self%attitude_t)
 
       return
    end function swiftest_obl_cb_attitude_at
@@ -454,19 +454,13 @@ contains
       real(DP),                  intent(in)  :: phase_spin !! Rotation phase without an attitude (degrees)
       real(DP), dimension(NDIM), intent(out) :: axis       !! Pole of the field (any units)
       real(DP),                  intent(out) :: phase      !! Rotation phase from the node of the equator (degrees)
-      ! Internals
-      real(DP), dimension(NDIM, NDIM) :: a
-      real(DP), dimension(NDIM)       :: node
 
       if (.not. self%is_rigid()) then
          axis(:) = axis_spin(:)
          phase = phase_spin
          return
       end if
-      a = rigid_body_quat_to_matrix(self%attitude_at(t))
-      axis(:) = a(:, 3)
-      node(:) = swiftest_drift_equator_node(axis)
-      phase = modulo(atan2(dot_product(axis .cross. node, a(:, 1)), dot_product(node, a(:, 1))) * RAD2DEG, 360.0_DP)
+      call swiftest_figure_frame(rigid_body_quat_to_matrix(self%attitude_at(t)), axis, phase)
 
       return
    end subroutine swiftest_obl_cb_field_frame
@@ -491,7 +485,7 @@ contains
       ! A central body with an attitude has its full inertia tensor. The attitude is tested here rather than through
       ! is_rigid, as this runs in every kick of the small-system fast path, where a call costs
       if (any(cb%attitude(:) /= 0.0_DP)) then
-         cb%rot(:) = matmul(rigid_body_quat_to_matrix(cb%attitude), cb_body_spin(cb)) * RAD2DEG
+         cb%rot(:) = matmul(rigid_body_principal_matrix(cb%attitude, cb%principal), cb_body_spin(cb)) * RAD2DEG
          return
       end if
       Icb = cb%Ip(3) * cb%mass * cb%radius**2

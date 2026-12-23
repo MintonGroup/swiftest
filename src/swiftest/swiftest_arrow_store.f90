@@ -1333,58 +1333,164 @@ contains
    end subroutine build_enc_tp_schema
 
 
-   subroutine write_c_lm_arrow(filepath, c_lm)
+   subroutine write_c_lm_arrow(filepath, c_lm, figures)
       !! author: David A. Minton
       !!
-      !! Writes the central body's spherical harmonic coefficients to an Arrow stream with one row per (sign, l, m)
-      !! entry. Nothing is written when `c_lm` is empty.
+      !! Writes spherical harmonic coefficients to an Arrow stream with one row per (sign, l, m) entry: those of the central
+      !! body (c_lm), or those of the massive bodies with a field (figures), with the body's id on each row. Nothing is
+      !! written when there are none.
       implicit none
       character(len=*), intent(in) :: filepath
          !! Path of the output stream file
-      real(DP), dimension(:,:,:), intent(in) :: c_lm
-         !! Spherical harmonic coefficients, indexed (m + 1, l + 1, sign index)
+      real(DP), dimension(:,:,:), intent(in), optional :: c_lm
+         !! Spherical harmonic coefficients of the central body, indexed (m + 1, l + 1, sign index)
+      type(swiftest_figure), dimension(:), intent(in), optional :: figures
+         !! Fields of the massive bodies
       type(arrow_schema) :: schema
       type(arrow_writer) :: writer
-      integer(I4B) :: m_max, l_max, nsign, im, il, isgn, idx
+      integer(I4B) :: k, ncols, idx
       integer(I8B) :: nrows
-      integer(I4B), dimension(:), allocatable :: sign_col, l_col, m_col
+      integer(I4B), dimension(:), allocatable :: id_col, sign_col, l_col, m_col
       real(DP), dimension(:), allocatable :: val_col
 
-      m_max = size(c_lm, 1)
-      l_max = size(c_lm, 2)
-      nsign = size(c_lm, 3)
-      nrows = int(m_max, I8B) * int(l_max, I8B) * int(nsign, I8B)
+      nrows = 0_I8B
+      if (present(c_lm)) nrows = size(c_lm, kind=I8B)
+      if (present(figures)) then
+         do k = 1, size(figures)
+            nrows = nrows + size(figures(k)%c_lm, kind=I8B)
+         end do
+      end if
       if (nrows <= 0_I8B) return
 
-      allocate(sign_col(nrows), l_col(nrows), m_col(nrows), val_col(nrows))
+      allocate(id_col(nrows), sign_col(nrows), l_col(nrows), m_col(nrows), val_col(nrows))
       idx = 0
-      do isgn = 1, nsign
-         do il = 1, l_max
-            do im = 1, m_max
-               idx = idx + 1
-               sign_col(idx) = isgn
-               l_col(idx)    = il - 1
-               m_col(idx)    = im - 1
-               val_col(idx)  = c_lm(im, il, isgn)
-            end do
+      if (present(c_lm)) call add_rows(c_lm, 0)
+      if (present(figures)) then
+         do k = 1, size(figures)
+            call add_rows(figures(k)%c_lm, figures(k)%id)
          end do
-      end do
+      end if
 
-      call schema%init(4_I4B, "write_c_lm_arrow")
+      ncols = merge(5_I4B, 4_I4B, present(figures))
+      call schema%init(ncols, "write_c_lm_arrow")
       call schema%set_col(1_I4B, "sign_idx", ARROW_INT32)
       call schema%set_col(2_I4B, "l",        ARROW_INT32)
       call schema%set_col(3_I4B, "m",        ARROW_INT32)
       call schema%set_col(4_I4B, "c_lm",     ARROW_FLOAT64)
+      if (present(figures)) call schema%set_col(5_I4B, "id", ARROW_INT32)
       call writer%open(filepath, schema, lappend=.false., call_identifier="write_c_lm_arrow")
       call writer%begin_batch(nrows, "write_c_lm_arrow")
       call writer%set_col(1_I4B, sign_col, "write_c_lm_arrow")
       call writer%set_col(2_I4B, l_col,    "write_c_lm_arrow")
       call writer%set_col(3_I4B, m_col,    "write_c_lm_arrow")
       call writer%set_col(4_I4B, val_col,  "write_c_lm_arrow")
+      if (present(figures)) call writer%set_col(5_I4B, id_col, "write_c_lm_arrow")
       call writer%write_batch("write_c_lm_arrow")
       call writer%close("write_c_lm_arrow")
       call schema%destroy()
+
+   contains
+
+      subroutine add_rows(c, id)
+         !! Append the rows of one set of coefficients
+         implicit none
+         real(DP), dimension(:,:,:), intent(in) :: c  !! Coefficients, indexed (m + 1, l + 1, sign index)
+         integer(I4B),               intent(in) :: id !! Identifier of the body
+         integer(I4B) :: im, il, isgn
+
+         do isgn = 1, size(c, 3)
+            do il = 1, size(c, 2)
+               do im = 1, size(c, 1)
+                  idx = idx + 1
+                  id_col(idx)   = id
+                  sign_col(idx) = isgn
+                  l_col(idx)    = il - 1
+                  m_col(idx)    = im - 1
+                  val_col(idx)  = c(im, il, isgn)
+               end do
+            end do
+         end do
+      end subroutine add_rows
+
    end subroutine write_c_lm_arrow
+
+
+   subroutine read_pl_c_lm_arrow(filepath, nbody_system)
+      !! author: David A. Minton
+      !!
+      !! Reads the spherical harmonic coefficients of the massive bodies with a field from an Arrow stream written by
+      !! `write_c_lm_arrow` with figures (#291): one set per body id. Leaves the system without any if the file does not
+      !! exist.
+      implicit none
+      character(len=*), intent(in) :: filepath
+         !! Path of the stream file
+      class(swiftest_nbody_system), intent(inout) :: nbody_system
+         !! Swiftest nbody system object that receives the fields
+      type(arrow_reader) :: reader
+      logical :: lexists
+      integer(I8B) :: nbatches, nrows, b, r
+      integer(I4B) :: ncols, k, nfig
+      integer(I4B), dimension(:), allocatable :: id_col, sign_col, l_col, m_col, ids, lmax
+      real(DP), dimension(:), allocatable :: val_col
+
+      if (allocated(nbody_system%figures)) deallocate(nbody_system%figures)
+      inquire(file=filepath, exist=lexists)
+      if (.not. lexists) return
+      call reader%open(filepath, nbatches, ncols, "read_pl_c_lm_arrow")
+
+      ! The ids, and the size of each one's set
+      nfig = 0
+      allocate(ids(0), lmax(0))
+      do b = 1_I8B, nbatches
+         call reader%read_batch(b, nrows, "read_pl_c_lm_arrow")
+         if (nrows <= 0_I8B) cycle
+         allocate(id_col(nrows), l_col(nrows), m_col(nrows))
+         call reader%get_col("id", id_col, "read_pl_c_lm_arrow")
+         call reader%get_col("l",  l_col,  "read_pl_c_lm_arrow")
+         call reader%get_col("m",  m_col,  "read_pl_c_lm_arrow")
+         do r = 1_I8B, nrows
+            k = findloc(ids, id_col(r), dim=1)
+            if (k == 0) then
+               ids = [ids, id_col(r)]
+               lmax = [lmax, 0]
+               nfig = nfig + 1
+               k = nfig
+            end if
+            lmax(k) = max(lmax(k), l_col(r) + 1, m_col(r) + 1)
+         end do
+         deallocate(id_col, l_col, m_col)
+      end do
+      if (nfig == 0) then
+         call reader%close()
+         return
+      end if
+
+      allocate(nbody_system%figures(nfig))
+      do k = 1, nfig
+         nbody_system%figures(k)%id = ids(k)
+         allocate(nbody_system%figures(k)%c_lm(lmax(k), lmax(k), 2))
+         nbody_system%figures(k)%c_lm(:,:,:) = 0.0_DP
+      end do
+      do b = 1_I8B, nbatches
+         call reader%read_batch(b, nrows, "read_pl_c_lm_arrow")
+         if (nrows <= 0_I8B) cycle
+         allocate(id_col(nrows), sign_col(nrows), l_col(nrows), m_col(nrows), val_col(nrows))
+         call reader%get_col("id",       id_col,   "read_pl_c_lm_arrow")
+         call reader%get_col("sign_idx", sign_col, "read_pl_c_lm_arrow")
+         call reader%get_col("l",        l_col,    "read_pl_c_lm_arrow")
+         call reader%get_col("m",        m_col,    "read_pl_c_lm_arrow")
+         call reader%get_col("c_lm",     val_col,  "read_pl_c_lm_arrow")
+         do r = 1_I8B, nrows
+            if (sign_col(r) < 1 .or. sign_col(r) > 2 .or. l_col(r) < 0 .or. m_col(r) < 0) cycle
+            k = findloc(ids, id_col(r), dim=1)
+            nbody_system%figures(k)%c_lm(m_col(r) + 1, l_col(r) + 1, sign_col(r)) = val_col(r)
+         end do
+         deallocate(id_col, sign_col, l_col, m_col, val_col)
+      end do
+      call reader%close()
+
+      return
+   end subroutine read_pl_c_lm_arrow
 
 
    subroutine read_c_lm_arrow(filepath, cb, param)
@@ -2048,8 +2154,11 @@ contains
             call write_metadata_json(outdir, nbody_system, param)
             if (param%lrotation .and. allocated(nbody_system%cb)) then
                if (allocated(nbody_system%cb%c_lm)) then
-                  call write_c_lm_arrow(join_path(outdir, "c_lm.arrows"), nbody_system%cb%c_lm)
+                  call write_c_lm_arrow(join_path(outdir, "c_lm.arrows"), c_lm=nbody_system%cb%c_lm)
                end if
+            end if
+            if (param%lrigid_rotation .and. allocated(nbody_system%figures)) then
+               call write_c_lm_arrow(join_path(outdir, "pl_c_lm.arrows"), figures=nbody_system%figures)
             end if
 
             call build_frames_schema(schema, param, addon_cols, addon_bits, lenergy_cols=.false., ldensity=.true., &
@@ -4578,7 +4687,7 @@ contains
                block
                   real(DP), dimension(NDIM, NDIM) :: a
                   real(DP) :: ke2
-                  a = rigid_body_quat_to_matrix(cb%attitude)
+                  a = rigid_body_principal_matrix(cb%attitude, cb%principal)
                   call rigid_body_momentum_energy(a, cb%Ip, matmul(cb%rot(:), a) * DEG2RAD, cb%L0, ke2)
                   cb%L0(:) = cb%mass * cb%R0**2 * cb%L0(:)
                end block
@@ -4613,6 +4722,7 @@ contains
          if (param%lrotation) then
             call read_c_lm_arrow(join_path(dataset_dir, "c_lm.arrows"), cb, param)
          end if
+         if (param%lrigid_rotation) call read_pl_c_lm_arrow(join_path(dataset_dir, "pl_c_lm.arrows"), self)
 
          ! Read massive bodies
          call pl%setup(npl, param)

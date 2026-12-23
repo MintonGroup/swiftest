@@ -2536,6 +2536,8 @@ contains
          if (param%lrestart) call swiftest_arrow_read_run_state(param%nc_in, param)
       end if
 
+      ! The inertia tensors of the bodies with an attitude and a field are those their fields give (#291)
+      call swiftest_figure_setup(self, param)
       param%lnon_spherical_cb = (self%cb%j2rp2 /= 0.0_DP) .or. (self%cb%j4rp4 /= 0.0_DP) .or. allocated(self%cb%c_lm)
       if (.not.param%lnon_spherical_cb) then
          if (allocated(self%pl%aobl)) deallocate(self%pl%aobl)

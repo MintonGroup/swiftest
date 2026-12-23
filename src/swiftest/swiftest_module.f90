@@ -101,6 +101,20 @@ module swiftest
       real(DP), allocatable :: slope(:,:)   !! Derivative of rate with respect to obliquity
    end type swiftest_yorp_table
 
+   type :: swiftest_figure
+      !! The spherical harmonic field of a massive body with an attitude (#291), in its body frame. Its degree-2 terms are
+      !! those of the body's inertia tensor, which gives the body's principal moments and frame
+      integer(I4B)                               :: id = 0
+         !! Identifier of the body
+      real(DP), dimension(:,:,:), allocatable    :: c_lm
+         !! Spherical harmonic coefficients as given, 4-pi normalized, (m+1, l+1, cosine/sine), with the body's radius as
+         !! the reference radius
+      real(DP), dimension(:,:,:), allocatable    :: c_lm_high
+         !! The coefficients of degree 3 and up (the degree-2 field is that of the inertia tensor); unallocated if none
+      real(DP), dimension(4)                     :: principal = 0.0_DP
+         !! Quaternion of the principal frame in the body frame, zero if they are the same
+   end type swiftest_figure
+
    ! The following extended types or their children should be used, where possible, as the base of any types defined in additional
    ! modules, such as new integrators.
    type, extends(base_parameters) :: swiftest_parameters
@@ -370,12 +384,16 @@ module swiftest
       real(DP)                                    :: rotphase_end_t = 0.0_DP
          !! Time at which the central body has rotphase_end (the end of the step or substep being taken)
       real(DP), dimension(4)                      :: attitude = 0.0_DP
-         !! Attitude quaternion (principal frame to inertial frame) at time attitude_t, or zero if the central body does
-         !! not rotate as a rigid body (#291). With an attitude, its field turns with its principal frame, not with its
-         !! spin axis and rotation phase (see swiftest_obl_cb_field_frame)
+         !! Attitude quaternion (body frame to inertial frame) at time attitude_t, or zero if the central body does not
+         !! rotate as a rigid body (#291). With an attitude, its field turns with its body frame, not with its spin axis
+         !! and rotation phase (see swiftest_obl_cb_field_frame)
       real(DP)                                    :: attitude_t = 0.0_DP
          !! Time at which the central body has attitude: that of the last change to its spin (see
          !! swiftest_obl_cb_drift_attitude)
+      real(DP), dimension(4)                      :: principal = 0.0_DP
+         !! Quaternion of the principal frame in the body frame of a central body with an attitude, zero if they are the
+         !! same: the frame of its field is the body frame, and its degree-2 terms give the principal frame and moments
+         !! (swiftest_figure_setup)
       real(DP)                                    :: k2       = 0.0_DP
          !! Tidal Love number
       real(DP)                                    :: Q        = 0.0_DP
@@ -469,8 +487,10 @@ module swiftest
          !! Body rotation vector in inertial coordinate frame (units deg / TU)
       real(DP),                dimension(:,:), allocatable :: attitude
          !! Attitude quaternion (q0, q1, q2, q3) taking body-frame vectors to the inertial frame, (4, n). Allocated only when
-         !! param%lrigid_rotation is set; zero for a body without an attitude (NaN in the output files), which keeps rotating about its third principal
-         !! axis. A body with one rotates as a free rigid body (see swiftest_spin_rigid_drift)
+         !! param%lrigid_rotation is set; zero for a body without an attitude (NaN in the output files), which keeps
+         !! rotating about its third principal axis. A body with one rotates as a free rigid body (see
+         !! swiftest_spin_rigid_drift). Its body frame is its principal frame unless it has a spherical harmonic field
+         !! (swiftest_figure)
       real(DP),                dimension(:,:), allocatable :: thermal
          !! Thermal state for the Yarkovsky force, (YARKOVSKY_NTHERMAL, n): the layout is given by the THERMAL_* rows. Allocated
          !! only for the VOKROUHLICKY model
@@ -953,6 +973,10 @@ module swiftest
          !! Cached ledger index of "spin_precession"
       integer(I4B), dimension(:), allocatable :: yorp_table_of_id
          !! YORP table of each body id (0: none, -1: not looked up yet), filled as the spin step meets each body
+      type(swiftest_figure), dimension(:), allocatable :: figures
+         !! Spherical harmonic fields of the massive bodies with an attitude that have one (#291)
+      integer(I4B), dimension(:), allocatable :: figure_of_id
+         !! Index in figures of each body id (0: none)
       type(swiftest_ext_pert), allocatable :: ext_pert
          !! Tidal field of an external perturber simulation (param%lext_pert)
       integer(I4B) :: ledger_id_ext_pert = 0
@@ -1048,6 +1072,10 @@ module swiftest
       procedure :: record_tp               => swiftest_util_record_tp_system
          !! Upserts test particle metadata into body_registry
       procedure :: mark_state_changed      => swiftest_util_mark_state_changed_system
+      procedure :: figure_index            => swiftest_figure_index
+         !! Index in figures of a body's spherical harmonic field
+      procedure :: figure_principal        => swiftest_figure_principal
+         !! Quaternion of a body's principal frame in its body frame
          !! Tells the integrator that an operator outside its step changed the heliocentric state of the bodies
       procedure :: register_ledger_entries => swiftest_util_register_ledger_entries_system
          !! Registers the ledger entries of every process active in this run. Extended integrators override it to add or
@@ -3002,13 +3030,51 @@ module swiftest
             !! Potential energy
       end function swiftest_figure_potential
 
-      module subroutine swiftest_spin_rigid_drift(pl, dt)
+      module subroutine swiftest_figure_setup(self, param)
+         implicit none
+         class(swiftest_nbody_system), intent(inout) :: self
+            !! Swiftest nbody system object
+         class(swiftest_parameters),   intent(in)    :: param
+            !! Current run configuration parameters
+      end subroutine swiftest_figure_setup
+
+      pure module function swiftest_figure_principal(self, id) result(pq)
+         implicit none
+         class(swiftest_nbody_system), intent(in) :: self
+            !! Swiftest nbody system object
+         integer(I4B),                 intent(in) :: id
+            !! Identifier of a massive body
+         real(DP), dimension(4)                   :: pq
+            !! Quaternion of its principal frame in its body frame, zero if they are the same
+      end function swiftest_figure_principal
+
+      pure module function swiftest_figure_index(self, id) result(k)
+         implicit none
+         class(swiftest_nbody_system), intent(in) :: self
+            !! Swiftest nbody system object
+         integer(I4B),                 intent(in) :: id
+            !! Identifier of a massive body
+         integer(I4B)                             :: k
+            !! Its index in self%figures, zero if it has no field
+      end function swiftest_figure_index
+
+      pure module subroutine swiftest_figure_frame(a, axis, phase)
+         implicit none
+         real(DP), dimension(NDIM, NDIM), intent(in)  :: a
+            !! Rotation matrix from a body frame to the inertial frame
+         real(DP), dimension(NDIM),       intent(out) :: axis
+            !! Pole of the frame: its third axis
+         real(DP),                        intent(out) :: phase
+            !! Angle of its first axis from the node of its equator (degrees)
+      end subroutine swiftest_figure_frame
+
+      module subroutine swiftest_spin_rigid_drift(self, dt)
          !! author: David A. Minton
          !!
          !! Free rigid-body rotation over dt of the massive bodies that have an attitude
          implicit none
-         class(swiftest_pl), intent(inout) :: pl
-            !! Swiftest massive body object
+         class(swiftest_nbody_system), intent(inout) :: self
+            !! Swiftest nbody system object
          real(DP),           intent(in)    :: dt
             !! Step size
       end subroutine swiftest_spin_rigid_drift

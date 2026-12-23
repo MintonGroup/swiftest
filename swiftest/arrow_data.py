@@ -2554,6 +2554,21 @@ def _restore_body_gravity(ds: xr.Dataset, path: Path, central_slot: int) -> xr.D
     return ds
 
 
+def _c_lm_columns(coeff: Any, body_id: int | None = None) -> dict[str, pa.Array]:
+    """The rows of a ``c_lm`` stream for one set of coefficients ``(2, l_max+1, l_max+1)``, with the body's id if given."""
+    values = np.asarray(coeff, dtype=float)
+    sign, deg, order = np.meshgrid(*(np.arange(n) for n in values.shape), indexing="ij")
+    columns = {
+        "sign_idx": pa.array(sign.ravel() + 1, type=pa.int32()),
+        "l": pa.array(deg.ravel(), type=pa.int32()),
+        "m": pa.array(order.ravel(), type=pa.int32()),
+        "c_lm": pa.array(values.ravel(), type=pa.float64()),
+    }
+    if body_id is not None:
+        columns["id"] = pa.array(np.full(values.size, body_id), type=pa.int32())
+    return columns
+
+
 def write_arrow_init_cond(
     ds: xr.Dataset,
     param: dict[str, Any],
@@ -2912,27 +2927,23 @@ def _write_arrow_init_cond_into(
     b_cols.append(("luminosity", pa.array(_extract_1d_body_var(frame, "luminosity", 0.0).astype(np_ftype), type=ftype)))
     _write_arrow_stream(out_path / "bodies.arrows", pa.table(dict(b_cols)))
 
-    # 6. Write optional c_lm.arrows
+    # 6. Write optional c_lm.arrows, and pl_c_lm.arrows for the massive bodies whose fields act: those with an attitude
     if has_clm:
-        clm_vals = np.asarray(central_gravity["c_lm"], dtype=float)
-        nsign, l_max, m_max = clm_vals.shape
-        sign_list, l_list, m_list, v_list = [], [], [], []
-        for s_i in range(nsign):
-            for l_i in range(l_max):
-                for m_i in range(m_max):
-                    sign_list.append(s_i + 1)
-                    l_list.append(l_i)
-                    m_list.append(m_i)
-                    v_list.append(float(clm_vals[s_i, l_i, m_i]))
-        clm_tbl = pa.table(
-            {
-                "sign_idx": pa.array(sign_list, type=pa.int32()),
-                "l": pa.array(l_list, type=pa.int32()),
-                "m": pa.array(m_list, type=pa.int32()),
-                "c_lm": pa.array(v_list, type=pa.float64()),
-            }
-        )
-        _write_arrow_stream(out_path / "c_lm.arrows", clm_tbl)
+        _write_arrow_stream(out_path / "c_lm.arrows", pa.table(_c_lm_columns(central_gravity["c_lm"])))
+    if lrigid:
+        oriented = [
+            (int(ids[index]), dormant_fields[str(ids[index])]["c_lm"])
+            for index in pl_indices
+            if np.all(np.isfinite(att_all[index]))
+            and np.any(att_all[index] != 0.0)
+            and "c_lm" in dormant_fields.get(str(ids[index]), {})
+        ]
+        if oriented:
+            columns = [_c_lm_columns(coeff, body_id) for body_id, coeff in oriented]
+            _write_arrow_stream(
+                out_path / "pl_c_lm.arrows",
+                pa.table({key: pa.concat_arrays([c[key] for c in columns]) for key in columns[0]}),
+            )
 
     # 7. Write optional Ringmoons ring_states.arrows & empty seed_states.arrows
     if is_ringmoons and ring_ds is not None:

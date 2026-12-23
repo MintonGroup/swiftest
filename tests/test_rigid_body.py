@@ -1,5 +1,8 @@
 """The exact torque-free rigid-body flow and the elliptic functions it is built on (#291)."""
 
+import sys
+from pathlib import Path
+
 import numpy as np
 import pytest
 from scipy import integrate, special
@@ -7,27 +10,10 @@ from scipy import integrate, special
 import swiftest
 from swiftest import core
 
+sys.path.insert(0, str(Path(__file__).parent))
+from rigid_body_reference import c_lm_from_tensor, quat_matrix, quat_mul  # noqa: E402
+
 RNG = np.random.default_rng(291)
-
-
-def _quat_mul(p, q):
-    return np.array(
-        [
-            p[0] * q[0] - p[1:] @ q[1:],
-            *(p[0] * q[1:] + q[0] * p[1:] + np.cross(p[1:], q[1:])),
-        ]
-    )
-
-
-def _quat_matrix(q):
-    q0, q1, q2, q3 = q
-    return np.array(
-        [
-            [1 - 2 * (q2**2 + q3**2), 2 * (q1 * q2 - q0 * q3), 2 * (q1 * q3 + q0 * q2)],
-            [2 * (q1 * q2 + q0 * q3), 1 - 2 * (q1**2 + q3**2), 2 * (q2 * q3 - q0 * q1)],
-            [2 * (q1 * q3 - q0 * q2), 2 * (q2 * q3 + q0 * q1), 1 - 2 * (q1**2 + q2**2)],
-        ]
-    )
 
 
 def _reference(Ip, q, omega, dt):
@@ -37,7 +23,7 @@ def _reference(Ip, q, omega, dt):
     def rhs(_, y):
         m, qq = y[:3], y[3:]
         w = m / Ip
-        return np.concatenate([np.cross(m, w), 0.5 * _quat_mul(qq, np.concatenate([[0.0], w]))])
+        return np.concatenate([np.cross(m, w), 0.5 * quat_mul(qq, np.concatenate([[0.0], w]))])
 
     y0 = np.concatenate([Ip * omega, q])
     sol = integrate.solve_ivp(rhs, (0.0, dt), y0, method="DOP853", rtol=1e-13, atol=1e-14)
@@ -165,11 +151,11 @@ def test_steps_compose_and_conserve_over_many_rotations():
     q_many, w_many = q.copy(), omega.copy()
     nstep = 997
     energy0 = 0.5 * Ip @ omega**2
-    L0 = _quat_matrix(q) @ (Ip * omega)
+    L0 = quat_matrix(q) @ (Ip * omega)
     for _ in range(nstep):
         q_many, w_many = core.rigid_body_free_flow(Ip, q_many, w_many, total / nstep)
         assert 0.5 * Ip @ w_many**2 == pytest.approx(energy0, rel=1e-13)
-        np.testing.assert_allclose(_quat_matrix(q_many) @ (Ip * w_many), L0, rtol=0, atol=1e-12)
+        np.testing.assert_allclose(quat_matrix(q_many) @ (Ip * w_many), L0, rtol=0, atol=1e-12)
     # Phase errors grow with the number of rotations, as the rounding of any long phase does
     assert _same_attitude(q_one, q_many) < 1e-8
     np.testing.assert_allclose(w_one, w_many, rtol=0, atol=1e-8)
@@ -218,7 +204,7 @@ def _tumbler_sim(simdir, integrator="whm", tstop=2.0, attitude=Q_TUMBLER, cb_mas
         **kwargs,
     )
     sim.add_body(name="Sun", mass=cb_mass, radius=0.005, rh=[0.0, 0.0, 0.0], vh=[0.0, 0.0, 0.0])
-    rot = np.degrees(_quat_matrix(Q_TUMBLER) @ W_BODY)
+    rot = np.degrees(quat_matrix(Q_TUMBLER) @ W_BODY)
     sim.add_body(
         name="Tumbler", mass=1e-12 * cb_mass, radius=1e-8, a=1.3, e=0.1, inc=5.0, Ip=IP_TUMBLER, rot=rot, attitude=attitude
     )
@@ -238,7 +224,7 @@ def test_a_body_with_an_attitude_rotates_freely(tmp_path, integrator):
         q_ref, w_ref = core.rigid_body_free_flow(IP_TUMBLER, Q_TUMBLER, W_BODY, t)
         q = tumbler.attitude.values[k]
         assert _same_attitude(q, q_ref) < 1e-10
-        np.testing.assert_allclose(np.radians(tumbler.rot.values[k]), _quat_matrix(q_ref) @ w_ref, rtol=0, atol=1e-10)
+        np.testing.assert_allclose(np.radians(tumbler.rot.values[k]), quat_matrix(q_ref) @ w_ref, rtol=0, atol=1e-10)
     # A body without an attitude keeps its spin and has none
     spinner = data.sel(name="Spinner")
     assert np.all(np.isnan(spinner.attitude.values))
@@ -298,7 +284,7 @@ def test_modify_body_gives_and_takes_an_attitude(tmp_path):
 
 def _torque_kick(Ip, q, w, sources, h):
     """The body-frame angular velocity after a kick of h by the point masses (G m, position relative to the body)."""
-    a = _quat_matrix(q)
+    a = quat_matrix(q)
     dw = np.zeros(3)
     for gm, d in sources:
         db = a.T @ d
@@ -339,7 +325,7 @@ def test_each_step_is_a_torque_kick_a_free_rotation_and_a_kick(tmp_path, integra
         verbose=False,
     )
     sim.add_body(name="Sun", mass=1.0, radius=0.005, rh=[0.0, 0.0, 0.0], vh=[0.0, 0.0, 0.0])
-    rot = np.degrees(_quat_matrix(Q_TUMBLER) @ W_BODY)
+    rot = np.degrees(quat_matrix(Q_TUMBLER) @ W_BODY)
     sim.add_body(name="Tumbler", mass=1e-12, radius=1e-8, a=1.3, e=0.1, inc=5.0, Ip=IP_TUMBLER, rot=rot, attitude=Q_TUMBLER)
     sim.add_body(name="Companion", mass=1e-3, radius=5e-4, a=1.6, e=0.02, inc=1.0, capm=40.0, Ip=[0.4] * 3, rot=[0, 0, 1.0])
     sim.run()
@@ -351,14 +337,14 @@ def test_each_step_is_a_torque_kick_a_free_rotation_and_a_kick(tmp_path, integra
     assert len(t.time) == 21
     for k in range(len(t.time) - 1):
         q = t.attitude.values[k]
-        w = _quat_matrix(q).T @ np.radians(t.rot.values[k])
+        w = quat_matrix(q).T @ np.radians(t.rot.values[k])
         r0, rc0 = t.rh.values[k], c.rh.values[k]
         w = _torque_kick(IP_TUMBLER, q, w, [(gm_sun, -r0), (gm_c, rc0 - r0)], 0.5 * dt)
         q, w = core.rigid_body_free_flow(IP_TUMBLER, q, w, dt)
         r1, rc1 = t.rh.values[k + 1], c.rh.values[k + 1]
         w = _torque_kick(IP_TUMBLER, q, w, [(gm_sun, -r1), (gm_c, rc1 - r1)], 0.5 * dt)
         assert _same_attitude(q, t.attitude.values[k + 1]) < 1e-13
-        np.testing.assert_allclose(_quat_matrix(q) @ w, np.radians(t.rot.values[k + 1]), rtol=0, atol=1e-12)
+        np.testing.assert_allclose(quat_matrix(q) @ w, np.radians(t.rot.values[k + 1]), rtol=0, atol=1e-12)
 
 
 # Hyperion's figure from its Voyager axes, 190 x 145 x 114 km, as a uniform ellipsoid: (B - A) / C = 0.26 and
@@ -385,7 +371,7 @@ def _hyperion_sim(simdir, dt, tstop, attitude, w_body, energy=False):
         verbose=False,
     )
     sim.add_body(name="Saturn", mass=1.0, radius=5e-4, rh=[0.0, 0.0, 0.0], vh=[0.0, 0.0, 0.0])
-    rot = np.degrees(_quat_matrix(attitude) @ np.asarray(w_body))
+    rot = np.degrees(quat_matrix(attitude) @ np.asarray(w_body))
     sim.add_body(
         name="Hyperion", mass=1e-14, radius=1e-9, a=1.0, e=E_HYPERION, inc=0.0, capom=0.0, omega=0.0, capm=0.0,
         Ip=IP_HYPERION, rot=rot, attitude=attitude,
@@ -443,9 +429,9 @@ def test_tumbling_under_a_torque_follows_eulers_equations(tmp_path):
             w = m / IP_HYPERION
             r, f = _kepler(tt, gm, E_HYPERION)
             d = -r * np.array([np.cos(f), np.sin(f), 0.0])
-            db = _quat_matrix(qq).T @ d
+            db = quat_matrix(qq).T @ d
             torque = 3 * gm / r**5 * np.cross(db, IP_HYPERION * db)
-            return np.concatenate([np.cross(m, w) + torque, 0.5 * _quat_mul(qq, np.concatenate([[0.0], w]))])
+            return np.concatenate([np.cross(m, w) + torque, 0.5 * quat_mul(qq, np.concatenate([[0.0], w]))])
 
         y0 = np.concatenate([IP_HYPERION * W_BODY, Q_TUMBLER])
         ref = integrate.solve_ivp(rhs, (0, t[-1]), y0, t_eval=t, method="DOP853", rtol=1e-12, atol=1e-13)
@@ -453,22 +439,25 @@ def test_tumbling_under_a_torque_follows_eulers_equations(tmp_path):
         for k in range(len(t)):
             qr = ref.y[3:, k] / np.linalg.norm(ref.y[3:, k])
             err = max(err, _same_attitude(h.attitude.values[k], qr))
-            wr = _quat_matrix(qr) @ (ref.y[:3, k] / IP_HYPERION)
+            wr = quat_matrix(qr) @ (ref.y[:3, k] / IP_HYPERION)
             err = max(err, np.abs(np.radians(h.rot.values[k]) - wr).max() / np.linalg.norm(W_BODY))
         errors.append(err)
     assert errors[0] < 1e-3
     assert 3.5 < errors[0] / errors[1] < 4.5
 
 
-def _massive_tumbler_sim(simdir, integrator, dt, test_particle=False, attitude=Q_TUMBLER):
-    """A large tumbling moon of a thousandth of the central mass, with a smaller body farther out (or a test particle)."""
+def _massive_tumbler_sim(simdir, integrator, dt, test_particle=False, attitude=Q_TUMBLER, tstop=2.0, **moon):
+    """
+    A large tumbling moon of a thousandth of the central mass, with a smaller body farther out (or a test particle). The
+    moon's Ip, c_lm and so on can be given.
+    """
     sim = swiftest.Simulation(
         simdir=simdir,
         integrator=integrator,
         DU="AU",
         TU="y",
         MU="Msun",
-        tstop=2.0,
+        tstop=tstop,
         dt=dt,
         tstep_out=0.1,
         general_relativity=False,
@@ -478,8 +467,8 @@ def _massive_tumbler_sim(simdir, integrator, dt, test_particle=False, attitude=Q
     )
     sim.add_body(name="Primary", mass=1.0, radius=5e-3, rh=[0.0, 0.0, 0.0], vh=[0.0, 0.0, 0.0])
     sim.add_body(
-        name="Moon", mass=1e-3, radius=0.02, a=1.0, e=0.1, inc=0.1, capom=0.0, omega=0.0, capm=0.0, Ip=IP_TUMBLER,
-        rot=np.degrees(_quat_matrix(Q_TUMBLER) @ W_BODY), attitude=attitude,
+        name="Moon", mass=1e-3, radius=0.02, a=1.0, e=0.1, inc=0.1, capom=0.0, omega=0.0, capm=0.0,
+        rot=np.degrees(quat_matrix(Q_TUMBLER) @ W_BODY), attitude=attitude, **({"Ip": IP_TUMBLER} | moon),
     )  # fmt: skip
     orbit = {"a": 1.7, "e": 0.05, "inc": 0.05, "capom": 1.0, "omega": 2.0, "capm": 3.0}
     if test_particle:
@@ -527,3 +516,90 @@ def test_the_figures_pull_test_particles(tmp_path):
     tp = other("tp", test_particle=True)
     assert np.abs(tp - other("pl", test_particle=None)).max() < 1e-12
     assert np.abs(tp - other("none", test_particle=True, attitude=None)).max() > 1e-8
+
+
+# --- Spherical harmonic fields of bodies with an attitude (#291) ---
+
+P_FRAME = np.array([0.8, -0.3, 0.4, 0.33]) / np.linalg.norm([0.8, -0.3, 0.4, 0.33])  # principal frame in the body frame
+
+
+def test_a_field_in_a_body_frame_moves_the_body_as_its_principal_frame(tmp_path):
+    """
+    A body whose degree-2 field is given in a body frame turned from its principal frame moves as the same body given
+    by its principal moments and frame: the field sets the tensor, and the largest moment given is kept.
+    """
+    pmat = quat_matrix(P_FRAME)
+    c_lm = c_lm_from_tensor(pmat @ np.diag(IP_TUMBLER) @ pmat.T)
+    q_body = quat_mul(Q_TUMBLER, P_FRAME * [1.0, -1.0, -1.0, -1.0])
+    principal = _massive_tumbler_sim(tmp_path / "principal", "whm", 0.004, tstop=1.0)
+    body = _massive_tumbler_sim(tmp_path / "body", "whm", 0.004, tstop=1.0, attitude=q_body, Ip=[0.3, 0.3, IP_TUMBLER[2]],
+                                c_lm=c_lm)  # fmt: skip
+    a = principal.to_xarray("data")
+    b = body.to_xarray("data")
+    np.testing.assert_allclose(np.sort(b.Ip.sel(name="Moon").values[0]), IP_TUMBLER, rtol=0, atol=1e-14)
+    for name in ("Moon", "Other"):
+        np.testing.assert_allclose(b.rh.sel(name=name).values, a.rh.sel(name=name).values, rtol=0, atol=1e-12)
+    np.testing.assert_allclose(b.rot.sel(name="Moon").values, a.rot.sel(name="Moon").values, rtol=1e-11, atol=0)
+    # The body frame stays turned from the principal frame by P
+    for qa, qb in zip(a.attitude.sel(name="Moon").values, b.attitude.sel(name="Moon").values, strict=True):
+        np.testing.assert_allclose(quat_matrix(qb) @ pmat, quat_matrix(qa), rtol=0, atol=1e-11)
+
+
+def _high_degree_field(lmax=4, seed=7):
+    """A field with degree-2 terms of a triaxial body and small random terms of degree 3 and up."""
+    c_lm = c_lm_from_tensor(np.diag(IP_TUMBLER), lmax)
+    rng = np.random.default_rng(seed)
+    for deg in range(3, lmax + 1):
+        c_lm[:, deg, : deg + 1] = 0.02 * rng.standard_normal((2, deg + 1))
+        c_lm[1, deg, 0] = 0.0
+    return c_lm
+
+
+def test_a_field_turned_about_its_pole_with_the_body_is_the_same(tmp_path):
+    """
+    Turning the body frame about its pole by an angle and the field by the opposite angle changes nothing: the terms of
+    degree 3 and up are evaluated in the body frame with its phase.
+    """
+    alpha = 0.7
+    c_lm = _high_degree_field()
+    turned = c_lm.copy()
+    for m in range(c_lm.shape[2]):
+        c, s = np.cos(m * alpha), np.sin(m * alpha)
+        turned[0, :, m] = c * c_lm[0, :, m] + s * c_lm[1, :, m]
+        turned[1, :, m] = c * c_lm[1, :, m] - s * c_lm[0, :, m]
+    q_turn = np.array([np.cos(alpha / 2), 0.0, 0.0, np.sin(alpha / 2)])
+    kwargs = {"tstop": 1.0, "Ip": IP_TUMBLER}
+    a = _massive_tumbler_sim(tmp_path / "a", "whm", 0.004, c_lm=c_lm, **kwargs).to_xarray("data")
+    b = _massive_tumbler_sim(tmp_path / "b", "whm", 0.004, c_lm=turned, attitude=quat_mul(Q_TUMBLER, q_turn),
+                             **kwargs).to_xarray("data")  # fmt: skip
+    for name in ("Moon", "Other"):
+        np.testing.assert_allclose(b.rh.sel(name=name).values, a.rh.sel(name=name).values, rtol=0, atol=1e-12)
+    np.testing.assert_allclose(b.rot.sel(name="Moon").values, a.rot.sel(name="Moon").values, rtol=1e-11, atol=0)
+    # And the terms of degree 3 and up do act
+    c = _massive_tumbler_sim(tmp_path / "c", "whm", 0.004, c_lm=c_lm[:, :3, :3], **kwargs).to_xarray("data")
+    assert np.abs(c.rh.sel(name="Other").values - a.rh.sel(name="Other").values).max() > 1e-9
+
+
+@pytest.mark.parametrize("integrator", ["whm", "symba"])
+def test_a_high_degree_field_conserves_angular_momentum_and_energy(tmp_path, integrator):
+    """The terms of degree 3 and up keep the total angular momentum to round-off, and their potential is in the energy."""
+    errors = []
+    for dt in (0.004, 0.002):
+        cons = _massive_tumbler_sim(tmp_path / f"dt{dt}", integrator, dt, c_lm=_high_degree_field()).conservation
+        L = sum(np.column_stack([np.asarray(cons[n][c]) for c in "xyz"]) for n in ("L_orbit", "L_rot"))
+        assert np.abs(L - L[0]).max() < 1e-13 * np.linalg.norm(L[0])
+        E = np.asarray(cons["TE"])
+        errors.append(np.abs(E - E[0]).max() / abs(E[0]))
+    assert errors[1] < 1e-7
+    assert 3.5 < errors[0] / errors[1] < 4.5
+
+
+def test_a_restart_with_a_field_is_exact(tmp_path):
+    """The field of a body with an attitude is saved with the output, and a restart takes the same steps."""
+    full = _massive_tumbler_sim(tmp_path / "full", "whm", 0.004, tstop=1.0, c_lm=_high_degree_field())
+    restart = swiftest.Simulation(simdir=tmp_path / "full", read_data=True, verbose=False)
+    restart.run(restart_from=5)
+    a = full.to_xarray("data")
+    b = restart.to_xarray("data")
+    np.testing.assert_array_equal(b.rh.values[-1], a.rh.values[-1])
+    np.testing.assert_array_equal(b.attitude.values[-1], a.attitude.values[-1])

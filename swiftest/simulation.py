@@ -4234,7 +4234,9 @@ class Simulation:
         j4rp4 : float, optional
             Non-normalized J4 values (e.g. J4*R**4, where R is the body radius) for a massive body (applied only while it is central)
         c_lm : (2,l_max+1,l_max+1) array-like of float, optional
-            Spherical harmonics coefficients for a massive body (applied only while it is central)
+            Spherical harmonics coefficients for a massive body, 4-pi normalized as from pyshtools, with the body's radius as
+            the reference radius, in its body frame. They apply while it is central, and to a massive body with an attitude
+            at any time, whose field then pulls on the other bodies and is torqued by them.
         align_to_central_body_rotation : bool, default False
             If True, the cartesian coordinates will be aligned to the rotation pole of the central body. This is only valid for when
             rotation is enabled.
@@ -4590,13 +4592,16 @@ class Simulation:
             Principal moments of inertia, normalized by mass times radius squared, if these are massive bodies with
             rotation enabled. Defaults to (0.4, 0.4, 0.4), a uniform-density sphere.
         attitude : (4) or (n,4) array-like of float, optional
-            Attitude of a massive body as a unit quaternion (q0, q1, q2, q3) that takes vectors in the body's principal
-            frame (the axes of ``Ip``) to the inertial frame. A body given one rotates as a free rigid body, so it can
-            precess freely and tumble, instead of about a fixed principal axis; ``rot`` is then its angular velocity in
-            the inertial frame. The torques of the other bodies on its figure act on it. A central body with an
-            attitude carries its field (``j2rp2``, ``j4rp4`` or ``c_lm``) in its principal frame, so the field turns
-            with the body instead of with its spin axis and ``rotphase``; it needs the WHM, HELIO, SyMBA or TU4
-            integrator. The quaternion is normalized. NaN leaves a body without an attitude. Requires rotation.
+            Attitude of a massive body as a unit quaternion (q0, q1, q2, q3) that takes vectors in the body's frame to
+            the inertial frame. A body given one rotates as a free rigid body, so it can precess freely and tumble,
+            instead of about a fixed principal axis; ``rot`` is then its angular velocity in the inertial frame. Its
+            figure has gravity: it pulls on the other bodies, which torque it in return. Without a field the body frame is
+            its principal frame (the axes of ``Ip``). With one (``c_lm``, or ``j2rp2`` and ``j4rp4`` for a central body)
+            the field is given in the body frame, and its degree-2 terms set the inertia tensor: they give the principal
+            frame and the differences of the principal moments, and the largest moment of ``Ip`` (the polar moment
+            C / (M R^2) of a body in principal-axis rotation) is kept. A central body with an attitude needs the WHM,
+            HELIO, SyMBA or TU4 integrator. The quaternion is normalized. NaN leaves a body without an attitude.
+            Requires rotation.
         rotphase : float, optional
             Rotation phase angle in degrees if these are massive bodies with rotation enabled. Defaults to zero.
         j2rp2 : float, optional
@@ -4604,7 +4609,9 @@ class Simulation:
         j4rp4 : float, optional
             Non-normalized J4 values (e.g. J4*R**4, where R is the body radius) for a massive body (applied only while it is central)
         c_lm : (2,l_max+1,l_max+1) array-like of float, optional
-            Spherical harmonics coefficients for a massive body (applied only while it is central)
+            Spherical harmonics coefficients for a massive body, 4-pi normalized as from pyshtools, with the body's radius as
+            the reference radius, in its body frame. They apply while it is central, and to a massive body with an attitude
+            at any time, whose field then pulls on the other bodies and is torqued by them.
         align_to_central_body_rotation : bool, default False
             If True, the cartesian coordinates will be aligned to the rotation pole of the central body. This is only valid for when
             rotation is enabled.
@@ -5750,7 +5757,7 @@ class Simulation:
         Ip : (3) or (n,3) array-like of float, optional
             Principal axes moments of inertia vectors if these are massive bodies with rotation enabled.
         attitude : (4) or (n,4) array-like of float, optional
-            Attitude quaternion (q0, q1, q2, q3) from the body's principal frame to the inertial frame. A body with one
+            Attitude quaternion (q0, q1, q2, q3) from the body frame to the inertial frame. A body with one
             rotates as a free rigid body (see :meth:`add_body`); NaN removes it.
         rotphase : float, optional
             rotation phase angle in degrees if these are massive bodies with rotation enabled
@@ -5759,7 +5766,9 @@ class Simulation:
         j4rp4 : float, optional
             Non-normalized J4 values (e.g. J4*R**4, where R is the body radius) for a massive body (applied only while it is central)
         c_lm : (2,l_max+1,l_max+1) array-like of float, optional
-            Spherical harmonics coefficients for a massive body (applied only while it is central)
+            Spherical harmonics coefficients for a massive body, 4-pi normalized as from pyshtools, with the body's radius as
+            the reference radius, in its body frame. They apply while it is central, and to a massive body with an attitude
+            at any time, whose field then pulls on the other bodies and is torqued by them.
         albedo : float or array-like of float, optional
             Albedo values if these are massive bodies and the radiation (Yarkovsky, PR, YS, Rad Pressure) effects are being modeled.
         emissivity : float or array-like of float, optional

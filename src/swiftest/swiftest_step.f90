@@ -59,7 +59,7 @@ contains
       end if
       call self%step_orbits(param, t, dt)
       ! The bodies with an attitude rotate freely over the step, between the half-steps of their torques
-      if (param%lrigid_rotation) call swiftest_spin_rigid_drift(self%pl, dt)
+      if (param%lrigid_rotation) call swiftest_spin_rigid_drift(self, dt)
       if (allocated(self%addons)) then
          do i = size(self%addons), 1, -1
             call self%addons(i)%item%after_orbits(self, param, t, dt)
