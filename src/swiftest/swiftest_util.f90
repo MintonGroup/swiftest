@@ -3950,7 +3950,7 @@ contains
          do i = 1, size(nbody_system%figures)
             snapshot%figures(i)%id = nbody_system%figures(i)%id
             snapshot%figures(i)%lresponse = nbody_system%figures(i)%lresponse
-            snapshot%figures(i)%viscous(:,:) = nbody_system%figures(i)%viscous(:,:)
+            if (allocated(nbody_system%figures(i)%viscous)) snapshot%figures(i)%viscous = nbody_system%figures(i)%viscous
             snapshot%figures(i)%equilibrium(:,:) = nbody_system%figures(i)%equilibrium(:,:)
          end do
       end if

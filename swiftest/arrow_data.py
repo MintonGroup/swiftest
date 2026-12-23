@@ -1964,10 +1964,16 @@ class SwiftestArrowStore:
         # The attitude quaternions of the bodies that rotate as rigid bodies (#291)
         has_attitude = "attitude" in frames["pl"].fields or "attitude" in frames["cb"].fields
         attitude = np.full((nb, nt, 4), np.nan, dtype=np.float64) if has_attitude else None
-        # The deformation of the figures that respond (#291): the relaxing part and the equilibrium, as xx, yy, zz, xy,
-        # xz, yz each, which initial conditions taken from a frame carry on
+        # The deformation of the figures that respond (#291): the equilibrium response and then each relaxation mode, as
+        # xx, yy, zz, xy, xz, yz each, which initial conditions taken from a frame carry on
         has_deformation = "deformation" in frames["pl"].fields or "deformation" in frames["cb"].fields
-        deformation = np.full((nb, nt, 12), np.nan, dtype=np.float64) if has_deformation else None
+        deformation = None
+        if has_deformation:
+            if "deformation" in frames["cb"].fields:
+                width = ak.to_numpy(frames["cb"]["deformation"]).shape[-1]
+            else:
+                width = len(ak.flatten(frames["pl"], axis=1)["deformation"][0])
+            deformation = np.full((nb, nt, width), np.nan, dtype=np.float64)
         # The thermal state of the Yarkovsky force (VOKROUHLICKY model), which the solver saves for restarts
         thermal = None
         for kind in ("pl", "tp"):
@@ -2208,10 +2214,20 @@ class SwiftestArrowStore:
             index = [slots.get(int(body_id), -1) for body_id in tbl["id"].to_numpy(zero_copy_only=False)]
             keep = np.array([i >= 0 for i in index])
             index = np.array(index)[keep]
-            for col in ("relaxation_time", "k2_fluid", "k2_elastic"):
-                values = np.full(nb, np.nan)
-                values[index] = tbl[col].to_numpy(zero_copy_only=False)[keep]
-                ds[col] = ("name", values)
+            values = np.full(nb, np.nan)
+            values[index] = tbl["k2_elastic"].to_numpy(zero_copy_only=False)[keep]
+            ds["k2_elastic"] = ("name", values)
+            for col in ("k2_mode", "relaxation_time"):
+                modes = np.asarray(ak.to_numpy(ak.from_arrow(tbl[col])), dtype=np.float64)[keep]
+                values = np.full((nb, modes.shape[1]), np.nan)
+                values[index] = modes
+                ds[col] = (("name", "relaxation_mode"), values)
+            k2_mode = ds["k2_mode"].values
+            ds["k2_fluid"] = (
+                "name",
+                np.where(np.isnan(k2_mode).all(axis=1), np.nan, ds["k2_elastic"].values + np.nansum(k2_mode, axis=1)),
+            )
+            ds = ds.assign_coords(relaxation_mode=np.arange(ds.sizes["relaxation_mode"]))
             six = np.asarray(ak.to_numpy(ak.from_arrow(tbl["frozen_inertia"])), dtype=np.float64)[keep]
             frozen = np.full((nb, 3, 3), np.nan)
             frozen[index] = _tensor_from_six(six)
@@ -2907,7 +2923,7 @@ def _write_arrow_init_cond_into(
         if "deformation" in frame:
             # The deformation of the figures that respond, from an output frame, which the solver continues
             deform = _body_deformation(frame)
-            pl_cols.append(("deformation", _pa_fixed_list_array(deform[pl_idx_arr].reshape(-1, 12), ftype)))
+            pl_cols.append(("deformation", _pa_fixed_list_array(deform[pl_idx_arr].reshape(-1, deform.shape[1]), ftype)))
     # Extra per-body columns of registered integrators, after the standard ones as the Fortran writer puts them
     for col in extensions.pl_state_columns():
         if col in frame:
@@ -3033,7 +3049,7 @@ def _write_arrow_init_cond_into(
 
 
 def _body_deformation(frame: xr.Dataset) -> np.ndarray:
-    """The deformation of each body's figure ``(name, 12)`` in a frame, NaN for none."""
+    """The deformation of each body's figure ``(name, 6 (nmode + 1))`` in a frame, NaN for none."""
     deform = frame["deformation"]
     if "time" in deform.dims:
         deform = deform.isel(time=0)
@@ -3044,15 +3060,22 @@ def _write_figures_init_arrow(
     out_path: Path, frame: xr.Dataset, ids: np.ndarray, indices: Any, att_all: np.ndarray | None
 ) -> None:
     """
-    Write ``figures.arrows``: the Maxwell response (#291) of each body with an attitude and a ``k2_fluid``, the central
-    body (id 0) included. The frozen inertia tensor (xx, yy, zz, xy, xz, yz) is NaN where it is not given, so the solver
-    works it out.
+    Write ``figures.arrows``: the response (#291) of each body with an attitude and relaxation modes (``k2_mode`` and
+    ``relaxation_time``), the central body (id 0) included, padded with NaN to the most modes of any. The frozen inertia
+    tensor (xx, yy, zz, xy, xz, yz) is NaN where it is not given, so the solver works it out.
     """
-    if "k2_fluid" not in frame:
+    if "k2_mode" not in frame:
         return
-    k2_fluid = _extract_1d_body_var(frame, "k2_fluid", default=np.nan)
+
+    def per_mode(var: str) -> np.ndarray:
+        values = frame[var]
+        if "time" in values.dims:
+            values = values.isel(time=0)
+        return np.asarray(values.transpose("name", "relaxation_mode").values, dtype=np.float64)
+
+    k2_mode = per_mode("k2_mode")
+    tau = per_mode("relaxation_time") if "relaxation_time" in frame else np.zeros_like(k2_mode)
     k2_elastic = _extract_1d_body_var(frame, "k2_elastic", default=0.0) if "k2_elastic" in frame else None
-    tau = _extract_1d_body_var(frame, "relaxation_time", default=0.0) if "relaxation_time" in frame else None
     frozen = None
     if "frozen_inertia" in frame:
         values = frame["frozen_inertia"]
@@ -3061,7 +3084,8 @@ def _write_figures_init_arrow(
         frozen = np.asarray(values.transpose("name", "inertia_row", "inertia_col").values, dtype=np.float64)
     rows = []
     for index in indices:
-        if not np.isfinite(k2_fluid[index]):
+        modes = np.isfinite(k2_mode[index])
+        if not modes.any():
             continue
         if att_all is None or not np.all(np.isfinite(att_all[index])):
             raise ValueError(f"Body {ids[index]} has a k2_fluid, but a figure responds only for a body with an attitude")
@@ -3069,23 +3093,28 @@ def _write_figures_init_arrow(
         rows.append(
             (
                 int(ids[index]),
-                0.0 if tau is None or not np.isfinite(tau[index]) else float(tau[index]),
-                float(k2_fluid[index]),
                 0.0 if k2_elastic is None or not np.isfinite(k2_elastic[index]) else float(k2_elastic[index]),
+                k2_mode[index][modes],
+                np.nan_to_num(tau[index][modes]),
                 [t[0, 0], t[1, 1], t[2, 2], t[0, 1], t[0, 2], t[1, 2]],
             )
         )
     if not rows:
         return
-    body_id, tau_col, kf_col, ke_col, frozen_col = zip(*rows, strict=True)
+    body_id, ke_col, love, time, frozen_col = zip(*rows, strict=True)
+    nmode = max(len(m) for m in love)
+
+    def padded(values: tuple[np.ndarray, ...]) -> list[list[float]]:
+        return [list(v) + [np.nan] * (nmode - len(v)) for v in values]
+
     _write_arrow_stream(
         out_path / "figures.arrows",
         pa.table(
             {
                 "id": pa.array(body_id, type=pa.int32()),
-                "relaxation_time": pa.array(tau_col, type=pa.float64()),
-                "k2_fluid": pa.array(kf_col, type=pa.float64()),
                 "k2_elastic": pa.array(ke_col, type=pa.float64()),
+                "k2_mode": pa.array(padded(love), type=pa.list_(pa.float64(), nmode)),
+                "relaxation_time": pa.array(padded(time), type=pa.list_(pa.float64(), nmode)),
                 "frozen_inertia": pa.array(frozen_col, type=pa.list_(pa.float64(), 6)),
             }
         ),

@@ -113,25 +113,28 @@ module swiftest
          !! The coefficients of degree 3 and up (the degree-2 field is that of the inertia tensor); unallocated if none
       real(DP), dimension(4)                     :: principal = 0.0_DP
          !! Quaternion of the principal frame in the body frame, zero if they are the same
-      ! The response of the figure to the body's spin and the tides, by a Maxwell rheology (swiftest_figure_deform)
+      ! The response of the figure to the body's spin and the tides, by a linear viscoelastic rheology given as an elastic
+      ! response and relaxation modes (swiftest_figure_deform)
       logical                                    :: lresponse = .false.
          !! The figure responds
-      real(DP)                                   :: relaxation_time = 0.0_DP
-         !! Fluid relaxation time tau = tau_v + tau_e of the Maxwell body (zero: it follows its equilibrium at once)
       real(DP)                                   :: k2_fluid = 0.0_DP
-         !! Fluid (secular) degree-2 Love number k_f, the response to a steady forcing
+         !! Fluid (secular) degree-2 Love number k_f = k_e + sum of mode_love, the response to a steady forcing
       real(DP)                                   :: k2_elastic = 0.0_DP
-         !! Elastic degree-2 Love number k_e = k_f tau_e / tau, the instantaneous response
+         !! Elastic degree-2 Love number k_e, the instantaneous response
+      real(DP), dimension(:), allocatable        :: mode_love
+         !! The degree-2 Love number each relaxation mode adds once it has relaxed
+      real(DP), dimension(:), allocatable        :: mode_time
+         !! The relaxation time of each mode (zero: it follows the equilibrium at once)
       real(DP), dimension(NDIM, NDIM)            :: frozen = 0.0_DP
          !! The inertia tensor that does not respond (the fossil figure and anything else frozen in), per M R^2, body frame
       logical                                    :: lfrozen = .false.
          !! frozen is known: given, or worked out from the figure at the start
-      real(DP), dimension(NDIM, NDIM)            :: viscous = 0.0_DP
-         !! The part of the response that relaxes, X in I = frozen + X + (k_e / k_f) E, per M R^2, body frame
+      real(DP), dimension(:,:,:), allocatable    :: viscous
+         !! The relaxing part of each mode, X_i in I = frozen + (k_e / k_f) E + sum of X_i, per M R^2, body frame
       logical                                    :: lviscous = .false.
          !! viscous is known: read, or set at the start
       real(DP), dimension(NDIM, NDIM)            :: equilibrium = 0.0_DP
-         !! The equilibrium response E at time t_response, per M R^2, body frame: viscous relaxes to (1 - k_e / k_f) E
+         !! The equilibrium response E at time t_response, per M R^2, body frame: mode i relaxes to (mode_love / k_f) E
       logical                                    :: lequilibrium = .false.
          !! equilibrium is known: read on a restart, or set at the start
       real(DP)                                   :: t_response = 0.0_DP

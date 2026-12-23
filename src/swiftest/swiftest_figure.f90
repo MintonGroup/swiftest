@@ -454,15 +454,16 @@ contains
       real(DP), dimension(NDIM), intent(inout) :: Ip     !! Principal moments
       real(DP), dimension(4),    intent(inout) :: pq     !! Quaternion of the principal frame in the body frame
       real(DP), dimension(3,3),  intent(out)   :: tensor !! The inertia tensor, per M R^2 in the body frame
-      real(DP) :: ratio
+      integer(I4B) :: i
 
-      ratio = fig%k2_elastic / fig%k2_fluid
       if (.not. fig%lfrozen) then
          fig%frozen = body_tensor(Ip, pq) - eq
          fig%lfrozen = .true.
       end if
       if (.not. fig%lviscous) then
-         fig%viscous = (1 - ratio) * eq
+         do i = 1, size(fig%mode_love)
+            fig%viscous(:, :, i) = (fig%mode_love(i) / fig%k2_fluid) * eq
+         end do
          fig%lviscous = .true.
       end if
       ! A restart continues from the saved equilibrium, so that it gives the same tensor as the run it continues
@@ -471,7 +472,7 @@ contains
          fig%lequilibrium = .true.
       end if
       fig%t_response = t
-      tensor = fig%frozen + fig%viscous + ratio * fig%equilibrium
+      tensor = figure_tensor(fig, fig%equilibrium)
       call rigid_body_principal_axes(tensor, Ip, pq)
    end subroutine start_response
 
@@ -498,11 +499,14 @@ contains
       !! author: David A. Minton
       !!
       !! Deform the figures of the massive bodies that respond to their spin and the tides to the present time (#291).
-      !! Each one's inertia tensor is I = F + X + (k_e / k_f) E in its body frame: F is frozen, E is the equilibrium
+      !! Each one's inertia tensor is I = F + (k_e / k_f) E + sum of X_i in its body frame: F is frozen, E is the equilibrium
       !! response to the body's spin and to the tides of the other bodies (equilibrium_tensor), and the elastic part
-      !! (k_e / k_f) E follows it at once, while X relaxes to (1 - k_e / k_f) E over the relaxation time tau. That is the
-      !! Maxwell rheology of Correia, Boue, Laskar & Rodriguez (2014, A&A 571, A50), J + tau dJ/dt = J_e + tau_e dJ_e/dt,
-      !! for the whole tensor, with tau_e / tau = k_e / k_f (respond). The deformation happens at a fixed attitude and
+      !! (k_e / k_f) E follows it at once, while each relaxation mode X_i relaxes to (k_i / k_f) E over its time tau_i,
+      !! with k_f = k_e + sum of k_i. That is the Love number k(s) = k_e + sum of k_i / (1 + s tau_i) of any linear
+      !! viscoelastic body without deformation inertia, written for the whole tensor (respond): a layered Maxwell interior
+      !! has this form exactly (Gevorgyan, Matsuyama & Ragazzo 2023, MNRAS 523, 1822), the general rheologies of Ragazzo &
+      !! Ruiz (2017, CeMDA 128, 19) reduce to it, and one mode is the Maxwell body of Correia, Boue, Laskar & Rodriguez
+      !! (2014, A&A 571, A50), with tau_e / tau = k_e / k_f. The deformation happens at a fixed attitude and
       !! spin angular momentum, so it keeps the total angular momentum, while the energy it takes from the spin and the
       !! orbits is the work done on the body's interior, booked to the tides (work_on_figure). The central body's figure
       !! deforms where its field acts (swiftest_figure_deform_cb).
@@ -633,25 +637,41 @@ contains
    subroutine respond(fig, eq, t, tensor0, tensor)
       !! author: David A. Minton
       !!
-      !! Advance the response of a figure to time t, where its equilibrium is eq: X is advanced exactly over the time since
-      !! the last deformation for a target that varies linearly between its values then and now (relax). Gives the
-      !! inertia tensor before and after, per M R^2 in the body frame.
+      !! Advance the response of a figure to time t, where its equilibrium is eq: each mode X_i is advanced exactly over the
+      !! time since the last deformation for a target that varies linearly between its values then and now (relax). Gives
+      !! the inertia tensor before and after, per M R^2 in the body frame.
       implicit none
       type(swiftest_figure),    intent(inout) :: fig     !! The figure
       real(DP), dimension(3,3), intent(in)    :: eq      !! Its equilibrium response at t
       real(DP),                 intent(in)    :: t       !! Time now
       real(DP), dimension(3,3), intent(out)   :: tensor0 !! The tensor before
       real(DP), dimension(3,3), intent(out)   :: tensor  !! The tensor after
-      real(DP) :: ratio
+      integer(I4B) :: i
+      real(DP)     :: weight
 
-      ratio = fig%k2_elastic / fig%k2_fluid
-      tensor0 = fig%frozen + fig%viscous + ratio * fig%equilibrium
-      fig%viscous = relax(fig%viscous, (1 - ratio) * fig%equilibrium, (1 - ratio) * eq, t - fig%t_response, &
-                          fig%relaxation_time)
+      tensor0 = figure_tensor(fig, fig%equilibrium)
+      do i = 1, size(fig%mode_love)
+         weight = fig%mode_love(i) / fig%k2_fluid
+         fig%viscous(:, :, i) = relax(fig%viscous(:, :, i), weight * fig%equilibrium, weight * eq, t - fig%t_response, &
+                                      fig%mode_time(i))
+      end do
       fig%equilibrium = eq
       fig%t_response = t
-      tensor = fig%frozen + fig%viscous + ratio * eq
+      tensor = figure_tensor(fig, eq)
    end subroutine respond
+
+
+   pure function figure_tensor(fig, eq) result(tensor)
+      !! author: David A. Minton
+      !!
+      !! The inertia tensor of a figure that responds, I = F + (k_e / k_f) E + sum of X_i, per M R^2 in the body frame
+      implicit none
+      type(swiftest_figure),    intent(in) :: fig    !! The figure
+      real(DP), dimension(3,3), intent(in) :: eq     !! Its equilibrium response E
+      real(DP), dimension(3,3)             :: tensor
+
+      tensor = fig%frozen + sum(fig%viscous, dim=3) + (fig%k2_elastic / fig%k2_fluid) * eq
+   end function figure_tensor
 
 
    pure function work_on_figure(gm, mass, radius, k2_fluid, eq0, eq, tensor0, tensor) result(dE)

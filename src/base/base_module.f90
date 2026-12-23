@@ -195,6 +195,9 @@ module base
       logical :: lfigure_response = .false.
          !! Some bodies with an attitude deform in response to their spin and the tides (swiftest_figure_deform). Set when
          !! the initial conditions give one a relaxation time
+      integer(I4B) :: nfigure_mode = 0
+         !! The most relaxation modes of any figure that responds, which sets the width of the deformation columns of the
+         !! frames (swiftest_figure)
       logical :: lgr            = .true.
          !! Turn on GR
       logical :: lgr_pseudovel  = .false.

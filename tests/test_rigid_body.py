@@ -607,11 +607,13 @@ def test_a_restart_with_a_field_is_exact(tmp_path):
 
 # --- Figures that respond to their spin and the tides (#291) ---
 
-def _responding_moon_sim(simdir, dt=0.005, tstop=2.0, mass=1e-6, radius=1e-3, relaxation_time=None, c_lm=None, **kwargs):
+def _responding_moon_sim(simdir, dt=0.005, tstop=2.0, mass=1e-6, radius=1e-3, relaxation_time=None, c_lm=None, modes=None,
+                         **kwargs):  # fmt: skip
     """
     A moon in a circular orbit spinning at twice its mean motion about the orbit normal, with a spherical frozen figure
     and the fluid Love number of a uniform body. Its relaxation time defaults to the one that maximizes the tidal torque.
-    A field ``c_lm`` can be given; its degree-2 terms then set the observed figure.
+    A field ``c_lm`` can be given; its degree-2 terms then set the observed figure. Relaxation modes ``modes`` (a pair
+    of Love numbers and times) replace the one Maxwell mode.
     """
     sim = swiftest.Simulation(
         simdir=simdir,
@@ -634,8 +636,10 @@ def _responding_moon_sim(simdir, dt=0.005, tstop=2.0, mass=1e-6, radius=1e-3, re
     sim.add_body(name="Primary", mass=1.0, radius=5e-3, rh=[0.0, 0.0, 0.0], vh=[0.0, 0.0, 0.0])
     sim.add_body(
         name="Moon", mass=mass, radius=radius, rh=[1.0, 0.0, 0.0], vh=[0.0, n, 0.0], rot=[0.0, 0.0, np.degrees(2 * n)],
-        Ip=[0.4, 0.4, 0.4], attitude=[1.0, 0.0, 0.0, 0.0], k2_fluid=1.5, relaxation_time=relaxation_time,
-        frozen_inertia=0.4 * np.eye(3), k2=0.3, tidal_time_lag=1e-3, c_lm=c_lm,
+        Ip=[0.4, 0.4, 0.4], attitude=[1.0, 0.0, 0.0, 0.0], frozen_inertia=0.4 * np.eye(3), k2=0.3, tidal_time_lag=1e-3,
+        c_lm=c_lm,
+        **({"k2_fluid": 1.5, "relaxation_time": relaxation_time} if modes is None else {"k2_mode": modes[0],
+                                                                                         "relaxation_time": modes[1]}),
     )  # fmt: skip
     sim.run()
     return sim
@@ -748,7 +752,8 @@ def test_the_output_gives_back_the_figures(tmp_path):
     assert np.isnan(data.c_lm.sel(name="Primary").values).all()
     assert float(moon.k2_fluid) == 1.5
     assert float(moon.k2_elastic) == 0.0
-    assert float(moon.relaxation_time) == pytest.approx(1 / (2 * np.sqrt(sim.GU * (1 + 1e-6))), rel=1e-15)
+    assert moon.relaxation_time.item() == pytest.approx(1 / (2 * np.sqrt(sim.GU * (1 + 1e-6))), rel=1e-15)
+    assert moon.k2_mode.item() == 1.5
     frozen = moon.frozen_inertia.values
     np.testing.assert_allclose(frozen, frozen.T, rtol=0, atol=0)
     assert np.isnan(data.frozen_inertia.sel(name="Primary").values).all()
@@ -770,6 +775,93 @@ def test_a_run_from_a_frame_continues_the_figures(tmp_path):
     for var in ("rh", "rot", "Ip", "deformation"):
         expected = a[var].values[-1]
         np.testing.assert_allclose(b[var].values[-1], expected, rtol=0, atol=1e-13 * np.abs(expected).max())
+
+
+def test_relaxation_modes_with_one_time_act_as_one(tmp_path):
+    """Modes that share a relaxation time relax together, as one mode with the sum of their Love numbers."""
+    tau = 0.05
+    one = _responding_moon_sim(tmp_path / "one", tstop=1.0, relaxation_time=tau).to_xarray("data").sel(name="Moon")
+    two = _responding_moon_sim(tmp_path / "two", tstop=1.0, modes=([0.5, 1.0], [tau, tau])).to_xarray("data")
+    two = two.sel(name="Moon")
+    for var in ("rot", "Ip", "rh"):
+        np.testing.assert_allclose(two[var].values, one[var].values, rtol=1e-12, atol=0)
+
+
+def test_the_secular_torques_of_relaxation_modes_add_up(tmp_path):
+    """
+    The Love number k(s) = k_e + sum of k_i / (1 + s tau_i) gives a secular torque that is the sum of the Maxwell torques
+    of Correia et al. (2014, Eq. 41), each with its own k_i and tau_i, on a body whose spin slows as in
+    test_tidal_despinning_of_a_maxwell_body.
+    """
+    mass, radius = 1e-6, 1e-3
+    n = np.sqrt(swiftest.Simulation(simdir=tmp_path / "units", DU="AU", TU="y", MU="Msun", verbose=False).GU * (1 + mass))
+    k2, taus = np.array([0.9, 0.6]), np.array([0.25, 4.0]) / (2 * n)
+    sim = _responding_moon_sim(tmp_path / "run", modes=(k2, taus))
+    moon = sim.to_xarray("data").sel(name="Moon")
+    assert moon.k2_fluid.item() == pytest.approx(1.5, rel=1e-15)
+    t = moon.time.values
+    spin = np.radians(moon.rot.values[:, 2])
+    late = t >= 1.0
+    rate = np.polyfit(t[late], spin[late], 1)[0]
+    w = 2 * (spin[late].mean() - n)
+    polar = moon.Ip.values[late, 2].mean()
+    torque = np.sum(-k2 * 3 * sim.GU * radius**3 / (2 * mass) * taus * w / (1 + (taus * w) ** 2))
+    dpolar = 4 / 3 * 1.5 * radius**3 * spin[late].mean() / (3 * sim.GU * mass)
+    assert rate == pytest.approx(torque / (polar + spin[late].mean() * dpolar), rel=5e-3)
+
+
+def test_figures_with_different_numbers_of_modes_are_saved_and_restart_exactly(tmp_path):
+    """
+    The central body and a moon with three and one relaxation modes: the output gives back each one's modes, with NaN
+    for those the moon does not have, and their deformation, and a restart takes the same steps.
+    """
+    sim = swiftest.Simulation(
+        simdir=tmp_path, integrator="whm", DU="AU", TU="y", MU="Msun", tstop=1.0, dt=0.0025, tstep_out=0.1,
+        general_relativity=False, rotation=True, verbose=False,
+    )  # fmt: skip
+    n = np.sqrt(sim.GU * 1.5)
+    k2, taus = [0.1, 0.9, 0.5], [0.0, 0.05, 2.0]
+    sim.add_body(
+        name="Primary", mass=1.0, radius=0.1, rh=[0.0, 0.0, 0.0], vh=[0.0, 0.0, 0.0], rot=[0.0, 0.0, np.degrees(2 * n)],
+        Ip=[0.4, 0.4, 0.4], attitude=[1.0, 0.0, 0.0, 0.0], k2_elastic=0.02, k2_mode=k2, relaxation_time=taus,
+    )  # fmt: skip
+    sim.add_body(
+        name="Moon", mass=0.5, radius=1e-2, rh=[1.0, 0.0, 0.0], vh=[0.0, n, 0.0], rot=[0.0, 0.0, np.degrees(3 * n)],
+        Ip=[0.4, 0.4, 0.4], attitude=[1.0, 0.0, 0.0, 0.0], k2_fluid=1.5, relaxation_time=0.1,
+    )  # fmt: skip
+    sim.run()
+    data = swiftest.Simulation(simdir=tmp_path, read_data=True, verbose=False).to_xarray("data")
+    np.testing.assert_array_equal(data.k2_mode.sel(name="Primary").values, k2)
+    np.testing.assert_array_equal(data.relaxation_time.sel(name="Primary").values, taus)
+    np.testing.assert_array_equal(data.k2_mode.sel(name="Moon").values, [1.5, np.nan, np.nan])
+    assert data.k2_fluid.sel(name="Primary").item() == pytest.approx(1.52, rel=1e-15)
+    deformation = data.deformation
+    assert deformation.sizes["deformation_component"] == 24
+    assert np.isfinite(deformation.sel(name="Primary").values).all()
+    moon = deformation.sel(name="Moon").values
+    assert np.isfinite(moon[:, :12]).all() and np.isnan(moon[:, 12:]).all()
+    restart = swiftest.Simulation(simdir=tmp_path, read_data=True, verbose=False)
+    restart.run(restart_from=5)
+    b = restart.to_xarray("data")
+    for var in ("rh", "rot", "Ip", "attitude", "deformation"):
+        np.testing.assert_array_equal(b[var].values[..., -1, :], data[var].values[..., -1, :])
+
+
+@pytest.mark.parametrize(
+    "arguments, match",
+    [
+        ({"k2_mode": [0.5, 1.0], "relaxation_time": [0.1]}, "must match"),
+        ({"k2_mode": [0.5, -0.1], "relaxation_time": [0.1, 0.2]}, "k2_mode must be nonnegative"),
+        ({"k2_mode": [0.5, 1.0], "relaxation_time": [0.1, 0.2], "k2_fluid": 1.0}, "sum of k2_mode"),
+        ({"k2_fluid": 1.0, "k2_elastic": 1.2}, "must not exceed"),
+        ({"k2_mode": [0.5], "relaxation_time": [-0.1]}, "relaxation_time must be nonnegative"),
+    ],
+)
+def test_the_relaxation_modes_are_checked(tmp_path, arguments, match):
+    sim = swiftest.Simulation(simdir=tmp_path, rotation=True, verbose=False)
+    sim.add_body(name="Sun", mass=1.0, radius=0.005, rh=[0.0, 0.0, 0.0], vh=[0.0, 0.0, 0.0])
+    with pytest.raises(ValueError, match=match):
+        sim.add_body(name="Moon", mass=1e-6, radius=1e-3, a=1.0, attitude=[1.0, 0.0, 0.0, 0.0], **arguments)
 
 
 # --- A central body whose figure responds (#291) ---

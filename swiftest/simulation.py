@@ -192,6 +192,74 @@ def _called_from_outside_package() -> bool:
     return module != "swiftest" and not module.startswith("swiftest.")
 
 
+def _relaxation_modes(
+    k2_fluid: npt.NDArray[np.float64] | None,
+    k2_elastic: npt.NDArray[np.float64] | None,
+    k2_mode: Any,
+    relaxation_time: Any,
+    nbodies: int | None,
+) -> tuple[Any, Any, Any, int | None]:
+    """
+    The relaxation modes of the figures that respond (#291) from the arguments of ``add_body`` and ``modify_body``: the
+    Love number and time of each, as ``(n, nmode)`` arrays, and the fluid Love number k2_elastic + sum of k2_mode. Without
+    ``k2_mode``, ``relaxation_time`` has one value per body and ``k2_fluid`` gives the one mode.
+    """
+
+    def per_mode(val: Any, label: str) -> npt.NDArray[np.float64]:
+        val = np.array(val, dtype=np.float64, ndmin=1)
+        if val.ndim == 1:
+            val = val[np.newaxis]
+        if val.ndim != 2:
+            raise ValueError(f"{label} must have one value per mode, (nmode,) or (n, nmode), not shape {val.shape}")
+        return val
+
+    def check_count(n: int) -> int:
+        if nbodies is not None and n != nbodies:
+            raise ValueError(f"Mismatched array lengths. Got {n} when expecting {nbodies}")
+        return n
+
+    if k2_fluid is not None and np.any(np.isfinite(k2_fluid) & (k2_fluid <= 0)):
+        raise ValueError("k2_fluid must be positive")
+    if k2_elastic is not None and np.any(k2_elastic < 0):
+        raise ValueError("k2_elastic must be nonnegative")
+    elastic = 0.0 if k2_elastic is None else np.nan_to_num(k2_elastic)
+    if k2_mode is None:
+        if relaxation_time is not None:
+            relaxation_time = np.array(relaxation_time, dtype=np.float64, ndmin=1)
+            if relaxation_time.ndim != 1:
+                raise ValueError(f"Expected one relaxation_time per body without k2_mode, not shape {relaxation_time.shape}")
+            nbodies = check_count(len(relaxation_time))
+            relaxation_time = relaxation_time[:, np.newaxis]
+        if k2_fluid is not None:
+            k2_mode = (k2_fluid - elastic)[:, np.newaxis]
+            if np.any(k2_mode < 0):
+                raise ValueError("k2_elastic must not exceed k2_fluid")
+    else:
+        k2_mode = per_mode(k2_mode, "k2_mode")
+        relaxation_time = np.zeros_like(k2_mode) if relaxation_time is None else per_mode(relaxation_time, "relaxation_time")
+        if relaxation_time.shape != k2_mode.shape:
+            raise ValueError(f"relaxation_time {relaxation_time.shape} and k2_mode {k2_mode.shape} must match")
+        nbodies = check_count(k2_mode.shape[0])
+        if np.any(k2_mode < 0):
+            raise ValueError("k2_mode must be nonnegative")
+        relaxation_time = np.where(np.isnan(k2_mode), np.nan, relaxation_time)
+        total = np.where(np.isnan(k2_mode).all(axis=1), np.nan, elastic + np.nansum(k2_mode, axis=1))
+        if k2_fluid is not None and not np.allclose(k2_fluid, total, rtol=1e-12, atol=0, equal_nan=True):
+            raise ValueError("k2_fluid must be k2_elastic plus the sum of k2_mode")
+        k2_fluid = total
+    if relaxation_time is not None and np.any(relaxation_time < 0):
+        raise ValueError("relaxation_time must be nonnegative")
+    return k2_fluid, k2_mode, relaxation_time, nbodies
+
+
+def _union_relaxation_modes(old: xr.Dataset, new: xr.Dataset) -> tuple[xr.Dataset, xr.Dataset]:
+    """Both datasets with the same relaxation modes (``relaxation_mode``), NaN for those a body does not have."""
+    if "relaxation_mode" not in old.dims or "relaxation_mode" not in new.dims:
+        return old, new
+    coords = {"relaxation_mode": np.union1d(old["relaxation_mode"], new["relaxation_mode"])}
+    return old.reindex(coords), new.reindex(coords)
+
+
 def _central_body_name(ds: xr.Dataset) -> str | None:
     """The name of the dataset's central body (particle type ``CB_TYPE_NAME``), or None if it has none."""
     if "particle_type" not in ds.variables or "name" not in ds.variables:
@@ -4176,6 +4244,7 @@ class Simulation:
         k2_fluid: float | list[float] | npt.NDArray[np.float64] | None = None,
         k2_elastic: float | list[float] | npt.NDArray[np.float64] | None = None,
         relaxation_time: float | list[float] | npt.NDArray[np.float64] | None = None,
+        k2_mode: list[float] | list[list[float]] | npt.NDArray[np.float64] | None = None,
         frozen_inertia: list[float] | npt.NDArray[np.float64] | None = None,
         luminosity: float | list[float] | npt.NDArray[np.float64] | None = None,
         density: float | list[float] | npt.NDArray[np.float64] | None = None,
@@ -4272,12 +4341,19 @@ class Simulation:
             inertia tensor is a frozen part plus a part that relaxes, with ``relaxation_time``, toward the hydrostatic
             shape. A body with one is left out of the constant-time-lag tides. A central body that responds carries its
             field as ``c_lm`` (its ``j2rp2`` and ``j4rp4`` become one), whose degree-2 terms follow its figure. For a
-            uniform fluid body k2_fluid = 1.5.
+            uniform fluid body k2_fluid = 1.5. With ``k2_mode`` it is their sum with ``k2_elastic``, and need not be given.
         k2_elastic : float or array-like of float, optional
             Elastic Love number of such a body, the part of the response that is instantaneous, with
             0 <= k2_elastic <= k2_fluid. Default 0.
         relaxation_time : float or array-like of float, optional
-            Maxwell relaxation time of such a body, in simulation time units. Zero makes it a fluid. Default 0.
+            Maxwell relaxation time of such a body, in simulation time units. Zero makes it a fluid. Default 0. With
+            ``k2_mode``, the time of each of its relaxation modes: ``(nmode,)`` for one body or ``(n, nmode)``.
+        k2_mode : array-like of float, optional
+            The Love number of each relaxation mode of a body whose figure responds, ``(nmode,)`` for one body or
+            ``(n, nmode)`` (NaN pads a body with fewer), with its time in ``relaxation_time``. The Love number of the body
+            is then k(s) = k2_elastic + sum of k2_mode / (1 + s relaxation_time), the form of any linear viscoelastic
+            body, such as the layered Maxwell models of Gevorgyan, Matsuyama & Ragazzo (2023, MNRAS 523, 1822). One mode
+            is the Maxwell body of ``k2_fluid`` and ``relaxation_time``.
         frozen_inertia : (3,3) or (n,3,3) array-like of float, optional
             Frozen (fossil) part of the inertia tensor of such a body, per mass times radius squared, in its body frame.
             By default it is worked out at the start as the observed tensor (from ``Ip`` and ``c_lm``) less its
@@ -4424,13 +4500,9 @@ class Simulation:
             raise ValueError("tidal_time_lag must be finite and nonnegative")
         k2_fluid, nbodies = input_to_array(k2_fluid, "f", nbodies)
         k2_elastic, nbodies = input_to_array(k2_elastic, "f", nbodies)
-        relaxation_time, nbodies = input_to_array(relaxation_time, "f", nbodies)
-        if k2_fluid is not None and np.any(np.isfinite(k2_fluid) & (k2_fluid <= 0)):
-            raise ValueError("k2_fluid must be positive")
-        if k2_elastic is not None and np.any(k2_elastic < 0):
-            raise ValueError("k2_elastic must be nonnegative")
-        if relaxation_time is not None and np.any(relaxation_time < 0):
-            raise ValueError("relaxation_time must be nonnegative")
+        k2_fluid, k2_mode, relaxation_time, nbodies = _relaxation_modes(
+            k2_fluid, k2_elastic, k2_mode, relaxation_time, nbodies
+        )
         if frozen_inertia is not None:
             frozen_inertia = np.array(frozen_inertia, dtype=np.float64)
             if frozen_inertia.shape == (3, 3):
@@ -4525,6 +4597,7 @@ class Simulation:
             "k2_fluid": k2_fluid,
             "k2_elastic": k2_elastic,
             "relaxation_time": relaxation_time,
+            "k2_mode": k2_mode,
             "frozen_inertia": frozen_inertia,
             "luminosity": luminosity,
             "nbodies": nbodies,
@@ -4565,6 +4638,7 @@ class Simulation:
         k2_fluid: float | list[float] | npt.NDArray[np.float64] | None = None,
         k2_elastic: float | list[float] | npt.NDArray[np.float64] | None = None,
         relaxation_time: float | list[float] | npt.NDArray[np.float64] | None = None,
+        k2_mode: list[float] | list[list[float]] | npt.NDArray[np.float64] | None = None,
         frozen_inertia: list[float] | npt.NDArray[np.float64] | None = None,
         luminosity: float | list[float] | npt.NDArray[np.float64] | None = None,
         *,
@@ -4688,12 +4762,19 @@ class Simulation:
             inertia tensor is a frozen part plus a part that relaxes, with ``relaxation_time``, toward the hydrostatic
             shape. A body with one is left out of the constant-time-lag tides. A central body that responds carries its
             field as ``c_lm`` (its ``j2rp2`` and ``j4rp4`` become one), whose degree-2 terms follow its figure. For a
-            uniform fluid body k2_fluid = 1.5.
+            uniform fluid body k2_fluid = 1.5. With ``k2_mode`` it is their sum with ``k2_elastic``, and need not be given.
         k2_elastic : float or array-like of float, optional
             Elastic Love number of such a body, the part of the response that is instantaneous, with
             0 <= k2_elastic <= k2_fluid. Default 0.
         relaxation_time : float or array-like of float, optional
-            Maxwell relaxation time of such a body, in simulation time units. Zero makes it a fluid. Default 0.
+            Maxwell relaxation time of such a body, in simulation time units. Zero makes it a fluid. Default 0. With
+            ``k2_mode``, the time of each of its relaxation modes: ``(nmode,)`` for one body or ``(n, nmode)``.
+        k2_mode : array-like of float, optional
+            The Love number of each relaxation mode of a body whose figure responds, ``(nmode,)`` for one body or
+            ``(n, nmode)`` (NaN pads a body with fewer), with its time in ``relaxation_time``. The Love number of the body
+            is then k(s) = k2_elastic + sum of k2_mode / (1 + s relaxation_time), the form of any linear viscoelastic
+            body, such as the layered Maxwell models of Gevorgyan, Matsuyama & Ragazzo (2023, MNRAS 523, 1822). One mode
+            is the Maxwell body of ``k2_fluid`` and ``relaxation_time``.
         frozen_inertia : (3,3) or (n,3,3) array-like of float, optional
             Frozen (fossil) part of the inertia tensor of such a body, per mass times radius squared, in its body frame.
             By default it is worked out at the start as the observed tensor (from ``Ip`` and ``c_lm``) less its
@@ -4766,6 +4847,7 @@ class Simulation:
         k2_fluid = arguments["k2_fluid"]
         k2_elastic = arguments["k2_elastic"]
         relaxation_time = arguments["relaxation_time"]
+        k2_mode = arguments["k2_mode"]
         frozen_inertia = arguments["frozen_inertia"]
         luminosity = arguments["luminosity"]
         Q = arguments["Q"]
@@ -4866,6 +4948,7 @@ class Simulation:
             k2_fluid=k2_fluid,
             k2_elastic=k2_elastic,
             relaxation_time=relaxation_time,
+            k2_mode=k2_mode,
             frozen_inertia=frozen_inertia,
             Q=Q,
             luminosity=luminosity,
@@ -5238,6 +5321,7 @@ class Simulation:
         k2_fluid: float | list[float] | npt.NDArray[np.float64] | None = None,
         k2_elastic: float | list[float] | npt.NDArray[np.float64] | None = None,
         relaxation_time: float | list[float] | npt.NDArray[np.float64] | None = None,
+        k2_mode: list[float] | list[list[float]] | npt.NDArray[np.float64] | None = None,
         frozen_inertia: list[float] | npt.NDArray[np.float64] | None = None,
         luminosity: float | list[float] | npt.NDArray[np.float64] | None = None,
         density: float | list[float] | npt.NDArray[np.float64] | None = None,
@@ -5332,12 +5416,19 @@ class Simulation:
             inertia tensor is a frozen part plus a part that relaxes, with ``relaxation_time``, toward the hydrostatic
             shape. A body with one is left out of the constant-time-lag tides. A central body that responds carries its
             field as ``c_lm`` (its ``j2rp2`` and ``j4rp4`` become one), whose degree-2 terms follow its figure. For a
-            uniform fluid body k2_fluid = 1.5.
+            uniform fluid body k2_fluid = 1.5. With ``k2_mode`` it is their sum with ``k2_elastic``, and need not be given.
         k2_elastic : float or array-like of float, optional
             Elastic Love number of such a body, the part of the response that is instantaneous, with
             0 <= k2_elastic <= k2_fluid. Default 0.
         relaxation_time : float or array-like of float, optional
-            Maxwell relaxation time of such a body, in simulation time units. Zero makes it a fluid. Default 0.
+            Maxwell relaxation time of such a body, in simulation time units. Zero makes it a fluid. Default 0. With
+            ``k2_mode``, the time of each of its relaxation modes: ``(nmode,)`` for one body or ``(n, nmode)``.
+        k2_mode : array-like of float, optional
+            The Love number of each relaxation mode of a body whose figure responds, ``(nmode,)`` for one body or
+            ``(n, nmode)`` (NaN pads a body with fewer), with its time in ``relaxation_time``. The Love number of the body
+            is then k(s) = k2_elastic + sum of k2_mode / (1 + s relaxation_time), the form of any linear viscoelastic
+            body, such as the layered Maxwell models of Gevorgyan, Matsuyama & Ragazzo (2023, MNRAS 523, 1822). One mode
+            is the Maxwell body of ``k2_fluid`` and ``relaxation_time``.
         frozen_inertia : (3,3) or (n,3,3) array-like of float, optional
             Frozen (fossil) part of the inertia tensor of such a body, per mass times radius squared, in its body frame.
             By default it is worked out at the start as the observed tensor (from ``Ip`` and ``c_lm``) less its
@@ -5396,7 +5487,6 @@ class Simulation:
             "tidal_time_lag",
             "k2_fluid",
             "k2_elastic",
-            "relaxation_time",
             "Q",
             "luminosity",
         ]
@@ -5469,6 +5559,14 @@ class Simulation:
                 dims=["name", "quaternion"],
                 coords={"name": name, "quaternion": ["q0", "q1", "q2", "q3"]},
             )
+        for var, values in (("k2_mode", k2_mode), ("relaxation_time", relaxation_time)):
+            if values is not None:
+                values = np.asarray(values, dtype=np.float64).reshape(len(name), -1)
+                ds[var] = xr.DataArray(
+                    values,
+                    dims=["name", "relaxation_mode"],
+                    coords={"name": name, "relaxation_mode": np.arange(values.shape[1])},
+                )
         if frozen_inertia is not None:
             ds["frozen_inertia"] = xr.DataArray(
                 np.asarray(frozen_inertia, dtype=np.float64),
@@ -5788,6 +5886,7 @@ class Simulation:
         k2_fluid: float | list[float] | npt.NDArray[np.float64] | None = None,
         k2_elastic: float | list[float] | npt.NDArray[np.float64] | None = None,
         relaxation_time: float | list[float] | npt.NDArray[np.float64] | None = None,
+        k2_mode: list[float] | list[list[float]] | npt.NDArray[np.float64] | None = None,
         frozen_inertia: list[float] | npt.NDArray[np.float64] | None = None,
         luminosity: float | list[float] | npt.NDArray[np.float64] | None = None,
         align_to_central_body_rotation: bool = False,
@@ -5899,12 +5998,19 @@ class Simulation:
             inertia tensor is a frozen part plus a part that relaxes, with ``relaxation_time``, toward the hydrostatic
             shape. A body with one is left out of the constant-time-lag tides. A central body that responds carries its
             field as ``c_lm`` (its ``j2rp2`` and ``j4rp4`` become one), whose degree-2 terms follow its figure. For a
-            uniform fluid body k2_fluid = 1.5.
+            uniform fluid body k2_fluid = 1.5. With ``k2_mode`` it is their sum with ``k2_elastic``, and need not be given.
         k2_elastic : float or array-like of float, optional
             Elastic Love number of such a body, the part of the response that is instantaneous, with
             0 <= k2_elastic <= k2_fluid. Default 0.
         relaxation_time : float or array-like of float, optional
-            Maxwell relaxation time of such a body, in simulation time units. Zero makes it a fluid. Default 0.
+            Maxwell relaxation time of such a body, in simulation time units. Zero makes it a fluid. Default 0. With
+            ``k2_mode``, the time of each of its relaxation modes: ``(nmode,)`` for one body or ``(n, nmode)``.
+        k2_mode : array-like of float, optional
+            The Love number of each relaxation mode of a body whose figure responds, ``(nmode,)`` for one body or
+            ``(n, nmode)`` (NaN pads a body with fewer), with its time in ``relaxation_time``. The Love number of the body
+            is then k(s) = k2_elastic + sum of k2_mode / (1 + s relaxation_time), the form of any linear viscoelastic
+            body, such as the layered Maxwell models of Gevorgyan, Matsuyama & Ragazzo (2023, MNRAS 523, 1822). One mode
+            is the Maxwell body of ``k2_fluid`` and ``relaxation_time``.
         frozen_inertia : (3,3) or (n,3,3) array-like of float, optional
             Frozen (fossil) part of the inertia tensor of such a body, per mass times radius squared, in its body frame.
             By default it is worked out at the start as the observed tensor (from ``Ip`` and ``c_lm``) less its
@@ -6044,6 +6150,7 @@ class Simulation:
         if "c_lm" in dsmod and "c_lm" in dsnew:
             coords = {dim: np.union1d(dsnew[dim], dsmod[dim]) for dim in ("l", "m")}
             dsnew = dsnew.reindex(coords)
+        dsnew, dsmod = _union_relaxation_modes(dsnew, dsmod)
         dsnew.update(dsmod)
         if self.param["YARKOVSKY"]:
             self._check_yarkovsky_properties(dsnew)
@@ -6207,6 +6314,7 @@ class Simulation:
                     coords = {dim: np.union1d(self.init_cond[dim], dsnew[dim]) for dim in ("l", "m")}
                     self.init_cond = self.init_cond.reindex(coords)
                     dsnew = dsnew.reindex(coords)
+                self.init_cond, dsnew = _union_relaxation_modes(self.init_cond, dsnew)
 
                 times = [t for t in dsnew.coords["time"].values if t in self.init_cond.coords["time"].values]
                 if times:
@@ -6972,6 +7080,7 @@ class Simulation:
             "k2_fluid",
             "k2_elastic",
             "relaxation_time",
+            "k2_mode",
             "Q",
             "luminosity",
             *extensions.pl_state_columns(),
