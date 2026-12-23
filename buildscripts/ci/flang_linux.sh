@@ -195,10 +195,11 @@ phase_test() {
         --config-settings=cmake.define.USE_COARRAY=OFF
 
     # Run a copy of the tests outside the source tree so the installed package, not ./swiftest, is imported
-    rm -rf /tmp/swiftest_tests
-    cp -r "${ROOT_DIR}/tests" /tmp/swiftest_tests
+    rm -rf /tmp/swiftest_test_root
+    mkdir -p /tmp/swiftest_test_root
+    cp -r "${ROOT_DIR}/tests" "${ROOT_DIR}/examples" /tmp/swiftest_test_root/
     cd /tmp
-    "${pybin}/python" -m pytest -v -n "${PYTEST_WORKERS}" --dist worksteal -m "not live_horizons" /tmp/swiftest_tests
+    "${pybin}/python" -m pytest -v -n "${PYTEST_WORKERS}" --dist worksteal -m "not live_horizons" /tmp/swiftest_test_root/tests
 }
 
 phases=("$@")

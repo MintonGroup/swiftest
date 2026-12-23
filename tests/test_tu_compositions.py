@@ -182,6 +182,8 @@ def test_figure_eight_gallery(tmp_path, monkeypatch):
     plt = pytest.importorskip("matplotlib.pyplot")
     monkeypatch.setattr(plt, "show", lambda: None)
     gallery = Path(__file__).resolve().parents[1] / "examples" / "01-basic_simulations" / "1.5-figure_eight.py"
+    if not gallery.is_file():
+        pytest.skip(f"gallery script not available at {gallery}")
     result = runpy.run_path(str(gallery))
     plt.close(result["fig"])
     for scheme in SCHEMES:
