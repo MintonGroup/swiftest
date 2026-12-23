@@ -517,6 +517,21 @@ parameters:
     default: null
     section: algorithms
     description: The close encounter search between massive bodies and test particles; overrides ENCOUNTER_CHECK
+  - key: INTEGRATOR
+    argument: null
+    type: str
+    default: null
+    internal: true
+    section: algorithms
+    description: Integrator selected when the executable is given the YAML file alone
+  - key: COMPOSITION
+    argument: composition
+    type: choice
+    choices: [FOREST_RUTH, PEFRL, CHIN4]
+    default: null
+    section: algorithms
+    integrators: [tu4]
+    description: Fourth-order T+U composition (default FOREST_RUTH)
   - key: IAS15_EPSILON
     argument: ias15_epsilon
     type: float

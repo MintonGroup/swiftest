@@ -12,6 +12,69 @@ the output cadence. By default this file is called ``param.yaml`` (see :ref:`par
 `Swift <https://www.boulder.swri.edu/~hal/swift.html>`_ and `Swifter <https://www.boulder.swri.edu/swifter/>`_ packages.
 
 
+Select an integrator in YAML
+============================
+
+A new Swiftest YAML file records the integrator in the ``algorithms`` section. From the simulation directory run
+``swiftest param.yaml`` or ``swiftest param.yaml quiet``. The executable reads the selections itself. Supplying a name
+first, as in ``swiftest whm param.yaml``, overrides the saved integrator. Supply a name for older files that omit it.
+A TU composition is valid only with the TU integrator.
+
+The three T+U compositions
+--------------------------
+
+For a smooth system without a natural central hierarchy, try the fixed-step T+U family. Each drift moves all bodies
+along straight lines. Each kick updates their velocities from the mutual forces. Choose a step small enough to resolve
+the shortest dynamical timescale, even when it occurs only briefly at periapsis.
+
+.. code-block:: python
+
+   import swiftest
+
+   sim = swiftest.Simulation(
+       integrator="tu", composition="PEFRL", general_relativity=False,
+       close_encounter_check=False, rotation=False,
+   )
+   # Add bodies and set the integration times before calling sim.save().
+
+The corresponding entries in ``param.yaml`` are shown below. Edit the existing sections of a complete input file.
+
+.. code-block:: yaml
+
+   algorithms:
+     integrator: TU
+     composition: PEFRL
+   physics:
+     gr: false
+     rotation: false
+   checks:
+     chk_close: false
+
+Use ``sim.set_parameter(composition="CHIN4")`` to change the method and ``sim.composition`` to inspect it.
+Python and the standalone driver accept either case. Python retains ``tu4`` as the internal integrator name.
+The composition is also recorded in the log and the Arrow dataset metadata.
+
+* ``FOREST_RUTH`` is the default, including for older ``tu4`` runs. It retains the original three kicks, including
+  a negative middle kick, and the existing force options.
+* ``PEFRL`` uses the four kicks of
+  `Omelyan, Mryglod & Folk (2002) <https://doi.org/10.1016/S0010-4655(02)00451-4>`_.
+  Its optimized coefficients include backward stages.
+* ``CHIN4`` uses the forward fourth-order 4A scheme. The middle of its three kicks includes the directional
+  derivative of the Newtonian acceleration along the acceleration vector, including the central body's recoil.
+  See `Chin & Kidwell (2000) <https://doi.org/10.1103/PhysRevE.62.8746>`_ and
+  `Rantala et al. (2021) <https://doi.org/10.1093/mnras/stab057>`_.
+  This CPU implementation uses one global step. The hierarchical scheduling and GPU implementation in FROST
+  are outside its scope.
+
+PEFRL and CHIN4 currently accept Newtonian point-mass gravity with massive bodies and passive test particles.
+Turn off general relativity explicitly. The driver rejects gravity harmonics, tides, external perturbers, custom
+forces, radiation, thermal recoil, YORP, migration and swarm damping. The existing TU collision limits apply.
+Fourth-order convergence assumes smooth motion without impacts or discards.
+
+Run ``examples/01-basic_simulations/1.5-figure_eight.py`` to compare the methods on three equal masses. It
+compares position errors at equal step size. Timing at matched error is a separate experiment.
+
+
 Create a basic solar system simulation
 =======================================
 

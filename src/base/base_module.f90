@@ -195,6 +195,8 @@ module base
          !! The velocities the integrator carries are the pseudovelocities of Saha & Tremaine (1994), as they are for the
          !! integrators that fold general relativity into their Kepler drift. Set from lgr and the integrator when the
          !! parameters are read. The output, restart files and the user see true velocities either way.
+      character(STRMAX) :: composition = ""
+         !! T+U composition. An omitted selection keeps the legacy Forest-Ruth map.
       real(DP) :: ias15_epsilon = 1.0e-9_DP
          !! Accuracy of the IAS15 integrator's adaptive sub-steps (Pham, Rein & Spiegel 2024). Zero takes fixed sub-steps the
          !! length of the step, dt
@@ -863,7 +865,8 @@ module base
          character(*), parameter :: BAR = '("-----------------------------------------------------")'
          character(*), parameter :: SUCCESS_MSG = '(/, "Normal termination of Swiftest (version ", A, ")")'
          character(*), parameter :: FAIL_MSG    = '(/, "Terminating Swiftest (version ", A, ") due to error!")'
-         character(*), parameter :: USAGE_MSG = '("Usage: swiftest <whm|helio|rmvs|symba|ringmoons|ringmoons-symba|tu4|ias15> ' // &
+         character(*), parameter :: USAGE_MSG = '("Usage: swiftest <param.yaml> [style]", /, "or: swiftest ' // &
+                                                '<whm|helio|rmvs|symba|ringmoons|ringmoons-symba|tu|tu4|ias15> ' // &
                                                 '<paramfile> [{progress}|classic|quiet]")'
          character(*), parameter :: HELP_MSG  = USAGE_MSG
          integer(I4B) :: iu

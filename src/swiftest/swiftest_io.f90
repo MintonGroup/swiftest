@@ -819,6 +819,36 @@ contains
          deallocate(integrator, param_file_name, display_style)
       end if
 
+      ! Allow a self-contained YAML file. Resolve the selection before allocating the integrator, using the
+      ! same YAML reader as the full parameter pass. The traditional positional invocation still overrides it.
+      if (narg >= 1 .and. narg <= 2) then
+         if (param_yaml_is_yaml(trim(arg(1)))) then
+            block
+               character(STRMAX), allocatable :: lines(:)
+               logical, allocatable :: core(:)
+               character(STRMAX) :: message
+               integer(I4B) :: status
+
+               call param_yaml_to_lines(trim(arg(1)), lines, core, status, message)
+               if (status /= 0) then
+                  write(*,'(A)') trim(message)
+                  call base_util_exit(FAILURE)
+               end if
+               tmp_arg(1) = ""
+               do i = 1, size(lines)
+                  if (core(i) .and. index(lines(i), "INTEGRATOR ") == 1) &
+                     tmp_arg(1) = adjustl(lines(i)(len("INTEGRATOR ")+1:))
+               end do
+               if (len_trim(tmp_arg(1)) == 0) then
+                  write(*,'(A)') "Set algorithms.integrator in YAML or supply the integrator before the filename"
+                  call base_util_exit(FAILURE)
+               end if
+               tmp_arg(2:narg+1) = arg
+               narg = narg + 1
+               arg = tmp_arg(1:narg)
+            end block
+         end if
+      end if
       if (narg == 1) then
          if (arg(1) == '-v' .or. arg(1) == '--version') then
             call swiftest_util_version()
@@ -834,7 +864,7 @@ contains
             integrator = INT_HELIO
          case('IAS15')
             integrator = INT_IAS15
-         case('TU4')
+         case('TU', 'TU4')
             integrator = INT_TU4
          case('WHM')
             integrator = INT_WHM
@@ -853,7 +883,7 @@ contains
             else
                integrator = UNKNOWN_INTEGRATOR
                write(*,*) trim(adjustl(arg(1))) // ' is not a valid integrator.'
-               call base_util_exit(USAGE)
+               call base_util_exit(FAILURE)
             end if
          end select
          param_file_name = trim(adjustl(arg(2)))
@@ -1342,6 +1372,12 @@ contains
                   read(param_value, *) param%collision_model
                case ("GMTINY")
                   read(param_value, *) param%GMTINY
+               case ("INTEGRATOR")
+                  ! Already resolved by swiftest_io_get_args or supplied by the caller.
+                  cycle
+               case ("COMPOSITION")
+                  call swiftest_io_toupper(param_value)
+                  param%composition = trim(adjustl(param_value))
                case ("IAS15_EPSILON")
                   read(param_value, *) param%ias15_epsilon
                case ("MIN_GMFRAG")
@@ -1666,6 +1702,29 @@ contains
          end if
          if (param%lyorp .and. (.not. param%lclose .or. len_trim(param%yorp_file) == 0)) then
             iomsg = 'YORP requires CHK_CLOSE and YORP_FILE'
+            iostat = -1
+            return
+         end if
+         if (param%integrator == INT_TU4) then
+            if (len_trim(param%composition) == 0) param%composition = "FOREST_RUTH"
+            select case (param%composition)
+            case ("FOREST_RUTH")
+               ! Legacy physics support.
+            case ("PEFRL", "CHIN4")
+               if (param%lgr .or. param%ltides .or. param%lradiation .or. param%lyarkovsky .or. param%lyorp .or. &
+                   param%lyarkovsky_schach .or. param%ltp_damping .or. param%lextra_force .or. &
+                   len_trim(param%ext_pert_dir) > 0) then
+                  iomsg = trim(param%composition) // " requires Newtonian point masses (set GR false and disable extra forces)"
+                  iostat = -1
+                  return
+               end if
+            case default
+               iomsg = "Unknown TU COMPOSITION. Choose FOREST_RUTH, PEFRL or CHIN4"
+               iostat = -1
+               return
+            end select
+         else if (len_trim(param%composition) > 0) then
+            iomsg = "COMPOSITION requires the TU integrator"
             iostat = -1
             return
          end if
@@ -2163,6 +2222,7 @@ contains
                call io_param_writer_one(trim(param%ext_param_name(i)), param%ext_param_value(i), unit)
             end do
          end if
+         if (param%integrator == INT_TU4) call io_param_writer_one("COMPOSITION", param%composition, unit)
          if (param%integrator == INT_IAS15) call io_param_writer_one("IAS15_EPSILON", param%ias15_epsilon, unit)
          if (len_trim(param%ext_pert_dir) > 0) then
             call io_param_writer_one("EXT_PERT_DIR", param%ext_pert_dir, unit)
@@ -2527,6 +2587,11 @@ contains
       end if
 
       param%lnon_spherical_cb = (self%cb%j2rp2 /= 0.0_DP) .or. (self%cb%j4rp4 /= 0.0_DP) .or. allocated(self%cb%c_lm)
+      if (param%integrator == INT_TU4 .and. param%composition /= "FOREST_RUTH" .and. &
+          (param%lnon_spherical_cb .or. param%ltp_migration)) then
+         write(param%display_unit, '(A)') trim(param%composition) // " does not support gravity harmonics or migration"
+         call base_util_exit(FAILURE, param%display_unit)
+      end if
       if (.not.param%lnon_spherical_cb) then
          if (allocated(self%pl%aobl)) deallocate(self%pl%aobl)
          if (allocated(self%tp%aobl)) deallocate(self%tp%aobl)

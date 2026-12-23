@@ -767,6 +767,7 @@ class Simulation:
                 "swiftest.convert_legacy_simulation."
             )
 
+        self._check_tu_forces(check_bodies=True)
         restart_tstart = None
         if restart_from is not None:
             restart_tstart = self._restart_frame_time(restart_from)
@@ -869,6 +870,31 @@ class Simulation:
         self.read_output_file(dask=dask, read_encounters=True, read_collisions=True, verbose=verbose)
 
         return
+
+    def _check_tu_forces(self, *, check_bodies: bool = False) -> None:
+        """Reject forces missing from the Newtonian compositions before entering the solver."""
+        scheme = self.param.get("COMPOSITION", "FOREST_RUTH")
+        if self.integrator != "tu4" or scheme == "FOREST_RUTH":
+            return
+        keys = (
+            "GR", "EXTRA_FORCE", "TIDES", "YARKOVSKY", "YORP", "RADIATION", "YARKOVSKY_SCHACH",
+            "TP_DAMPING_TAU_E", "TP_DAMPING_TAU_I", "EXT_PERT_DIR",
+        )
+        active = [key for key in keys if self.param.get(key)]
+        if check_bodies and "name" in self.init_cond:
+            if "tau_a" in self.init_cond and np.any(np.nan_to_num(self.init_cond["tau_a"].values) != 0):
+                active.append("tau_a")
+            central = _central_body_name(self.init_cond)
+            if central is not None:
+                body = self.init_cond.sel(name=central)
+                for field in ("j2rp2", "j4rp4"):
+                    if field in body and np.any(np.nan_to_num(body[field].values) != 0):
+                        active.append(field)
+                if "c_lm" in body and np.any(np.isfinite(body["c_lm"].values)):
+                    active.append("c_lm")
+        if active:
+            hint = " Set general_relativity=False." if "GR" in active else ""
+            raise ValueError(f"{scheme} requires Newtonian point masses. Disable {', '.join(active)}.{hint}")
 
     def _refuse_unit_physics_when_scale_free(self) -> None:
         """Raise ValueError if a scale-free simulation turns on physics that needs physical units."""
@@ -1800,6 +1826,9 @@ class Simulation:
             The minimum G*mass of fully interacting bodies. Bodies below this mass interact with the larger bodies,
             but not each other (SyMBA only). Only mtiny or gmtiny is accepted, not both.
             Parameter input file equivalent is `GMTINY`
+        composition : str, optional
+            For integrator="tu", choose FOREST_RUTH (default), PEFRL or CHIN4. The latter two require
+            Newtonian point masses and general_relativity=False. YAML key algorithms.composition.
         ias15_epsilon : float, optional
             Accuracy of the adaptive sub-steps of IAS15 (Pham, Rein & Spiegel 2024). The default is 1e-9. Zero takes fixed
             sub-steps the length of the step, `dt` (IAS15 only).
@@ -1967,6 +1996,7 @@ class Simulation:
             if own:
                 param_dict.update(setter(verbose=verbose, **own))
         self._apply_parameter_rules()
+        self._check_tu_forces()
         # Arguments of registered integrators go to their setters; the built-in arguments are never theirs
         ext_kwargs = {k: v for k, v in kwargs.items() if k not in builtin_args}
         if ext_kwargs:
@@ -2202,6 +2232,7 @@ class Simulation:
         integrator: IntegratorName | str | None = None,
         mtiny: float | None = None,
         gmtiny: float | None = None,
+        composition: str | None = None,
         ias15_epsilon: float | None = None,
         ringmoons: bool | None = None,
         ringmoons_conversions: bool | None = None,
@@ -2223,6 +2254,9 @@ class Simulation:
         gmtiny : float, optional
             The minimum G*mass of fully interacting bodies. Bodies below this mass interact with the larger bodies,
             but not each other (SyMBA only). Only mtiny or gmtiny is accepted, not both.
+        composition : str, optional
+            For integrator="tu", choose FOREST_RUTH (default), PEFRL or CHIN4. The latter two require
+            Newtonian point masses and general_relativity=False. YAML key algorithms.composition.
         ias15_epsilon : float, optional
             Accuracy of the adaptive sub-steps of IAS15 (Pham, Rein & Spiegel 2024). The Fortran default is 1e-9. Zero
             takes fixed sub-steps the length of the step, `dt` (IAS15 only).
@@ -2272,6 +2306,15 @@ class Simulation:
                 self.param["GMTINY"] = self.GU * mtiny
                 update_list.append("gmtiny")
 
+        if composition is not None:
+            if self.integrator != "tu4":
+                raise ValueError("composition requires integrator='tu'")
+            choices = _params.schema().by_argument["composition"].choices
+            if not isinstance(composition, str) or composition.upper() not in choices:
+                raise ValueError(_invalid_choice("composition", composition, list(choices)))
+            self.param["COMPOSITION"] = composition.upper()
+            update_list.append("composition")
+
         if ias15_epsilon is not None:
             if ias15_epsilon < 0.0:
                 raise ValueError("ias15_epsilon must not be negative")
@@ -2315,7 +2358,7 @@ class Simulation:
         """
         verbose = kwargs.pop("verbose", self.verbose)
 
-        valid_arg = ["gmtiny", "ias15_epsilon", "ringmoons", "ringmoons_conversions"]
+        valid_arg = ["gmtiny", "composition", "ias15_epsilon", "ringmoons", "ringmoons_conversions"]
         valid_var = self._create_valid_var(valid_arg)
 
         valid_instance_vars = {
@@ -6118,7 +6161,7 @@ class Simulation:
 
         if codename == "Swiftest":
             # A unit's name comes from the file or from its factor, never from the units this object had before
-            base = {key: value for key, value in self.param.items() if key not in ("MU_NAME", "DU_NAME", "TU_NAME")}
+            base = {key: value for key, value in self.param.items() if key not in ("MU_NAME", "DU_NAME", "TU_NAME", "COMPOSITION")}
             if _is_yaml_name(param_file):
                 self.param = io.read_yaml_param(param_file, base, verbose=verbose)
             else:
@@ -6130,6 +6173,15 @@ class Simulation:
             self.param = io.read_swift_param(param_file, verbose=verbose)
         else:
             raise ValueError(_invalid_choice("code name", codename, ["Swiftest", "Swifter", "Swift"]))
+
+        # The explicit Python selection takes precedence, as on the command line.
+        saved_integrator = self.param.pop("INTEGRATOR", None)
+        if saved_integrator and not self._integrator_explicit:
+            if "COMPOSITION" in self.param and extensions.normalize_integrator_name(saved_integrator) != "tu4":
+                raise ValueError("composition requires integrator='tu'")
+            self.integrator = saved_integrator
+        if self.integrator == "tu4":
+            self.param.setdefault("COMPOSITION", "FOREST_RUTH")
 
         # Set all the Simulation parameters based on values retrieved from the parameter file
         param_to_argument = self._param_to_argument
@@ -6299,6 +6351,7 @@ class Simulation:
                 param.pop("PL_IN", None)
                 param.pop("TP_IN", None)
             if codename == "Swiftest" and _is_yaml_name(param_file):
+                param["INTEGRATOR"] = "TU" if self.integrator == "tu4" else self.integrator.upper()
                 io.write_yaml_param(param, self.simdir / param_file)
             else:
                 if codename == "Swiftest":
@@ -6520,6 +6573,9 @@ class Simulation:
                     meta_integ = extensions.python_integrator_name(meta_integ) or meta_integ
                     if meta_integ in extensions.integrator_names():
                         self.integrator = meta_integ
+                        if meta_integ == "tu4" and not (self.simdir / self.param_file).exists():
+                            self.param["GR"] = self._arrow_store.metadata.get("lgr", False)
+                            self.set_parameter(composition=self._arrow_store.metadata.get("composition", "FOREST_RUTH"))
                 self._data = _held()
                 self._collisions = _held()
                 self._encounters = _held()
@@ -6889,6 +6945,7 @@ class Simulation:
         if param_file is None:
             param_file = self.param_file
         param_is_own = param is None
+        self._check_tu_forces(check_bodies=True)
         # A tstep_out still waiting for the step size (set_parameter(dt=...) resolves it, and run() chooses a step size
         # if none was set) cannot be written: the saved file would write a frame every step
         if param_is_own and getattr(self, "_pending_tstep_out", None) is not None:
@@ -7467,8 +7524,12 @@ class Simulation:
         if recompute_el:
             self.init_cond = self.init_cond.swiftest.xv2el()
 
-        radius = cbda.radius.isel(time=0) if "time" in cbda.radius.dims else cbda.radius
-        self._set_rmin_from_central_body(float(radius.item()), verbose=verbose)
+        # A point mass with close-encounter checking disabled has no radius column.
+        radius = 0.0
+        if "radius" in cbda:
+            value = cbda.radius.isel(time=0) if "time" in cbda.radius.dims else cbda.radius
+            radius = float(value.item())
+        self._set_rmin_from_central_body(radius, verbose=verbose)
 
         return
 
@@ -7901,10 +7962,15 @@ class Simulation:
         return
 
     @property
+    def composition(self) -> str | None:
+        """The active T+U composition, or None for an integrator without a composition."""
+        return self.param.get("COMPOSITION")
+
+    @property
     def integrator(self) -> str:
         """
         str: The name of the integrator used in the simulation. The built-in integrators are "symba" (SyMBA), "rmvs"
-        (Regularized Mixed Variable Symplectic), "whm" (Wisdom-Holman Method), "helio" (Democratic Heliocentric), "tu4"
+        (Regularized Mixed Variable Symplectic), "whm" (Wisdom-Holman Method), "helio" (Democratic Heliocentric), "tu" (also "tu4")
         (T+U 4th order) and "ias15" (IAS15). Integrators registered with
         :func:`swiftest.extensions.register_integrator` are accepted as well. Setting "ringmoons" or "ringmoons-symba"
         sets "symba" with ``ringmoons=True``, and ``ringmoons_conversions`` False or True.
@@ -7931,6 +7997,10 @@ class Simulation:
 
         self._integrator = value
         if getattr(self, "_param", None):
+            if value == "tu4":
+                self.param.setdefault("COMPOSITION", "FOREST_RUTH")
+            else:
+                self.param.pop("COMPOSITION", None)
             self._apply_parameter_rules()
         return
 

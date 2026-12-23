@@ -8,7 +8,7 @@
 ! If not, see: https://www.gnu.org/licenses.
 
 module tu4
-   !! Definition of classes and methods specific to the T+U integrator: the fourth-order symplectic integrator of Forest &
+   !! Definition of classes and methods specific to the T+U integrator: fourth-order symplectic compositions including Forest &
    !! Ruth (1990) and Candy & Rozmus (1991), applied to the Hamiltonian split into its kinetic energy T and its potential
    !! energy U, as in the tu4 integrator of Gladman, Duncan & Candy (1991). Every body drifts along a straight line and is
    !! kicked by the total acceleration of every force (see swiftest_kick_accel_total_system). Unlike the Wisdom-Holman
