@@ -1964,6 +1964,9 @@ class SwiftestArrowStore:
         # The attitude quaternions of the bodies that rotate as rigid bodies (#291)
         has_attitude = "attitude" in frames["pl"].fields or "attitude" in frames["cb"].fields
         attitude = np.full((nb, nt, 4), np.nan, dtype=np.float64) if has_attitude else None
+        # The deformation of the figures that respond (#291): the relaxing part and the equilibrium, as xx, yy, zz, xy,
+        # xz, yz each, which initial conditions taken from a frame carry on
+        deformation = np.full((nb, nt, 12), np.nan, dtype=np.float64) if "deformation" in frames["pl"].fields else None
         # The thermal state of the Yarkovsky force (VOKROUHLICKY model), which the solver saves for restarts
         thermal = None
         for kind in ("pl", "tp"):
@@ -2024,6 +2027,8 @@ class SwiftestArrowStore:
                 Ip[pl_slots, pl_t_idx, :] = _vector3d_to_numpy(pl_flat["Ip"])
             if attitude is not None and len(pl_flat) > 0 and "attitude" in pl_flat.fields:
                 attitude[pl_slots, pl_t_idx, :] = ak.to_numpy(pl_flat["attitude"]).astype(np.float64)
+            if deformation is not None and len(pl_flat) > 0:
+                deformation[pl_slots, pl_t_idx, :] = ak.to_numpy(pl_flat["deformation"]).astype(np.float64)
             for col, arr in extra_pl.items():
                 arr[pl_slots, pl_t_idx] = np.asarray(pl_flat[col], dtype=np.float64)
             if thermal is not None and "thermal_state" in pl_flat.fields:
@@ -2086,6 +2091,8 @@ class SwiftestArrowStore:
             data_vars["attitude"] = (("name", "time", "quaternion"), attitude)
         if thermal is not None:
             data_vars["thermal_state"] = (("name", "time", "thermal"), thermal)
+        if deformation is not None:
+            data_vars["deformation"] = (("name", "time", "deformation_component"), deformation)
         for col, arr in extra_pl.items():
             data_vars[col] = (("name", "time"), arr)
 
@@ -2164,6 +2171,49 @@ class SwiftestArrowStore:
 
         ds = xr.Dataset(data_vars=data_vars, coords=coords)
         ds = _restore_body_gravity(ds, self.dataset_dir / BODY_GRAVITY_FILENAME, cb_slot)
+        ds = self._restore_figures(ds, cb_slot)
+        return ds
+
+    def _restore_figures(self, ds: xr.Dataset, central_slot: int) -> xr.Dataset:
+        """
+        Add the fields of the massive bodies with an attitude (``pl_c_lm.arrows``) and the parameters of the figures that
+        respond (``figures.arrows``), as the solver saved them (#291). A saved field replaces a dormant one of the same
+        body, and the frozen inertia is the one the solver worked out at the start, so initial conditions taken from a
+        frame continue the same figures.
+        """
+        slots = {int(body_id): i for i, body_id in enumerate(ds.id.values)}
+        tbl = self._read_stream_table("pl_c_lm.arrows")
+        if tbl is not None and tbl.num_rows > 0:
+            ids = tbl["id"].to_numpy(zero_copy_only=False)
+            sign_idx = tbl["sign_idx"].to_numpy(zero_copy_only=False)
+            l_arr = tbl["l"].to_numpy(zero_copy_only=False)
+            m_arr = tbl["m"].to_numpy(zero_copy_only=False)
+            vals = tbl["c_lm"].to_numpy(zero_copy_only=False)
+            size = int(max(l_arr.max(), m_arr.max())) + 1
+            coefficients = {}
+            for body_id in np.unique(ids):
+                if int(body_id) not in slots:
+                    continue
+                rows = ids == body_id
+                coeff = np.zeros((2, size, size))
+                coeff[sign_idx[rows] - 1, l_arr[rows], m_arr[rows]] = vals[rows]
+                coefficients[slots[int(body_id)]] = coeff
+            ds = _merge_c_lm(ds, coefficients, central_slot)
+        tbl = self._read_stream_table("figures.arrows")
+        if tbl is not None and tbl.num_rows > 0:
+            nb = ds.sizes["name"]
+            index = [slots.get(int(body_id), -1) for body_id in tbl["id"].to_numpy(zero_copy_only=False)]
+            keep = np.array([i >= 0 for i in index])
+            index = np.array(index)[keep]
+            for col in ("relaxation_time", "k2_fluid", "k2_elastic"):
+                values = np.full(nb, np.nan)
+                values[index] = tbl[col].to_numpy(zero_copy_only=False)[keep]
+                ds[col] = ("name", values)
+            six = np.asarray(ak.to_numpy(ak.from_arrow(tbl["frozen_inertia"])), dtype=np.float64)[keep]
+            frozen = np.full((nb, 3, 3), np.nan)
+            frozen[index] = _tensor_from_six(six)
+            ds["frozen_inertia"] = (("name", "inertia_row", "inertia_col"), frozen)
+            ds = ds.assign_coords(inertia_row=["x", "y", "z"], inertia_col=["x", "y", "z"])
         return ds
 
     def _bookkeeping_data_vars(self, frame_ids: np.ndarray) -> dict[str, Any]:
@@ -2540,18 +2590,38 @@ def _restore_body_gravity(ds: xr.Dataset, path: Path, central_slot: int) -> xr.D
         ds[key] = (("name", "time"), values)
 
     coefficients = {indices[i]: np.asarray(record["c_lm"]) for i, record in stored.items() if i in indices and "c_lm" in record}
-    if coefficients:
-        if "c_lm" in ds:
+    return _merge_c_lm(ds, coefficients, central_slot)
+
+
+def _merge_c_lm(ds: xr.Dataset, coefficients: dict[int, np.ndarray], central_slot: int) -> xr.Dataset:
+    """
+    Give the bodies in the slots of ``coefficients`` those fields ``(2, l_max+1, l_max+1)``, keeping the fields the
+    dataset has already: the central field alone ``(sign, l, m)``, or one per body ``(name, sign, l, m)``.
+    """
+    if not coefficients:
+        return ds
+    if "c_lm" in ds:
+        if "name" in ds["c_lm"].dims:
+            existing = ds["c_lm"].transpose("name", "sign", "l", "m").values
+            for index in range(existing.shape[0]):
+                if index not in coefficients and np.isfinite(existing[index]).any():
+                    coefficients[index] = existing[index]
+        elif central_slot not in coefficients:
             coefficients[central_slot] = ds["c_lm"].values
-            ds = ds.drop_vars(["c_lm", "sign", "l", "m"])
-        size = max(v.shape[1] for v in coefficients.values())
-        values = np.full((ds.sizes["name"], 2, size, size), np.nan)
-        for index, coeff in coefficients.items():
-            values[index] = 0.0
-            values[index, :, : coeff.shape[1], : coeff.shape[2]] = coeff
-        ds["c_lm"] = (("name", "sign", "l", "m"), values)
-        ds = ds.assign_coords(sign=[1, -1], l=np.arange(size), m=np.arange(size))
-    return ds
+        ds = ds.drop_vars(["c_lm", "sign", "l", "m"])
+    size = max(v.shape[1] for v in coefficients.values())
+    values = np.full((ds.sizes["name"], 2, size, size), np.nan)
+    for index, coeff in coefficients.items():
+        values[index] = 0.0
+        values[index, :, : coeff.shape[1], : coeff.shape[2]] = np.nan_to_num(coeff)
+    ds["c_lm"] = (("name", "sign", "l", "m"), values)
+    return ds.assign_coords(sign=[1, -1], l=np.arange(size), m=np.arange(size))
+
+
+def _tensor_from_six(six: np.ndarray) -> np.ndarray:
+    """Symmetric tensors ``(n, 3, 3)`` from their components ``(n, 6)`` as xx, yy, zz, xy, xz, yz."""
+    xx, yy, zz, xy, xz, yz = np.moveaxis(np.asarray(six, dtype=np.float64), -1, 0)
+    return np.stack([np.stack([xx, xy, xz], -1), np.stack([xy, yy, yz], -1), np.stack([xz, yz, zz], -1)], -2)
 
 
 def _c_lm_columns(coeff: Any, body_id: int | None = None) -> dict[str, pa.Array]:
@@ -2829,6 +2899,13 @@ def _write_arrow_init_cond_into(
         pl_cols.append(("rot", _pa_fixed_list_array(rot_all[pl_idx_arr], ftype)))
     if lrigid:
         pl_cols.append(("attitude", _pa_fixed_list_array(att_all[pl_idx_arr].reshape(-1, 4), ftype)))
+        if "deformation" in frame:
+            # The deformation of the figures that respond, from an output frame, which the solver continues
+            deform = frame["deformation"]
+            if "time" in deform.dims:
+                deform = deform.isel(time=0)
+            deform = np.asarray(deform.transpose("name", "deformation_component").values, dtype=np.float64)
+            pl_cols.append(("deformation", _pa_fixed_list_array(deform[pl_idx_arr].reshape(-1, 12), ftype)))
     # Extra per-body columns of registered integrators, after the standard ones as the Fortran writer puts them
     for col in extensions.pl_state_columns():
         if col in frame:

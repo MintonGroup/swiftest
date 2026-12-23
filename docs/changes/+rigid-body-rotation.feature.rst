@@ -16,7 +16,9 @@ Its inertia tensor is then a frozen part plus a response that relaxes toward the
 tides of the central body, the other massive bodies and the external perturbers. By default the frozen part is the
 observed figure less its equilibrium response, as for the fossil figure of the Moon (Keane & Matsuyama 2014). The
 deformation keeps the total angular momentum, the work done on the figure is booked to the tides, and such a body is left
-out of the constant-time-lag tides. A central body with an attitude carries its ``j2rp2``,
+out of the constant-time-lag tides. The fields of the bodies with an attitude, the parameters of the figures that respond
+and their deformation are read back from the output, so ``init_cond_from_frame`` continues the same figures. A central
+body with an attitude carries its ``j2rp2``,
 ``j4rp4`` or ``c_lm`` field in its body frame, so the field turns and tumbles with the body, and its spin takes the
 reaction to the field's torque on the bodies, which keeps the total angular momentum to round-off (WHM, HELIO, SyMBA and
 TU4). The rotational energy and angular momentum use the full tensor, and attitudes are saved in the output and restart

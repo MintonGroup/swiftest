@@ -6946,6 +6946,7 @@ class Simulation:
             "Ip",
             "attitude",
             "frozen_inertia",
+            "deformation",
             "id",
             "particle_type",
             "status",

@@ -607,10 +607,11 @@ def test_a_restart_with_a_field_is_exact(tmp_path):
 
 # --- Figures that respond to their spin and the tides (#291) ---
 
-def _responding_moon_sim(simdir, dt=0.005, tstop=2.0, mass=1e-6, radius=1e-3, relaxation_time=None, **kwargs):
+def _responding_moon_sim(simdir, dt=0.005, tstop=2.0, mass=1e-6, radius=1e-3, relaxation_time=None, c_lm=None, **kwargs):
     """
     A moon in a circular orbit spinning at twice its mean motion about the orbit normal, with a spherical frozen figure
     and the fluid Love number of a uniform body. Its relaxation time defaults to the one that maximizes the tidal torque.
+    A field ``c_lm`` can be given; its degree-2 terms then set the observed figure.
     """
     sim = swiftest.Simulation(
         simdir=simdir,
@@ -634,7 +635,7 @@ def _responding_moon_sim(simdir, dt=0.005, tstop=2.0, mass=1e-6, radius=1e-3, re
     sim.add_body(
         name="Moon", mass=mass, radius=radius, rh=[1.0, 0.0, 0.0], vh=[0.0, n, 0.0], rot=[0.0, 0.0, np.degrees(2 * n)],
         Ip=[0.4, 0.4, 0.4], attitude=[1.0, 0.0, 0.0, 0.0], k2_fluid=1.5, relaxation_time=relaxation_time,
-        frozen_inertia=0.4 * np.eye(3), k2=0.3, tidal_time_lag=1e-3,
+        frozen_inertia=0.4 * np.eye(3), k2=0.3, tidal_time_lag=1e-3, c_lm=c_lm,
     )  # fmt: skip
     sim.run()
     return sim
@@ -732,3 +733,40 @@ def test_a_figure_responds_only_for_a_body_with_an_attitude(tmp_path):
     with pytest.raises(ValueError, match="attitude"):
         sim.add_body(name="Moon", mass=1e-6, radius=1e-3, a=1.0, k2_fluid=1.5)
         sim.save()
+
+
+def test_the_output_gives_back_the_figures(tmp_path):
+    """
+    The fields of the bodies with an attitude, the parameters of the figures that respond (with the frozen inertia the
+    solver worked out) and their deformation are read back from the output, as a run of the solver alone left them.
+    """
+    sim = _responding_moon_sim(tmp_path, tstop=0.5, c_lm=_high_degree_field())
+    (tmp_path / "data.swiftest" / "body_gravity.json").unlink(missing_ok=True)  # as the solver alone writes it
+    data = swiftest.Simulation(simdir=tmp_path, read_data=True, verbose=False).to_xarray("data")
+    moon = data.sel(name="Moon")
+    np.testing.assert_array_equal(moon.c_lm.values, _high_degree_field())
+    assert np.isnan(data.c_lm.sel(name="Primary").values).all()
+    assert float(moon.k2_fluid) == 1.5
+    assert float(moon.k2_elastic) == 0.0
+    assert float(moon.relaxation_time) == pytest.approx(1 / (2 * np.sqrt(sim.GU * (1 + 1e-6))), rel=1e-15)
+    frozen = moon.frozen_inertia.values
+    np.testing.assert_allclose(frozen, frozen.T, rtol=0, atol=0)
+    assert np.isnan(data.frozen_inertia.sel(name="Primary").values).all()
+    deformation = moon.deformation.values
+    assert deformation.shape == (moon.sizes["time"], 12)
+    assert np.isfinite(deformation).all()
+    assert np.isnan(data.deformation.sel(name="Primary").values).all()
+
+
+def test_a_run_from_a_frame_continues_the_figures(tmp_path):
+    """Initial conditions taken from an output frame carry the fields and the deformation, so the run goes on as before."""
+    full = _responding_moon_sim(tmp_path / "full", tstop=1.0, c_lm=_high_degree_field())
+    branch = _responding_moon_sim(tmp_path / "branch", tstop=0.5, c_lm=_high_degree_field())
+    branch.init_cond_from_frame(-1)
+    branch.set_parameter(tstop=1.0, verbose=False)
+    branch.run()
+    a = full.to_xarray("data").sel(name="Moon")
+    b = branch.to_xarray("data").sel(name="Moon")
+    for var in ("rh", "rot", "Ip", "deformation"):
+        expected = a[var].values[-1]
+        np.testing.assert_allclose(b[var].values[-1], expected, rtol=0, atol=1e-13 * np.abs(expected).max())
