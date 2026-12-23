@@ -793,3 +793,58 @@ def test_direct_perturbers_must_be_perturbers(tmp_path):
     sim = _make_simulation(tmp_path / "host", tstop=0.1, direct=["Mars"])
     with pytest.raises(ValueError, match="host"):
         sim.save()
+
+
+def test_upgrade_old_step_grid(tmp_path):
+    """Continue an old nested dataset at a new step from inside a child interval."""
+    import pyarrow as pa
+
+    from swiftest.migrate import upgrade_arrow_dataset
+
+    path = tmp_path / "old"
+    sim = _make_simulation(path, tstop=0.5, step_multiplier=30)
+    sim.set_parameter(tstep_out=0.1)
+    sim.run()
+    del sim
+    for root in (path, path / "external_perturbers"):
+        directory = root / "data.swiftest"
+        stream = directory / "run_state.arrows"
+        with pa.OSFile(str(stream), "rb") as src:
+            old = pa.ipc.open_stream(src).read_all().drop(["dt", "tgrid"])
+        with pa.OSFile(str(stream), "wb") as dst, pa.ipc.new_stream(dst, old.schema) as writer:
+            writer.write_table(old)
+        original = stream.read_bytes()
+        assert upgrade_arrow_dataset(directory, dry_run=True) == [stream]
+        assert stream.read_bytes() == original
+        assert upgrade_arrow_dataset(directory) == [stream]
+        assert upgrade_arrow_dataset(directory) == []
+        with pa.OSFile(str(stream), "rb") as src:
+            restored = pa.ipc.open_stream(src).read_all()
+        assert restored.drop(["dt", "tgrid"]).equals(old)
+    resumed = swiftest.Simulation(simdir=path, read_data=True, verbose=False)
+    resumed.run(restart_from=-1, dt=0.003, tstep_out=0.099, tstop=1.1)
+    times = resumed.to_xarray("data").time.values
+    np.testing.assert_allclose(times[-7:], np.r_[0.5 + 0.099 * np.arange(1, 7), 1.1], rtol=0, atol=1e-12)
+    child = swiftest.Simulation(simdir=path / "external_perturbers", read_data=True, verbose=False)
+    tc = child.to_xarray("data").time.values
+    np.testing.assert_allclose(tc[tc >= 0.5], 0.5 + 0.09 * np.arange(np.sum(tc >= 0.5)), rtol=0, atol=1e-12)
+
+
+def test_reject_inconsistent_restart_grid(tmp_path):
+    """An unknown change of step cannot be reconstructed from the original step alone."""
+    import json
+
+    import pyarrow as pa
+
+    from swiftest.migrate import upgrade_arrow_dataset
+
+    (tmp_path / "metadata.json").write_text(json.dumps({"dt": 0.1, "t0": 0.0, "format_version": 3}))
+    stream = tmp_path / "run_state.arrows"
+    table = pa.table({"frame_id": [0, 1], "time": [0.0, 0.15], "firstkick": [1, 0], "firstenergy": [1, 0], "rng_state": ["", ""]})
+    with pa.OSFile(str(stream), "wb") as dst, pa.ipc.new_stream(dst, table.schema) as writer:
+        writer.write_table(table, max_chunksize=1)
+    before = stream.read_bytes()
+    for dry_run in (True, False):
+        with pytest.raises(ValueError, match="Cannot infer"):
+            upgrade_arrow_dataset(tmp_path, dry_run=dry_run)
+        assert stream.read_bytes() == before

@@ -18,8 +18,10 @@ import os
 import re
 import shutil
 import sys
+from contextlib import ExitStack, nullcontext
 from dataclasses import dataclass, field
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import Any, Literal
 
 import numpy as np
@@ -435,6 +437,44 @@ def rebuild_arrow_gmbodies(dataset_dir: os.PathLike | str, *, dry_run: bool = Fa
     return [cons_path]
 
 
+def _upgrade_step_grid(ddir: Path, meta: dict[str, Any], dry_run: bool, verbose: bool) -> list[Path]:
+    """Extend legacy fixed-step restart records, preserving record batches and RNG states."""
+    path = ddir / "run_state.arrows"
+    if not path.is_file():
+        return []
+    with pa.OSFile(str(path), "rb") as src:
+        schema = pa_ipc.open_stream(src).schema
+    if {"dt", "tgrid"}.issubset(schema.names):
+        return []
+    if schema.names != ["frame_id", "time", "firstkick", "firstenergy", "rng_state"]:
+        raise ValueError(f"Unrecognized restart schema in {path}")
+    dt, t0 = float(meta["dt"]), float(meta["t0"])
+    if not np.isfinite([dt, t0]).all() or dt == 0:
+        raise ValueError(f"Invalid original step or epoch in {ddir / 'metadata.json'}")
+    extended = schema.append(pa.field("dt", pa.float64(), nullable=False)).append(pa.field("tgrid", pa.float64(), nullable=False))
+    # Old versions recorded only the original step. Refuse a file whose times contradict that grid.
+    with (nullcontext(None) if dry_run else TemporaryDirectory(dir=ddir)) as tmp:
+        staged = Path(tmp) / path.name if tmp is not None else None
+        with pa.OSFile(str(path), "rb") as src, ExitStack() as stack:
+            if staged is not None:
+                sink = stack.enter_context(pa.OSFile(str(staged), "wb"))
+                writer = stack.enter_context(pa_ipc.new_stream(sink, extended))
+            for batch in pa_ipc.open_stream(src):
+                times = batch.column("time").to_numpy()
+                on_grid = t0 + np.rint((times - t0) / dt) * dt
+                tol = 16 * np.finfo(float).eps * np.maximum(abs(times), abs(t0)) + 1e-9 * abs(dt)
+                if not np.isfinite(times).all() or np.any(abs(times - on_grid) > tol):
+                    raise ValueError(f"Saved times in {path} disagree with the original dt and t0. Cannot infer the step grid.")
+                if staged is not None:
+                    columns = [*batch.columns, pa.array(np.full(len(batch), dt)), pa.array(np.full(len(batch), t0))]
+                    writer.write_batch(pa.RecordBatch.from_arrays(columns, schema=extended))
+        if staged is not None:
+            staged.replace(path)
+    verb = "Would add" if dry_run else "Added"
+    _log.info(f"{verb} the original step grid to {path}", verbose)
+    return [path]
+
+
 def upgrade_arrow_dataset(dataset_dir: os.PathLike | str, *, dry_run: bool = False, verbose: bool = True) -> list[Path]:
     """
     Bring an existing Arrow dataset written by an earlier Swiftest version up to the current layout.
@@ -442,7 +482,7 @@ def upgrade_arrow_dataset(dataset_dir: os.PathLike | str, *, dry_run: bool = Fal
     Runs :func:`split_arrow_anomalies` and :func:`split_arrow_conservation`, sets ``format_version`` in
     ``metadata.json`` to :data:`ARROW_FORMAT_VERSION`, and then runs :func:`rebuild_arrow_gmbodies` to fill in the
     ``GMbodies`` values that earlier versions did not record, if that is safe. Each step skips what is already
-    current, so running this on an up-to-date dataset changes nothing.
+    current. For older fixed-step output it also records the original step and epoch in each restart frame.
 
     Parameters
     ----------
@@ -464,6 +504,7 @@ def upgrade_arrow_dataset(dataset_dir: os.PathLike | str, *, dry_run: bool = Fal
     meta_path = ddir / "metadata.json"
     if meta_path.is_file():
         meta = json.loads(meta_path.read_text())
+        changed += _upgrade_step_grid(ddir, meta, dry_run, verbose)
         old_version = meta.get("format_version", 0)
         if old_version < ARROW_FORMAT_VERSION:
             verb = "Would set" if dry_run else "Setting"
@@ -2877,7 +2918,8 @@ def _build_arg_parser() -> argparse.ArgumentParser:
             "Instead of migrating NetCDF4 files, upgrade existing Arrow datasets (data.swiftest/, init_cond.swiftest/) "
             f"to format version {ARROW_FORMAT_VERSION}: move the energy, angular momentum and mass columns out of "
             "frames.arrows into conservation.arrows and ledger.arrows, and split the combined 'cape' column as "
-            "--split-anomalies does. Each path may be a simulation directory or an Arrow dataset directory. "
+            "--split-anomalies does. Add the original step grid to fixed-step restart records. "
+            "Each path may be a simulation directory or an Arrow dataset directory. "
             "Up-to-date datasets are left unchanged."
         ),
     )

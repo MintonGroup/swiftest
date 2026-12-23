@@ -741,8 +741,8 @@ class Simulation:
             the last frame), discarding the frames after it. The run continues exactly as it went from there, random
             draws included, unless parameters changed; raise ``tstop`` to take it further. A new ``dt`` starts the grid
             of steps afresh at the restart time, in the external perturber simulation too. Afterwards the simulation
-            stays a restart (``restart=True``), so a later ``run()`` continues from the last frame. A run with external
-            perturbers restarts only from its last frame.
+            stays a restart (``restart=True``), so a later ``run()`` continues from the last frame. For old fixed-step Arrow
+            output, run ``swiftest-migrate --upgrade`` on both datasets before changing the step.
         **kwargs : Any
             Any valid keyword arguments accepted by :meth:`~swiftest.Simulation.set_parameter`
 
