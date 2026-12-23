@@ -1,37 +1,38 @@
 Massive bodies, the central body included, can carry a full orientation: pass ``attitude``, a unit quaternion that turns
-the body's frame into the inertial frame, to ``add_body`` or ``modify_body``. The body then follows rigid-body
-rotation with its triaxial inertia tensor ``Ip`` instead of the orbit-averaged precession. Each step is a Lie-Poisson
-splitting: torques are kicks, and between them the body rotates freely by the exact solution (Celledoni et al. 2008,
-with Jacobi elliptic functions and Carlson integrals). The figure of an orbiting body has gravity: the degree-2 field of its
-inertia tensor pulls on the central body, the other massive bodies and the test particles, which torque it in return, in
-a kick that brackets the orbital step of any integrator and keeps the total angular momentum, orbital and spin, to
-round-off; its potential is part of the energy. The external perturbers torque the figures too, and those changes are
-booked to them. A body with an attitude can have a spherical harmonic field, ``c_lm`` (from pyshtools, such as a GRAIL
-model of the Moon), in its body frame; its terms of degree 3 and up act on the other bodies as well. The degree-2 terms of
-a field, and ``j2rp2`` of a central body, set the inertia tensor: they give the principal frame and the differences of
-the principal moments, and the largest moment of ``Ip`` is kept, so a body's figure and its rotation can no longer
-disagree. The figure of a massive body with an attitude can respond to its spin and the tides as a Maxwell body
-(Correia et al. 2014): give it ``k2_fluid``, and optionally ``k2_elastic``, ``relaxation_time`` and ``frozen_inertia``.
-Its inertia tensor is then a frozen part plus a response that relaxes toward the hydrostatic shape of its spin and of the
-tides of the central body, the other massive bodies and the external perturbers. A body can have several relaxation
-modes instead, each with its Love number and time (``k2_mode`` and a list ``relaxation_time``): its Love number is then
-k(s) = k2_elastic + sum of k2_mode / (1 + s relaxation_time), the form of any linear viscoelastic body, such as the
-layered Maxwell interiors of Gevorgyan, Matsuyama & Ragazzo (2023). Each relaxation mode starts in the steady state of the body's present spin and orbit, so a slow mode holds
-the mean tide in the body's frame (in a 1:1 or 3:2 spin-orbit resonance, or averaged about the spin axis), and by
-default the frozen part is the observed figure less that response, as for the fossil figure of the Moon (Keane &
-Matsuyama 2014). An orbiting body whose figure responds can have a spherical fluid core (``core_inertia`` and
-``core_friction``): only its mantle then rotates as a rigid body, and the core, which keeps its own angular velocity
-(``core_rot``), is coupled to it by friction at their boundary (Ragazzo et al. 2022), whose energy is booked to the
-tides. The
-deformation keeps the total angular momentum, the work done on the figure is booked to the tides, and such a body is left
-out of the constant-time-lag tides. The central body's figure responds in the same way: its field, carried as ``c_lm``,
-follows its figure, and it deforms where the field acts within each integrator's step, so it does not lag. The fields of
-the bodies with an attitude, the parameters of the figures that respond
-and their deformation are read back from the output, so ``init_cond_from_frame`` continues the same figures. A central
-body with an attitude carries its ``j2rp2``,
-``j4rp4`` or ``c_lm`` field in its body frame, so the field turns and tumbles with the body, and its spin takes the
-reaction to the field's torque on the bodies, which keeps the total angular momentum to round-off (WHM, HELIO, SyMBA and
-TU4). The rotational energy and angular momentum use the full tensor, and attitudes are saved in the output and restart
-exactly. Bodies without an attitude, and runs where no body has one, are unchanged and run as fast as before. The new
-example "Chaotic Rotation of Hyperion" reproduces the chaotic tumbling of Wisdom, Peale & Mignard (1984). This is part of
-:issue:`291`.
+the body's frame into the inertial frame, to ``add_body`` or ``modify_body``. The body then follows rigid-body rotation
+with its triaxial inertia tensor ``Ip`` instead of the orbit-averaged precession. Each step is a Lie-Poisson splitting:
+torques are kicks, and between them the body rotates freely by the exact solution (Celledoni et al. 2008, with Jacobi
+elliptic functions and Carlson integrals). The figure of an orbiting body has gravity: the degree-2 field of its inertia
+tensor pulls on the central body, the other massive bodies and the test particles, which torque it in return, in a kick
+that brackets the orbital step of any integrator and keeps the total angular momentum, orbital and spin, to round-off;
+its potential is part of the energy. The external perturbers torque the figures too, and those changes are booked to
+them. A body with an attitude can have a spherical harmonic field, ``c_lm`` (from pyshtools, such as a GRAIL model of
+the Moon), in its body frame; its terms of degree 3 and up act on the other bodies as well. The degree-2 terms of a
+field, and ``j2rp2`` of a central body, set the inertia tensor: they give the principal frame and the differences of the
+principal moments, and the largest moment of ``Ip`` is kept, so a body's figure and its rotation can no longer disagree.
+The figure of a massive body with an attitude can respond to its spin and the tides as a Maxwell body (Correia et al.
+2014): give it ``k2_fluid``, and optionally ``k2_elastic``, ``relaxation_time`` and ``frozen_inertia``. Its inertia
+tensor is then a frozen part plus a response that relaxes toward the hydrostatic shape of its spin and of the tides of
+the central body, the other massive bodies and the external perturbers. A body can have several relaxation modes
+instead, each with its Love number and time (``k2_mode`` and a list ``relaxation_time``): its Love number is then k(s) =
+k2_elastic + sum of k2_mode / (1 + s relaxation_time), the form of any linear viscoelastic body, such as the layered
+Maxwell interiors of Gevorgyan, Matsuyama & Ragazzo (2023). Each relaxation mode starts in the steady state of the
+body's present spin and orbit, so a slow mode holds the mean tide in the body's frame (in a 1:1 or 3:2 spin-orbit
+resonance, or averaged about the spin axis), and by default the frozen part is the observed figure less that response,
+as for the fossil figure of the Moon (Keane & Matsuyama 2014). An orbiting body whose figure responds can have a
+spherical fluid core (``core_inertia`` and ``core_friction``): only its mantle then rotates as a rigid body, and the
+core, which keeps its own angular velocity (``core_rot``), is coupled to it by friction at their boundary (Ragazzo et
+al. 2022), whose energy is booked to the tides. The deformation keeps the total angular momentum, the work done on the
+figure is booked to the tides, and such a body is left out of the constant-time-lag tides. The central body's figure
+responds in the same way: its field, carried as ``c_lm``, follows its figure, and it deforms where the field acts within
+each integrator's step, so it does not lag. The fields of the bodies with an attitude, the parameters of the figures
+that respond and their deformation are read back from the output, so ``init_cond_from_frame`` continues the same
+figures. A central body with an attitude carries its ``j2rp2``, ``j4rp4`` or ``c_lm`` field in its body frame, so the
+field turns and tumbles with the body, and its spin takes the reaction to the field's torque on the bodies, which keeps
+the total angular momentum to round-off (WHM, HELIO, SyMBA and TU4). The rotational energy and angular momentum use the
+full tensor, and attitudes are saved in the output and restart exactly. Bodies without an attitude, and runs where no
+body has one, are unchanged and run as fast as before. The new example "Chaotic Rotation of Hyperion" reproduces the
+chaotic tumbling of Wisdom, Peale & Mignard (1984), and the new example "The Moon's Physical Librations and Cassini
+State" gives the Moon its GRAIL field, the layered rheology of Gevorgyan, Matsuyama & Ragazzo (2023) and a fluid core,
+and reproduces its Cassini state, the period of its free libration and its forced librations in longitude (Eckhardt
+1981). This is part of :issue:`291`.
