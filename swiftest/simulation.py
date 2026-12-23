@@ -4267,10 +4267,12 @@ class Simulation:
             Constant tidal time lag in simulation time units. A positive lag enables
             dissipation in this massive body when using tides and rotation.
         k2_fluid : float or array-like of float, optional
-            Fluid (secular) Love number of a massive body with an attitude, which makes its figure respond to its spin
-            and to the tides of the other massive bodies as a Maxwell body (Correia et al. 2014): its inertia tensor is a
-            frozen part plus a part that relaxes, with ``relaxation_time``, toward the hydrostatic shape. A body with one
-            is left out of the constant-time-lag tides. For a uniform fluid body k2_fluid = 1.5.
+            Fluid (secular) Love number of a body with an attitude, the central body included, which makes its figure
+            respond to its spin and to the tides of the other massive bodies as a Maxwell body (Correia et al. 2014): its
+            inertia tensor is a frozen part plus a part that relaxes, with ``relaxation_time``, toward the hydrostatic
+            shape. A body with one is left out of the constant-time-lag tides. A central body that responds carries its
+            field as ``c_lm`` (its ``j2rp2`` and ``j4rp4`` become one), whose degree-2 terms follow its figure. For a
+            uniform fluid body k2_fluid = 1.5.
         k2_elastic : float or array-like of float, optional
             Elastic Love number of such a body, the part of the response that is instantaneous, with
             0 <= k2_elastic <= k2_fluid. Default 0.
@@ -4681,10 +4683,12 @@ class Simulation:
             Constant tidal time lag in simulation time units. A positive lag enables
             dissipation in this massive body when using tides and rotation.
         k2_fluid : float or array-like of float, optional
-            Fluid (secular) Love number of a massive body with an attitude, which makes its figure respond to its spin
-            and to the tides of the other massive bodies as a Maxwell body (Correia et al. 2014): its inertia tensor is a
-            frozen part plus a part that relaxes, with ``relaxation_time``, toward the hydrostatic shape. A body with one
-            is left out of the constant-time-lag tides. For a uniform fluid body k2_fluid = 1.5.
+            Fluid (secular) Love number of a body with an attitude, the central body included, which makes its figure
+            respond to its spin and to the tides of the other massive bodies as a Maxwell body (Correia et al. 2014): its
+            inertia tensor is a frozen part plus a part that relaxes, with ``relaxation_time``, toward the hydrostatic
+            shape. A body with one is left out of the constant-time-lag tides. A central body that responds carries its
+            field as ``c_lm`` (its ``j2rp2`` and ``j4rp4`` become one), whose degree-2 terms follow its figure. For a
+            uniform fluid body k2_fluid = 1.5.
         k2_elastic : float or array-like of float, optional
             Elastic Love number of such a body, the part of the response that is instantaneous, with
             0 <= k2_elastic <= k2_fluid. Default 0.
@@ -5323,10 +5327,12 @@ class Simulation:
             Constant tidal time lag in simulation time units. A positive lag enables
             dissipation in this massive body when using tides and rotation.
         k2_fluid : float or array-like of float, optional
-            Fluid (secular) Love number of a massive body with an attitude, which makes its figure respond to its spin
-            and to the tides of the other massive bodies as a Maxwell body (Correia et al. 2014): its inertia tensor is a
-            frozen part plus a part that relaxes, with ``relaxation_time``, toward the hydrostatic shape. A body with one
-            is left out of the constant-time-lag tides. For a uniform fluid body k2_fluid = 1.5.
+            Fluid (secular) Love number of a body with an attitude, the central body included, which makes its figure
+            respond to its spin and to the tides of the other massive bodies as a Maxwell body (Correia et al. 2014): its
+            inertia tensor is a frozen part plus a part that relaxes, with ``relaxation_time``, toward the hydrostatic
+            shape. A body with one is left out of the constant-time-lag tides. A central body that responds carries its
+            field as ``c_lm`` (its ``j2rp2`` and ``j4rp4`` become one), whose degree-2 terms follow its figure. For a
+            uniform fluid body k2_fluid = 1.5.
         k2_elastic : float or array-like of float, optional
             Elastic Love number of such a body, the part of the response that is instantaneous, with
             0 <= k2_elastic <= k2_fluid. Default 0.
@@ -5888,10 +5894,12 @@ class Simulation:
             Constant tidal time lag in simulation time units. Set to zero to turn
             off dissipation in this body.
         k2_fluid : float or array-like of float, optional
-            Fluid (secular) Love number of a massive body with an attitude, which makes its figure respond to its spin
-            and to the tides of the other massive bodies as a Maxwell body (Correia et al. 2014): its inertia tensor is a
-            frozen part plus a part that relaxes, with ``relaxation_time``, toward the hydrostatic shape. A body with one
-            is left out of the constant-time-lag tides. For a uniform fluid body k2_fluid = 1.5.
+            Fluid (secular) Love number of a body with an attitude, the central body included, which makes its figure
+            respond to its spin and to the tides of the other massive bodies as a Maxwell body (Correia et al. 2014): its
+            inertia tensor is a frozen part plus a part that relaxes, with ``relaxation_time``, toward the hydrostatic
+            shape. A body with one is left out of the constant-time-lag tides. A central body that responds carries its
+            field as ``c_lm`` (its ``j2rp2`` and ``j4rp4`` become one), whose degree-2 terms follow its figure. For a
+            uniform fluid body k2_fluid = 1.5.
         k2_elastic : float or array-like of float, optional
             Elastic Love number of such a body, the part of the response that is instantaneous, with
             0 <= k2_elastic <= k2_fluid. Default 0.

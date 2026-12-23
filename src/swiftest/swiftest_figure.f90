@@ -282,6 +282,11 @@ contains
       !! principal frame within the body frame follow, and the field's terms of degree 3 and up are kept apart. A field
       !! with no off-diagonal degree-2 terms keeps the body frame as the principal frame, and the setup gives the same
       !! moments when run again, as on a restart.
+      !!
+      !! The figures that respond to their spin and the tides (swiftest_figure_deform) then start: the frozen part is the
+      !! figure less its response at the start, unless it was given (or saved, on a restart), and the response starts
+      !! relaxed to its equilibrium, unless it was saved. A central body that responds carries its field as c_lm, whose
+      !! degree-2 terms follow its figure.
       implicit none
       ! Arguments
       class(swiftest_nbody_system), intent(inout) :: self  !! Swiftest nbody system object
@@ -290,19 +295,40 @@ contains
       integer(I4B)              :: i, k
       real(DP), dimension(NDIM) :: Ip0, w
       real(DP), dimension(5)    :: c2
-      real(DP), dimension(3,3)  :: a, eq
-      real(DP)                  :: mr2, ratio
+      real(DP), dimension(3,3)  :: a, tensor
+      real(DP)                  :: mr2
 
       if (.not. param%lrigid_rotation) return
       associate(cb => self%cb, pl => self%pl)
+         ! The figure of the central body responds if it has an entry of id 0 that does, and an attitude
+         self%figure_cb = 0
+         if (param%lfigure_response .and. allocated(self%figures)) then
+            k = findloc(self%figures(:)%id, 0, dim=1)
+            if (k > 0) then
+               if (self%figures(k)%lresponse) then
+                  if (cb%is_rigid() .and. (cb%radius > 0.0_DP)) then
+                     self%figure_cb = k
+                     call zonal_to_c_lm(cb)
+                  else
+                     self%figures(k)%lresponse = .false.
+                  end if
+               end if
+            end if
+         end if
+
          if (cb%is_rigid() .and. (allocated(cb%c_lm) .or. (cb%j2rp2 /= 0.0_DP)) .and. (cb%radius > 0.0_DP)) then
             if (allocated(cb%c_lm)) then
-               c2 = degree_two(cb%c_lm)
+               c2 = swiftest_figure_degree_two(cb%c_lm)
             else
                c2 = [-cb%j2rp2 / cb%radius**2, 0.0_DP, 0.0_DP, 0.0_DP, 0.0_DP]
             end if
             Ip0(:) = cb%Ip(:)
             call principal_from_field(c2, cb%Ip, cb%principal)
+            if (self%figure_cb > 0) then
+               call start_response(self%figures(self%figure_cb), cb_equilibrium(self, rpert_now()), self%t, cb%Ip, &
+                                   cb%principal, tensor)
+               call set_degree_two(cb%c_lm, rigid_body_inertia_stokes(tensor))
+            end if
             ! The spin given is kept, with the angular momentum of the tensor in its frame: from the start, and whenever
             ! the moments change
             if ((.not. param%lrestart) .or. any(cb%Ip(:) /= Ip0(:))) then
@@ -321,7 +347,7 @@ contains
             if (.not. rigid_body_has_attitude(pl%attitude(:, i), pl%Ip(:, i))) cycle
             associate(fig => self%figures(k))
                if (.not. allocated(fig%c_lm)) cycle
-               call principal_from_field(degree_two(fig%c_lm), pl%Ip(:, i), fig%principal)
+               call principal_from_field(swiftest_figure_degree_two(fig%c_lm), pl%Ip(:, i), fig%principal)
                if (allocated(fig%c_lm_high)) deallocate(fig%c_lm_high)
                if (size(fig%c_lm, 2) > 3) then
                   allocate(fig%c_lm_high, source=fig%c_lm)
@@ -331,8 +357,6 @@ contains
             end associate
          end do
 
-         ! The figures that respond: the frozen part is the figure at the start less its response then, unless it was
-         ! given (or saved, on a restart), and the response starts relaxed to its equilibrium, unless it was saved
          if (.not. param%lfigure_response) return
          do i = 1, pl%nbody
             k = self%figure_index(pl%id(i))
@@ -342,47 +366,14 @@ contains
                self%figures(k)%lresponse = .false.
                cycle
             end if
-            associate(fig => self%figures(k))
-               eq = swiftest_figure_equilibrium(self, i, rpert_now())
-               ratio = fig%k2_elastic / fig%k2_fluid
-               if (.not. fig%lfrozen) then
-                  fig%frozen = body_tensor(pl%Ip(:, i), fig%principal) - eq
-                  fig%lfrozen = .true.
-               end if
-               if (.not. fig%lviscous) then
-                  fig%viscous = (1 - ratio) * eq
-                  fig%lviscous = .true.
-               end if
-               ! A restart continues from the saved equilibrium, so that it gives the same tensor as the run it continues
-               if (.not. fig%lequilibrium) then
-                  fig%equilibrium = eq
-                  fig%lequilibrium = .true.
-               end if
-               fig%t_response = self%t
-               call rigid_body_principal_axes(fig%frozen + fig%viscous + ratio * fig%equilibrium, pl%Ip(:, i), &
-                                              fig%principal)
-            end associate
+            call start_response(self%figures(k), swiftest_figure_equilibrium(self, i, rpert_now()), self%t, pl%Ip(:, i), &
+                                self%figures(k)%principal, tensor)
          end do
       end associate
 
       return
 
    contains
-
-      pure function degree_two(c_lm) result(c2)
-         !! The unnormalized degree-2 coefficients C20, C21, S21, C22, S22 of a 4-pi normalized set
-         implicit none
-         real(DP), dimension(:,:,:), intent(in) :: c_lm !! Coefficients, (m+1, l+1, cosine/sine)
-         real(DP), dimension(5)                 :: c2
-
-         c2(:) = 0.0_DP
-         if (size(c_lm, 2) < 3) return
-         c2(1) = sqrt(5.0_DP) * c_lm(1, 3, 1)
-         c2(2) = sqrt(5.0_DP / 3) * c_lm(2, 3, 1)
-         c2(3) = sqrt(5.0_DP / 3) * c_lm(2, 3, 2)
-         c2(4) = sqrt(5.0_DP / 12) * c_lm(3, 3, 1)
-         c2(5) = sqrt(5.0_DP / 12) * c_lm(3, 3, 2)
-      end function degree_two
 
       pure subroutine principal_from_field(c2, Ip, pq)
          !! The principal moments and frame of the tensor the degree-2 coefficients give, with the largest moment of Ip
@@ -401,34 +392,100 @@ contains
          Ip(kmax) = polar
       end subroutine principal_from_field
 
+      subroutine start_response(fig, eq, t, Ip, pq, tensor)
+         !! Start the response of a figure from its equilibrium eq at time t, and give the principal moments and frame of
+         !! the tensor it makes
+         implicit none
+         type(swiftest_figure),     intent(inout) :: fig    !! The figure
+         real(DP), dimension(3,3),  intent(in)    :: eq     !! Its equilibrium response now
+         real(DP),                  intent(in)    :: t      !! Time now
+         real(DP), dimension(NDIM), intent(inout) :: Ip     !! Principal moments
+         real(DP), dimension(4),    intent(inout) :: pq     !! Quaternion of the principal frame in the body frame
+         real(DP), dimension(3,3),  intent(out)   :: tensor !! The inertia tensor, per M R^2 in the body frame
+         real(DP) :: ratio
+
+         ratio = fig%k2_elastic / fig%k2_fluid
+         if (.not. fig%lfrozen) then
+            fig%frozen = body_tensor(Ip, pq) - eq
+            fig%lfrozen = .true.
+         end if
+         if (.not. fig%lviscous) then
+            fig%viscous = (1 - ratio) * eq
+            fig%lviscous = .true.
+         end if
+         ! A restart continues from the saved equilibrium, so that it gives the same tensor as the run it continues
+         if (.not. fig%lequilibrium) then
+            fig%equilibrium = eq
+            fig%lequilibrium = .true.
+         end if
+         fig%t_response = t
+         tensor = fig%frozen + fig%viscous + ratio * fig%equilibrium
+         call rigid_body_principal_axes(tensor, Ip, pq)
+      end subroutine start_response
+
+      subroutine zonal_to_c_lm(cb)
+         !! Carry the zonal field of the central body (j2rp2, j4rp4) as c_lm, of degree 2 at least, whose degree-2 terms
+         !! can then follow its figure
+         implicit none
+         class(swiftest_cb), intent(inout) :: cb !! Swiftest central body object
+         real(DP), dimension(:,:,:), allocatable :: grown
+         integer(I4B) :: lmax
+
+         lmax = 2
+         if (cb%j4rp4 /= 0.0_DP) lmax = 4
+         if (allocated(cb%c_lm)) lmax = max(lmax, size(cb%c_lm, 2) - 1)
+         allocate(grown(lmax + 1, lmax + 1, 2))
+         grown(:, :, :) = 0.0_DP
+         if (allocated(cb%c_lm)) grown(1:size(cb%c_lm, 1), 1:size(cb%c_lm, 2), :) = cb%c_lm(:, :, :)
+         ! The 4-pi normalized zonal coefficients: C_l0 = -J_l / sqrt(2 l + 1)
+         if (cb%j2rp2 /= 0.0_DP) grown(1, 3, 1) = -cb%j2rp2 / cb%radius**2 / sqrt(5.0_DP)
+         if (cb%j4rp4 /= 0.0_DP) grown(1, 5, 1) = -cb%j4rp4 / cb%radius**4 / 3
+         call move_alloc(grown, cb%c_lm)
+         cb%j2rp2 = 0.0_DP
+         cb%j4rp4 = 0.0_DP
+      end subroutine zonal_to_c_lm
+
       function rpert_now() result(rpert)
          !! The positions of the external perturbers relative to the central body now (none without them)
          implicit none
          real(DP), dimension(:,:), allocatable :: rpert
 
-         allocate(rpert(NDIM, 0))
-         if (.not. allocated(self%ext_pert)) return
-         if (self%ext_pert%npert == 0) return
-         deallocate(rpert)
-         allocate(rpert(NDIM, self%ext_pert%npert))
-         call swiftest_ext_pert_positions_cb(self%ext_pert, self%t, self%cb%Gmass, self%pl%nbody, self%pl%Gmass, &
-                                             self%pl%rh, rpert)
+         rpert = swiftest_figure_perturbers(self, self%t)
       end function rpert_now
 
    end subroutine swiftest_figure_setup
 
+
+   function swiftest_figure_perturbers(self, t) result(rpert)
+      !! author: David A. Minton
+      !!
+      !! The positions of the external perturbers relative to the central body at time t (none without them)
+      implicit none
+      class(swiftest_nbody_system), intent(in) :: self !! Swiftest nbody system object
+      real(DP),                     intent(in) :: t    !! Time
+      real(DP), dimension(:,:), allocatable    :: rpert
+
+      allocate(rpert(NDIM, 0))
+      if (.not. allocated(self%ext_pert)) return
+      if (self%ext_pert%npert == 0) return
+      deallocate(rpert)
+      allocate(rpert(NDIM, self%ext_pert%npert))
+      call swiftest_ext_pert_positions_cb(self%ext_pert, t, self%cb%Gmass, self%pl%nbody, self%pl%Gmass, self%pl%rh, rpert)
+   end function swiftest_figure_perturbers
+
+
    module subroutine swiftest_figure_deform(self, param)
       !! author: David A. Minton
       !!
-      !! Deform the figures that respond to their spin and the tides to the present time (#291). Each one's inertia tensor
-      !! is I = F + X + (k_e / k_f) E in its body frame: F is frozen, E is the equilibrium response to the body's spin and
-      !! to the tides of the other bodies (swiftest_figure_equilibrium), and the elastic part (k_e / k_f) E follows it at
-      !! once, while X relaxes to (1 - k_e / k_f) E over the relaxation time tau. That is the Maxwell rheology of Correia,
-      !! Boue, Laskar & Rodriguez (2014, A&A 571, A50), J + tau dJ/dt = J_e + tau_e dJ_e/dt, for the whole tensor, with
-      !! tau_e / tau = k_e / k_f. X is advanced exactly over the time since the last deformation for a target that varies
-      !! linearly between its values then and now (relax). The deformation happens at a fixed attitude and spin angular
-      !! momentum, so it keeps the total angular momentum, while the energy it takes from the spin and the orbits is the
-      !! work done on the body's interior, booked to the tides.
+      !! Deform the figures of the massive bodies that respond to their spin and the tides to the present time (#291).
+      !! Each one's inertia tensor is I = F + X + (k_e / k_f) E in its body frame: F is frozen, E is the equilibrium
+      !! response to the body's spin and to the tides of the other bodies (equilibrium_tensor), and the elastic part
+      !! (k_e / k_f) E follows it at once, while X relaxes to (1 - k_e / k_f) E over the relaxation time tau. That is the
+      !! Maxwell rheology of Correia, Boue, Laskar & Rodriguez (2014, A&A 571, A50), J + tau dJ/dt = J_e + tau_e dJ_e/dt,
+      !! for the whole tensor, with tau_e / tau = k_e / k_f (respond). The deformation happens at a fixed attitude and
+      !! spin angular momentum, so it keeps the total angular momentum, while the energy it takes from the spin and the
+      !! orbits is the work done on the body's interior, booked to the tides (work_on_figure). The central body's figure
+      !! deforms where its field acts (swiftest_figure_deform_cb).
       implicit none
       ! Arguments
       class(swiftest_nbody_system), intent(inout) :: self  !! Swiftest nbody system object
@@ -437,7 +494,7 @@ contains
       integer(I4B)                          :: i, j, k, id_tides
       real(DP), dimension(3,3)              :: eq, eq0, a, inertia0, inertia1, tensor, tensor0
       real(DP), dimension(NDIM)             :: L, w0, w1, d, om0
-      real(DP)                              :: ratio, dE, mr2
+      real(DP)                              :: dE, mr2
       real(DP), dimension(:,:), allocatable :: rpert
 
       if (.not. param%lfigure_response) return
@@ -447,15 +504,7 @@ contains
          if (self%ledger_id_tides == 0) self%ledger_id_tides = self%get_ledger_id("tides")
          id_tides = self%ledger_id_tides
       end if
-      allocate(rpert(NDIM, 0))
-      if (allocated(self%ext_pert)) then
-         if (self%ext_pert%npert > 0) then
-            deallocate(rpert)
-            allocate(rpert(NDIM, self%ext_pert%npert))
-            call swiftest_ext_pert_positions_cb(self%ext_pert, self%t, self%cb%Gmass, self%pl%nbody, self%pl%Gmass, &
-                                                self%pl%rh, rpert)
-         end if
-      end if
+      rpert = swiftest_figure_perturbers(self, self%t)
 
       associate(cb => self%cb, pl => self%pl)
          do i = 1, pl%nbody
@@ -465,15 +514,9 @@ contains
             associate(fig => self%figures(k))
                if (.not. fig%lresponse) cycle
                if (fig%t_response == self%t) cycle
-               eq = swiftest_figure_equilibrium(self, i, rpert)
-               ratio = fig%k2_elastic / fig%k2_fluid
-               tensor0 = fig%frozen + fig%viscous + ratio * fig%equilibrium
                eq0 = fig%equilibrium
-               fig%viscous = relax(fig%viscous, (1 - ratio) * fig%equilibrium, (1 - ratio) * eq, self%t - fig%t_response, &
-                                   fig%relaxation_time)
-               fig%equilibrium = eq
-               fig%t_response = self%t
-               tensor = fig%frozen + fig%viscous + ratio * eq
+               eq = swiftest_figure_equilibrium(self, i, rpert)
+               call respond(fig, eq, self%t, tensor0, tensor)
 
                ! The new tensor at the same attitude and spin angular momentum
                om0(:) = pl%rot(:, i) * DEG2RAD
@@ -500,10 +543,7 @@ contains
                      dE = dE + pl%Gmass(i) * pl%radius(i)**2 * pl%mass(j) * (rigid_body_figure_potential(inertia1, d) &
                                                                              - rigid_body_figure_potential(inertia0, d))
                   end do
-                  ! That is the work on the figure at the state now. The work over the step is the integral of
-                  ! (dH/dI) : dI, and dH/dI = -(3 G M / (2 k_f R^3)) M R^2 E for a change that keeps the trace, so the
-                  ! trapezoidal rule takes it to second order with the equilibrium of the last deformation
-                  dE = dE + 3 * pl%Gmass(i) * pl%mass(i) / (4 * fig%k2_fluid * pl%radius(i)) * sum((eq - eq0) * (tensor - tensor0))
+                  dE = dE + work_on_figure(pl%Gmass(i), pl%mass(i), pl%radius(i), fig%k2_fluid, eq0, eq, tensor0, tensor)
                   call self%book_ledger(id_tides, dE=dE)
                end if
             end associate
@@ -514,42 +554,198 @@ contains
    end subroutine swiftest_figure_deform
 
 
+   module subroutine swiftest_figure_deform_cb(self, t)
+      !! author: David A. Minton
+      !!
+      !! Deform the figure of a central body that responds to its spin and the tides to time t (#291), as
+      !! swiftest_figure_deform does for the massive bodies. Its field acts within the orbital step of each integrator, so
+      !! it deforms where the field's accelerations are found: at the end of a step that is before the kick that ends it,
+      !! so each kick sees the figure of the state at its time, without a lag. It first rotates freely to t with the
+      !! figure it had, then takes the new one at that attitude and spin angular momentum, and its degree-2 terms follow
+      !! the new tensor. The change of the energy is booked to the tides.
+      implicit none
+      ! Arguments
+      class(swiftest_nbody_system), intent(inout) :: self !! Swiftest nbody system object
+      real(DP),                     intent(in)    :: t    !! Time of the accelerations
+      ! Internals
+      integer(I4B)              :: j
+      real(DP), dimension(3,3)  :: eq, eq0, inertia0, inertia1, tensor, tensor0
+      real(DP), dimension(NDIM) :: L, om0
+      real(DP)                  :: dE
+
+      if (self%figure_cb == 0) return
+      associate(cb => self%cb, pl => self%pl, fig => self%figures(self%figure_cb))
+         ! It deforms even when no time has passed since the last time: the democratic heliocentric integrators (HELIO,
+         ! SyMBA) move the bodies by the central body's drift between the kick that ends a step and the kick that starts
+         ! the next, at the same time, and the equilibrium must follow, or the figure would lag by a fraction of a step.
+         ! With no time passed, the relaxing part stays as it was, and only the elastic part follows.
+         call cb%drift_attitude(t)
+         eq0 = fig%equilibrium
+         eq = cb_equilibrium(self, swiftest_figure_perturbers(self, t))
+         call respond(fig, eq, t, tensor0, tensor)
+
+         om0(:) = cb%rot(:) * DEG2RAD
+         inertia0 = rigid_body_inertia(rigid_body_principal_matrix(cb%attitude, cb%principal), cb%Ip)
+         call rigid_body_principal_axes(tensor, cb%Ip, cb%principal)
+         call set_degree_two(cb%c_lm, rigid_body_inertia_stokes(tensor))
+         call swiftest_obl_set_cb_rot(cb)
+
+         if (self%ledger_id_tides == 0) self%ledger_id_tides = self%get_ledger_id("tides")
+         if (self%ledger_id_tides > 0) then
+            ! The change of the spin energy, and of the potential energy of the massive bodies in the field
+            L(:) = cb%L0(:) + cb%dL(:)
+            dE = 0.5_DP * dot_product(L, cb%rot(:) * DEG2RAD - om0)
+            inertia1 = rigid_body_inertia(rigid_body_principal_matrix(cb%attitude, cb%principal), cb%Ip)
+            do j = 1, pl%nbody
+               if (.not. pl%lmask(j)) cycle
+               dE = dE + cb%Gmass * cb%radius**2 * pl%mass(j) * (rigid_body_figure_potential(inertia1, pl%rh(:, j)) &
+                                                                - rigid_body_figure_potential(inertia0, pl%rh(:, j)))
+            end do
+            dE = dE + work_on_figure(cb%Gmass, cb%mass, cb%radius, fig%k2_fluid, eq0, eq, tensor0, tensor)
+            call self%book_ledger(self%ledger_id_tides, dE=dE)
+         end if
+      end associate
+
+      return
+   end subroutine swiftest_figure_deform_cb
+
+
+   subroutine respond(fig, eq, t, tensor0, tensor)
+      !! author: David A. Minton
+      !!
+      !! Advance the response of a figure to time t, where its equilibrium is eq: X is advanced exactly over the time since
+      !! the last deformation for a target that varies linearly between its values then and now (relax). Gives the
+      !! inertia tensor before and after, per M R^2 in the body frame.
+      implicit none
+      type(swiftest_figure),    intent(inout) :: fig     !! The figure
+      real(DP), dimension(3,3), intent(in)    :: eq      !! Its equilibrium response at t
+      real(DP),                 intent(in)    :: t       !! Time now
+      real(DP), dimension(3,3), intent(out)   :: tensor0 !! The tensor before
+      real(DP), dimension(3,3), intent(out)   :: tensor  !! The tensor after
+      real(DP) :: ratio
+
+      ratio = fig%k2_elastic / fig%k2_fluid
+      tensor0 = fig%frozen + fig%viscous + ratio * fig%equilibrium
+      fig%viscous = relax(fig%viscous, (1 - ratio) * fig%equilibrium, (1 - ratio) * eq, t - fig%t_response, &
+                          fig%relaxation_time)
+      fig%equilibrium = eq
+      fig%t_response = t
+      tensor = fig%frozen + fig%viscous + ratio * eq
+   end subroutine respond
+
+
+   pure function work_on_figure(gm, mass, radius, k2_fluid, eq0, eq, tensor0, tensor) result(dE)
+      !! author: David A. Minton
+      !!
+      !! The correction that takes the work done on a figure in a deformation to second order. The change of the energy
+      !! at the state now is the work at the end of the interval, while the work over it is the integral of (dH/dI) : dI,
+      !! and dH/dI = -(3 G M / (2 k_f R^3)) M R^2 E for a change that keeps the trace, so the trapezoidal rule takes it to
+      !! second order with the equilibrium of the last deformation.
+      implicit none
+      real(DP),                 intent(in) :: gm, mass, radius, k2_fluid !! G M, M and R of the body, and its k_f
+      real(DP), dimension(3,3), intent(in) :: eq0, eq                    !! Equilibrium at the last deformation and now
+      real(DP), dimension(3,3), intent(in) :: tensor0, tensor            !! Tensor before and after, per M R^2
+      real(DP)                             :: dE
+
+      dE = 3 * gm * mass / (4 * k2_fluid * radius) * sum((eq - eq0) * (tensor - tensor0))
+   end function work_on_figure
+
+
    function swiftest_figure_equilibrium(self, i, rpert) result(eq)
       !! author: David A. Minton
       !!
-      !! The equilibrium response of the figure of massive body i, per M R^2 in its body frame: the tensor whose degree-2
-      !! field is k_f times the degree-2 part of the potential that deforms the body, the centrifugal potential of its spin
-      !! and the tidal potentials of the central body, the other massive bodies and the external perturbers,
+      !! The equilibrium response of the figure of massive body i (equilibrium_tensor) to its spin and to the tides of the
+      !! central body, the other massive bodies and the external perturbers
+      implicit none
+      class(swiftest_nbody_system), intent(in) :: self  !! Swiftest nbody system object
+      integer(I4B),                 intent(in) :: i     !! Index of the massive body
+      real(DP), dimension(:,:),     intent(in) :: rpert !! Positions of the external perturbers relative to the central body
+      real(DP), dimension(NDIM, NDIM)          :: eq
+      integer(I4B)                          :: j, k, n
+      real(DP), dimension(:,:), allocatable :: d
+      real(DP), dimension(:),   allocatable :: gsrc
+
+      associate(pl => self%pl, fig => self%figures(self%figure_index(self%pl%id(i))))
+         allocate(d(NDIM, 1 + pl%nbody + size(rpert, 2)), gsrc(1 + pl%nbody + size(rpert, 2)))
+         n = 1
+         d(:, 1) = -pl%rh(:, i)
+         gsrc(1) = self%cb%Gmass
+         do j = 1, pl%nbody
+            if ((j == i) .or. (.not. pl%lmask(j))) cycle
+            n = n + 1
+            d(:, n) = pl%rh(:, j) - pl%rh(:, i)
+            gsrc(n) = pl%Gmass(j)
+         end do
+         do k = 1, size(rpert, 2)
+            n = n + 1
+            d(:, n) = rpert(:, k) - pl%rh(:, i)
+            gsrc(n) = self%ext_pert%Gmass(k)
+         end do
+         eq = equilibrium_tensor(rigid_body_quat_to_matrix(pl%attitude(:, i)), pl%rot(:, i) * DEG2RAD, pl%Gmass(i), &
+                                 pl%radius(i), fig%k2_fluid, d(:, 1:n), gsrc(1:n))
+      end associate
+   end function swiftest_figure_equilibrium
+
+
+   function cb_equilibrium(self, rpert) result(eq)
+      !! author: David A. Minton
+      !!
+      !! The equilibrium response of the figure of the central body (equilibrium_tensor) to its spin and to the tides of
+      !! the massive bodies and the external perturbers, at the time of its attitude
+      implicit none
+      class(swiftest_nbody_system), intent(in) :: self  !! Swiftest nbody system object
+      real(DP), dimension(:,:),     intent(in) :: rpert !! Positions of the external perturbers relative to the central body
+      real(DP), dimension(NDIM, NDIM)          :: eq
+      integer(I4B)                          :: j, k, n
+      real(DP), dimension(:,:), allocatable :: d
+      real(DP), dimension(:),   allocatable :: gsrc
+
+      associate(cb => self%cb, pl => self%pl)
+         allocate(d(NDIM, pl%nbody + size(rpert, 2)), gsrc(pl%nbody + size(rpert, 2)))
+         n = 0
+         do j = 1, pl%nbody
+            if (.not. pl%lmask(j)) cycle
+            n = n + 1
+            d(:, n) = pl%rh(:, j)
+            gsrc(n) = pl%Gmass(j)
+         end do
+         do k = 1, size(rpert, 2)
+            n = n + 1
+            d(:, n) = rpert(:, k)
+            gsrc(n) = self%ext_pert%Gmass(k)
+         end do
+         eq = equilibrium_tensor(rigid_body_quat_to_matrix(cb%attitude), cb%rot(:) * DEG2RAD, cb%Gmass, &
+                                 cb%radius, self%figures(self%figure_cb)%k2_fluid, d(:, 1:n), gsrc(1:n))
+      end associate
+   end function cb_equilibrium
+
+
+   pure function equilibrium_tensor(a, w, gm, radius, k2_fluid, d, gsrc) result(eq)
+      !! author: David A. Minton
+      !!
+      !! The equilibrium response of a figure, per M R^2 in its body frame: the tensor whose degree-2 field is k_f times
+      !! the degree-2 part of the potential that deforms the body, the centrifugal potential of its spin and the tidal
+      !! potentials of the other bodies,
       !! \( E = k_f R^3 \left[ \frac{\omega\omega - \omega^2 / 3}{3 G M} - \sum_j \frac{m_j}{M}
       !! \frac{\hat d_j \hat d_j - 1/3}{d_j^3} \right] \). Its spin alone gives the fluid flattening
       !! \( J_2 = k_f \omega^2 R^3 / (3 G M) \), and a body j alone the tidal \( C_{22} = k_f m_j R^3 / (4 M d_j^3) \)
       !! with the long axis toward it (Correia et al. 2014, Eqs. 20-22).
       implicit none
-      ! Arguments
-      class(swiftest_nbody_system), intent(in) :: self  !! Swiftest nbody system object
-      integer(I4B),                 intent(in) :: i     !! Index of the massive body
-      real(DP), dimension(:,:),     intent(in) :: rpert !! Positions of the external perturbers relative to the central body
-      ! Result
-      real(DP), dimension(NDIM, NDIM)          :: eq
-      ! Internals
-      integer(I4B)              :: j, k
-      real(DP), dimension(3,3)  :: a
-      real(DP), dimension(NDIM) :: w
+      real(DP), dimension(3,3), intent(in) :: a        !! Attitude matrix, body frame to inertial frame
+      real(DP), dimension(NDIM), intent(in) :: w       !! Angular velocity in the inertial frame (rad / TU)
+      real(DP),                 intent(in) :: gm       !! G M of the body
+      real(DP),                 intent(in) :: radius   !! Radius of the body
+      real(DP),                 intent(in) :: k2_fluid !! Fluid Love number k_f
+      real(DP), dimension(:,:), intent(in) :: d        !! Positions of the other bodies relative to it, inertial frame
+      real(DP), dimension(:),   intent(in) :: gsrc     !! Their G m
+      real(DP), dimension(NDIM, NDIM)      :: eq
+      integer(I4B) :: j
 
-      associate(pl => self%pl, fig => self%figures(self%figure_index(self%pl%id(i))))
-         a = rigid_body_quat_to_matrix(pl%attitude(:, i))
-         w(:) = matmul(pl%rot(:, i), a) * DEG2RAD ! body frame
-         eq = spin_part(w) / (3 * pl%Gmass(i))
-         eq = eq - tide_part(matmul(-pl%rh(:, i), a), self%cb%Gmass / pl%Gmass(i))
-         do j = 1, pl%nbody
-            if ((j == i) .or. (.not. pl%lmask(j))) cycle
-            eq = eq - tide_part(matmul(pl%rh(:, j) - pl%rh(:, i), a), pl%Gmass(j) / pl%Gmass(i))
-         end do
-         do k = 1, size(rpert, 2)
-            eq = eq - tide_part(matmul(rpert(:, k) - pl%rh(:, i), a), self%ext_pert%Gmass(k) / pl%Gmass(i))
-         end do
-         eq = fig%k2_fluid * pl%radius(i)**3 * eq
-      end associate
+      eq = spin_part(matmul(w, a)) / (3 * gm)
+      do j = 1, size(gsrc)
+         eq = eq - tide_part(matmul(d(:, j), a), gsrc(j) / gm)
+      end do
+      eq = k2_fluid * radius**3 * eq
 
       return
 
@@ -582,7 +778,43 @@ contains
          t = spin_part(d) * (ratio / (d2 * d2 * sqrt(d2)))
       end function tide_part
 
-   end function swiftest_figure_equilibrium
+   end function equilibrium_tensor
+
+
+   pure function swiftest_figure_degree_two(c_lm) result(c2)
+      !! author: David A. Minton
+      !!
+      !! The unnormalized degree-2 coefficients C20, C21, S21, C22, S22 of a 4-pi normalized set
+      implicit none
+      real(DP), dimension(:,:,:), intent(in) :: c_lm !! Coefficients, (m+1, l+1, cosine/sine)
+      real(DP), dimension(5)                 :: c2
+
+      c2(:) = 0.0_DP
+      if (size(c_lm, 2) < 3) return
+      c2(1) = sqrt(5.0_DP) * c_lm(1, 3, 1)
+      c2(2) = sqrt(5.0_DP / 3) * c_lm(2, 3, 1)
+      c2(3) = sqrt(5.0_DP / 3) * c_lm(2, 3, 2)
+      c2(4) = sqrt(5.0_DP / 12) * c_lm(3, 3, 1)
+      c2(5) = sqrt(5.0_DP / 12) * c_lm(3, 3, 2)
+   end function swiftest_figure_degree_two
+
+
+   pure subroutine set_degree_two(c_lm, c2)
+      !! author: David A. Minton
+      !!
+      !! Set the degree-2 terms of a 4-pi normalized set (of degree 2 at least) to the unnormalized C20, C21, S21, C22, S22,
+      !! the inverse of swiftest_figure_degree_two
+      implicit none
+      real(DP), dimension(:,:,:), intent(inout) :: c_lm !! Coefficients, (m+1, l+1, cosine/sine)
+      real(DP), dimension(5),     intent(in)    :: c2   !! Unnormalized degree-2 coefficients
+
+      c_lm(1, 3, 1) = c2(1) / sqrt(5.0_DP)
+      c_lm(1, 3, 2) = 0.0_DP
+      c_lm(2, 3, 1) = c2(2) / sqrt(5.0_DP / 3)
+      c_lm(2, 3, 2) = c2(3) / sqrt(5.0_DP / 3)
+      c_lm(3, 3, 1) = c2(4) / sqrt(5.0_DP / 12)
+      c_lm(3, 3, 2) = c2(5) / sqrt(5.0_DP / 12)
+   end subroutine set_degree_two
 
 
    pure function relax(x, y0, y1, h, tau) result(x1)

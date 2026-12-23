@@ -1966,7 +1966,8 @@ class SwiftestArrowStore:
         attitude = np.full((nb, nt, 4), np.nan, dtype=np.float64) if has_attitude else None
         # The deformation of the figures that respond (#291): the relaxing part and the equilibrium, as xx, yy, zz, xy,
         # xz, yz each, which initial conditions taken from a frame carry on
-        deformation = np.full((nb, nt, 12), np.nan, dtype=np.float64) if "deformation" in frames["pl"].fields else None
+        has_deformation = "deformation" in frames["pl"].fields or "deformation" in frames["cb"].fields
+        deformation = np.full((nb, nt, 12), np.nan, dtype=np.float64) if has_deformation else None
         # The thermal state of the Yarkovsky force (VOKROUHLICKY model), which the solver saves for restarts
         thermal = None
         for kind in ("pl", "tp"):
@@ -1990,6 +1991,8 @@ class SwiftestArrowStore:
             Ip[cb_slot, :, :] = _vector3d_to_numpy(cb["Ip"])
         if attitude is not None and "attitude" in cb.fields:
             attitude[cb_slot, :, :] = ak.to_numpy(cb["attitude"]).astype(np.float64)
+        if deformation is not None and "deformation" in cb.fields:
+            deformation[cb_slot, :, :] = ak.to_numpy(cb["deformation"]).astype(np.float64)
 
         # Extra per-body columns of registered integrators, read only where the file has them
         extra_pl = {
@@ -2027,7 +2030,7 @@ class SwiftestArrowStore:
                 Ip[pl_slots, pl_t_idx, :] = _vector3d_to_numpy(pl_flat["Ip"])
             if attitude is not None and len(pl_flat) > 0 and "attitude" in pl_flat.fields:
                 attitude[pl_slots, pl_t_idx, :] = ak.to_numpy(pl_flat["attitude"]).astype(np.float64)
-            if deformation is not None and len(pl_flat) > 0:
+            if deformation is not None and len(pl_flat) > 0 and "deformation" in pl_flat.fields:
                 deformation[pl_slots, pl_t_idx, :] = ak.to_numpy(pl_flat["deformation"]).astype(np.float64)
             for col, arr in extra_pl.items():
                 arr[pl_slots, pl_t_idx] = np.asarray(pl_flat[col], dtype=np.float64)
@@ -2869,6 +2872,8 @@ def _write_arrow_init_cond_into(
         )
     if lrigid:
         f_cols.append(("cb_attitude", _pa_fixed_list_array(att_all[cb_idx : cb_idx + 1, :], ftype)))
+        if "deformation" in frame:
+            f_cols.append(("cb_deformation", _pa_fixed_list_array(_body_deformation(frame)[cb_idx : cb_idx + 1], ftype)))
     frames_tbl = pa.table(dict(f_cols))
     _write_arrow_stream(out_path / "frames.arrows", frames_tbl)
 
@@ -2901,10 +2906,7 @@ def _write_arrow_init_cond_into(
         pl_cols.append(("attitude", _pa_fixed_list_array(att_all[pl_idx_arr].reshape(-1, 4), ftype)))
         if "deformation" in frame:
             # The deformation of the figures that respond, from an output frame, which the solver continues
-            deform = frame["deformation"]
-            if "time" in deform.dims:
-                deform = deform.isel(time=0)
-            deform = np.asarray(deform.transpose("name", "deformation_component").values, dtype=np.float64)
+            deform = _body_deformation(frame)
             pl_cols.append(("deformation", _pa_fixed_list_array(deform[pl_idx_arr].reshape(-1, 12), ftype)))
     # Extra per-body columns of registered integrators, after the standard ones as the Fortran writer puts them
     for col in extensions.pl_state_columns():
@@ -3021,7 +3023,7 @@ def _write_arrow_init_cond_into(
                 out_path / "pl_c_lm.arrows",
                 pa.table({key: pa.concat_arrays([c[key] for c in columns]) for key in columns[0]}),
             )
-    _write_figures_init_arrow(out_path, frame, ids, pl_indices, att_all if lrigid else None)
+    _write_figures_init_arrow(out_path, frame, ids, [cb_idx, *pl_indices], att_all if lrigid else None)
 
     # 7. Write optional Ringmoons ring_states.arrows & empty seed_states.arrows
     if is_ringmoons and ring_ds is not None:
@@ -3030,12 +3032,21 @@ def _write_arrow_init_cond_into(
     return
 
 
+def _body_deformation(frame: xr.Dataset) -> np.ndarray:
+    """The deformation of each body's figure ``(name, 12)`` in a frame, NaN for none."""
+    deform = frame["deformation"]
+    if "time" in deform.dims:
+        deform = deform.isel(time=0)
+    return np.asarray(deform.transpose("name", "deformation_component").values, dtype=np.float64)
+
+
 def _write_figures_init_arrow(
-    out_path: Path, frame: xr.Dataset, ids: np.ndarray, pl_indices: Any, att_all: np.ndarray | None
+    out_path: Path, frame: xr.Dataset, ids: np.ndarray, indices: Any, att_all: np.ndarray | None
 ) -> None:
     """
-    Write ``figures.arrows``: the Maxwell response (#291) of each massive body with an attitude and a ``k2_fluid``. The
-    frozen inertia tensor (xx, yy, zz, xy, xz, yz) is NaN where it is not given, so the solver works it out.
+    Write ``figures.arrows``: the Maxwell response (#291) of each body with an attitude and a ``k2_fluid``, the central
+    body (id 0) included. The frozen inertia tensor (xx, yy, zz, xy, xz, yz) is NaN where it is not given, so the solver
+    works it out.
     """
     if "k2_fluid" not in frame:
         return
@@ -3049,7 +3060,7 @@ def _write_figures_init_arrow(
             values = values.isel(time=0)
         frozen = np.asarray(values.transpose("name", "inertia_row", "inertia_col").values, dtype=np.float64)
     rows = []
-    for index in pl_indices:
+    for index in indices:
         if not np.isfinite(k2_fluid[index]):
             continue
         if att_all is None or not np.all(np.isfinite(att_all[index])):

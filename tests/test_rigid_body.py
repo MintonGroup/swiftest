@@ -770,3 +770,148 @@ def test_a_run_from_a_frame_continues_the_figures(tmp_path):
     for var in ("rh", "rot", "Ip", "deformation"):
         expected = a[var].values[-1]
         np.testing.assert_allclose(b[var].values[-1], expected, rtol=0, atol=1e-13 * np.abs(expected).max())
+
+
+# --- A central body whose figure responds (#291) ---
+
+
+def _responding_primary_sim(simdir, integrator="whm", dt=0.0025, tstop=2.0, radius=0.1, sat_mass=0.5,
+                            relaxation_time=None, frozen=True, **primary):  # fmt: skip
+    """
+    A central body spinning at twice the mean motion of a massive satellite in a circular orbit in its equator, with the
+    fluid Love number of a uniform body. Its relaxation time defaults to the one that maximizes the tidal torque, and its
+    frozen figure to a sphere.
+    """
+    sim = swiftest.Simulation(
+        simdir=simdir, integrator=integrator, DU="AU", TU="y", MU="Msun", tstop=tstop, dt=dt, tstep_out=0.1,
+        general_relativity=False, rotation=True, compute_conservation_values=True, verbose=False,
+        tides=primary.pop("tides", False),
+    )  # fmt: skip
+    n = np.sqrt(sim.GU * (1 + sat_mass))
+    if relaxation_time is None:
+        relaxation_time = 1 / (2 * n)
+    if frozen:
+        primary["frozen_inertia"] = 0.4 * np.eye(3)
+    sim.add_body(
+        name="Primary", mass=1.0, radius=radius, rh=[0.0, 0.0, 0.0], vh=[0.0, 0.0, 0.0], rot=[0.0, 0.0, np.degrees(2 * n)],
+        Ip=[0.4, 0.4, 0.4], attitude=[1.0, 0.0, 0.0, 0.0], k2_fluid=1.5, relaxation_time=relaxation_time, **primary,
+    )  # fmt: skip
+    sim.add_body(name="Satellite", mass=sat_mass, radius=1e-3, rh=[1.0, 0.0, 0.0], vh=[0.0, n, 0.0])
+    sim.run()
+    return sim
+
+
+def test_a_fluid_central_body_takes_the_shape_of_its_spin_and_tides(tmp_path):
+    """
+    Without a relaxation time the central body's figure is the frozen one plus its equilibrium response, and its field
+    follows: the degree-2 terms of the field it starts with are those of that figure.
+    """
+    sim = _responding_primary_sim(tmp_path, relaxation_time=0.0, tstop=0.2)
+    data = sim.to_xarray("data")
+    primary = data.sel(name="Primary")
+    w = np.radians(primary.rot.values[0, 2])
+    d = np.linalg.norm(data.sel(name="Satellite").rh.values[0])
+    spin = 1.5 * 0.1**3 * w**2 / (3 * sim.GU)
+    tide = 1.5 * 0.5 * 0.1**3 / d**3
+    Ip = 0.4 + np.array([-spin / 3 - 2 * tide / 3, -spin / 3 + tide / 3, 2 * spin / 3 + tide / 3])
+    np.testing.assert_allclose(np.sort(primary.Ip.values[0]), Ip, rtol=0, atol=1e-15)
+    # The bulge points at the satellite, on the x axis: C20 = -J2 and C22 = (B - A) / 4, 4-pi normalized
+    c_lm = primary.c_lm.values
+    assert c_lm[0, 2, 0] == pytest.approx(-(Ip[2] - (Ip[0] + Ip[1]) / 2) / np.sqrt(5), rel=1e-12)
+    assert c_lm[0, 2, 2] == pytest.approx((Ip[1] - Ip[0]) / 4 / np.sqrt(5 / 12), rel=1e-12)
+    np.testing.assert_allclose(c_lm[[0, 1], 2, 1], 0.0, atol=1e-18)
+    np.testing.assert_allclose(c_lm[1, 2, 2], 0.0, atol=1e-18)
+
+
+def test_a_central_body_starts_with_its_observed_figure(tmp_path):
+    """Given its J2 and no frozen figure, the frozen part is the observed figure less its response, so it starts as given."""
+    j2 = 2e-3
+    sim = _responding_primary_sim(tmp_path, tstop=0.1, frozen=False, j2rp2=j2 * 0.1**2)
+    primary = sim.to_xarray("data").sel(name="Primary")
+    Ip = primary.Ip.values[0]
+    assert Ip[2] - (Ip[0] + Ip[1]) / 2 == pytest.approx(j2, rel=1e-12)
+    assert Ip[2] == pytest.approx(0.4, rel=1e-15)
+    # Its zonal field became a field of spherical harmonics, whose degree-2 terms follow its figure
+    assert primary.c_lm.values[0, 2, 0] == pytest.approx(-j2 / np.sqrt(5), rel=1e-12)
+    assert float(np.nan_to_num(primary.j2rp2.values[0])) == 0.0
+
+
+@pytest.mark.parametrize("integrator", ["whm", "helio", "symba", "tu4"])
+def test_tidal_despinning_of_a_maxwell_central_body(tmp_path, integrator):
+    """
+    A satellite despins its central body at the rate of the secular torque of Correia et al. (2014, Eq. 41), whatever the
+    integrator: the figure deforms where the field acts, so it does not lag (see test_tidal_despinning_of_a_maxwell_body).
+    """
+    radius, sat_mass = 0.1, 0.5
+    sim = _responding_primary_sim(tmp_path, integrator, dt=0.002 if integrator == "tu4" else 0.0025)
+    data = sim.to_xarray("data")
+    primary = data.sel(name="Primary")
+    sat = data.sel(name="Satellite").rh.values
+    t = primary.time.values
+    spin = np.radians(primary.rot.values[:, 2])
+    late = t >= 0.5
+    rate = np.polyfit(t[late], spin[late], 1)[0]
+    n = np.polyfit(t[late], np.unwrap(np.arctan2(sat[:, 1], sat[:, 0]))[late], 1)[0]
+    d = np.linalg.norm(sat[late], axis=1).mean()
+    tau = 1 / (2 * np.sqrt(sim.GU * (1 + sat_mass)))
+    w = 2 * (spin[late].mean() - n)
+    polar = primary.Ip.values[late, 2].mean()
+    torque = -1.5 * 3 * sim.GU * sat_mass**2 * radius**3 / (2 * d**6) * tau * w / (1 + (tau * w) ** 2)  # per M R^2
+    dpolar = 4 / 3 * 1.5 * radius**3 * spin[late].mean() / (3 * sim.GU)
+    assert rate == pytest.approx(torque / (polar + spin[late].mean() * dpolar), rel=1e-3)
+
+
+@pytest.mark.parametrize("integrator", ["whm", "helio"])
+def test_a_central_body_that_responds_keeps_angular_momentum_and_books_its_work(tmp_path, integrator):
+    """
+    The central body's figure deforms at a fixed spin angular momentum, so the total is kept to round-off as its spin
+    gives angular momentum to the orbit, and the work done on its figure is booked to the tides to second order.
+    """
+    left = []
+    for dt in (0.005, 0.0025):
+        sim = _responding_primary_sim(tmp_path / f"dt{dt}", integrator, dt=dt)
+        cons = sim.conservation
+        L = sum(np.column_stack([np.asarray(cons[n][c]) for c in "xyz"]) for n in ("L_orbit", "L_rot"))
+        lrot = np.column_stack([np.asarray(cons["L_rot"][c]) for c in "xyz"])
+        scale = np.linalg.norm(L[0])
+        assert np.abs(lrot - lrot[0]).max() > 1e-5 * scale
+        assert np.abs(L - L[0]).max() < 1e-13 * scale
+        led = sim.ledger
+        tides = np.asarray(led[led.name == "tides"].E)
+        assert tides[-1] < 0.0
+        left.append(abs(np.asarray(cons["dE_numerical"])[-1]) / abs(tides[-1]))
+    assert left[0] < 3e-3
+    assert 3.0 < left[0] / left[1] < 5.0
+
+
+@pytest.mark.parametrize("integrator", ["whm", "helio"])
+def test_a_restart_with_a_central_body_that_responds_is_exact(tmp_path, integrator):
+    """The central body's deformation is saved with each frame, and a restart takes the same steps."""
+    full = _responding_primary_sim(tmp_path / "full", integrator, tstop=1.0)
+    restart = swiftest.Simulation(simdir=tmp_path / "full", read_data=True, verbose=False)
+    restart.run(restart_from=5)
+    a = full.to_xarray("data")
+    b = restart.to_xarray("data")
+    for var in ("rh", "rot", "Ip", "attitude", "deformation"):
+        np.testing.assert_array_equal(b[var].values[..., -1, :], a[var].values[..., -1, :])
+
+
+def test_the_old_tides_leave_a_central_body_that_responds_alone(tmp_path):
+    a = _responding_primary_sim(tmp_path / "plain", tstop=0.5).to_xarray("data").sel(name="Primary")
+    b = _responding_primary_sim(tmp_path / "tides", tstop=0.5, k2=0.3, tidal_time_lag=1e-3, tides=True)
+    b = b.to_xarray("data").sel(name="Primary")
+    np.testing.assert_array_equal(b.rot.values, a.rot.values)
+
+
+def test_a_run_from_a_frame_continues_the_central_body(tmp_path):
+    """Initial conditions taken from a frame carry the central body's frozen figure and deformation."""
+    full = _responding_primary_sim(tmp_path / "full", tstop=1.0)
+    branch = _responding_primary_sim(tmp_path / "branch", tstop=0.5)
+    branch.init_cond_from_frame(-1)
+    branch.set_parameter(tstop=1.0, verbose=False)
+    branch.run()
+    a = full.to_xarray("data").sel(name="Primary")
+    b = branch.to_xarray("data").sel(name="Primary")
+    for var in ("rot", "Ip", "deformation"):
+        expected = a[var].values[-1]
+        np.testing.assert_allclose(b[var].values[-1], expected, rtol=0, atol=1e-13 * np.abs(expected).max())

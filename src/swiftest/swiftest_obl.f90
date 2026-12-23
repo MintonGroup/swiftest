@@ -98,6 +98,8 @@ contains
          return
       end if
 
+      ! A central body whose figure responds deforms to its state now first (#291)
+      if (nbody_system%figure_cb > 0) call swiftest_figure_deform_cb(nbody_system, t)
       associate(pl => self, cb => nbody_system%cb)
          npl = self%nbody
          if (allocated(cb%c_lm)) then

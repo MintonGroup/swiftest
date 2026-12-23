@@ -32,7 +32,7 @@ module rigid_body
    public :: rigid_body_free_flow, rigid_body_quat_to_matrix, rigid_body_matrix_to_quat, rigid_body_quat_mul, &
              rigid_body_axis_quat, rigid_body_momentum_energy, rigid_body_has_attitude, rigid_body_inertia, &
              rigid_body_figure_field, rigid_body_figure_potential, rigid_body_principal_matrix, rigid_body_free_flow_framed, &
-             rigid_body_stokes_inertia, rigid_body_principal_axes
+             rigid_body_stokes_inertia, rigid_body_inertia_stokes, rigid_body_principal_axes
 
 contains
 
@@ -178,6 +178,27 @@ contains
 
       return
    end function rigid_body_stokes_inertia
+
+
+   pure function rigid_body_inertia_stokes(inertia) result(c2)
+      !! author: David A. Minton
+      !!
+      !! The unnormalized degree-2 gravity coefficients (C20, C21, S21, C22, S22) of an inertia tensor per $m R^2$ in the
+      !! body frame, the inverse of rigid_body_stokes_inertia: only the traceless part of the tensor has a field.
+      implicit none
+      ! Arguments
+      real(DP), dimension(3,3), intent(in) :: inertia !! Symmetric inertia tensor in the body frame
+      ! Result
+      real(DP), dimension(5)               :: c2      !! C20, C21, S21, C22, S22, unnormalized
+
+      c2(1) = (inertia(1, 1) + inertia(2, 2)) / 2 - inertia(3, 3)
+      c2(2) = -inertia(1, 3)
+      c2(3) = -inertia(2, 3)
+      c2(4) = (inertia(2, 2) - inertia(1, 1)) / 4
+      c2(5) = -inertia(1, 2) / 2
+
+      return
+   end function rigid_body_inertia_stokes
 
 
    pure subroutine rigid_body_principal_axes(inertia, Ip, pq)

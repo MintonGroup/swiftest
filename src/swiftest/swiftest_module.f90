@@ -1000,6 +1000,8 @@ module swiftest
          !! Spherical harmonic fields of the massive bodies with an attitude that have one (#291)
       integer(I4B), dimension(:), allocatable :: figure_of_id
          !! Index in figures of each body id (0: none)
+      integer(I4B) :: figure_cb = 0
+         !! Index in figures of the figure of the central body, the entry of id 0, if it responds (0: none)
       type(swiftest_ext_pert), allocatable :: ext_pert
          !! Tidal field of an external perturber simulation (param%lext_pert)
       integer(I4B) :: ledger_id_ext_pert = 0
@@ -3088,6 +3090,14 @@ module swiftest
          class(swiftest_parameters),   intent(inout) :: param
             !! Current run configuration parameters
       end subroutine swiftest_figure_deform
+
+      module subroutine swiftest_figure_deform_cb(self, t)
+         implicit none
+         class(swiftest_nbody_system), intent(inout) :: self
+            !! Swiftest nbody system object
+         real(DP),                     intent(in)    :: t
+            !! Time of the accelerations
+      end subroutine swiftest_figure_deform_cb
 
       module subroutine swiftest_figure_index_build(self)
          implicit none

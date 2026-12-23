@@ -153,6 +153,7 @@ contains
             end if
             ! A body whose figure responds (#291) raises its tides through its figure instead
             if (param%lfigure_response) then
+               if (self%figure_cb > 0) response(0) = 0.0_DP
                do i = 1, npl
                   j = self%figure_index(pl%id(i))
                   if (j == 0) cycle
