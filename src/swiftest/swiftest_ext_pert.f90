@@ -1381,10 +1381,14 @@ contains
             end if
             call child%nbody_system%conservation_report(cp, lterminal=.false.)
          end if
-         ! The first frame. A restart cuts the child's output back to before the frame it restarts from, so it is taken again
-         child%iloop_frame = -1
-         call ext_pert_child_snapshot(child)
-         if (param%lregrid) call ext_pert_child_regrid(child, param%tstart, dtc)
+         ! The first dump trims frames at and beyond cp%tstart. On a new grid that cut is the parent's
+         ! restart time. Any earlier child frame is already on disk with its original dt and grid origin.
+         if (param%lregrid) then
+            call ext_pert_child_regrid(child, param%tstart, dtc)
+         else
+            child%iloop_frame = -1
+            call ext_pert_child_snapshot(child)
+         end if
       end associate
       call ext_pert_chdir(child%home, unit)
 

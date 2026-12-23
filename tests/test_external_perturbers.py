@@ -667,6 +667,7 @@ def test_restart_with_a_new_step(tmp_path):
     child_dir = Path(sim.simdir) / "external_perturbers"
     child = swiftest.Simulation(simdir=child_dir, read_data=True, verbose=False).to_xarray("data")
     tc = child.time.values
+    assert np.all(np.diff(tc) > 0)
     np.testing.assert_allclose(tc[tc >= 0.5], 0.5 + 30 * dt2 * np.arange(np.sum(tc >= 0.5)), rtol=0, atol=1e-12)
 
     err_old = np.linalg.norm(rh["old"] - rh["fine"])
@@ -795,15 +796,16 @@ def test_direct_perturbers_must_be_perturbers(tmp_path):
         sim.save()
 
 
-def test_upgrade_old_step_grid(tmp_path):
-    """Continue an old nested dataset at a new step from inside a child interval."""
+@pytest.mark.parametrize("start", [0.48, 0.5])
+def test_upgrade_old_step_grid(tmp_path, start):
+    """Change the step at a child boundary or inside a child interval."""
     import pyarrow as pa
 
     from swiftest.migrate import upgrade_arrow_dataset
 
     path = tmp_path / "old"
-    sim = _make_simulation(path, tstop=0.5, step_multiplier=30)
-    sim.set_parameter(tstep_out=0.1)
+    sim = _make_simulation(path, tstop=start, step_multiplier=30)
+    sim.set_parameter(tstep_out=0.08 if start == 0.48 else 0.1)
     sim.run()
     del sim
     for root in (path, path / "external_perturbers"):
@@ -822,12 +824,13 @@ def test_upgrade_old_step_grid(tmp_path):
             restored = pa.ipc.open_stream(src).read_all()
         assert restored.drop(["dt", "tgrid"]).equals(old)
     resumed = swiftest.Simulation(simdir=path, read_data=True, verbose=False)
-    resumed.run(restart_from=-1, dt=0.003, tstep_out=0.099, tstop=1.1)
+    resumed.run(restart_from=-1, dt=0.003, tstep_out=0.099, tstop=start + 0.6)
     times = resumed.to_xarray("data").time.values
-    np.testing.assert_allclose(times[-7:], np.r_[0.5 + 0.099 * np.arange(1, 7), 1.1], rtol=0, atol=1e-12)
+    np.testing.assert_allclose(times[-7:], np.r_[start + 0.099 * np.arange(1, 7), start + 0.6], rtol=0, atol=1e-12)
     child = swiftest.Simulation(simdir=path / "external_perturbers", read_data=True, verbose=False)
     tc = child.to_xarray("data").time.values
-    np.testing.assert_allclose(tc[tc >= 0.5], 0.5 + 0.09 * np.arange(np.sum(tc >= 0.5)), rtol=0, atol=1e-12)
+    assert np.all(np.diff(tc) > 0)
+    np.testing.assert_allclose(tc[tc >= start], start + 0.09 * np.arange(np.sum(tc >= start)), rtol=0, atol=1e-12)
 
 
 def test_reject_inconsistent_restart_grid(tmp_path):
