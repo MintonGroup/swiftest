@@ -468,6 +468,46 @@ def test_sun_torques_satellite_figure(tmp_path):
     assert (rate - mars_rate) / sun_rate == pytest.approx(1.0, abs=0.05)
 
 
+def test_figures_that_respond_start_with_the_tides_of_the_perturbers(tmp_path):
+    """
+    The frozen part of a figure that responds is the observed figure less its equilibrium response at the start, and that
+    response includes the tides the external perturbers raise: with the Sun as a perturber, the frozen part of a moon and
+    of the central body each differ from the one without it by k_f R^3 (m_sun / M) (d d - 1/3) / d^3, the Sun's tide.
+    """
+    a_moon, r_moon, m_moon = 3.0e8 / AU, 1e4 / AU, 1e-9 * MARS_M
+
+    def frozen(name: str, sun: bool) -> dict[str, np.ndarray]:
+        sim = swiftest.Simulation(simdir=tmp_path / name, integrator="whm", MU="Msun", DU="AU", TU="d", tstop=2.0, dt=0.5,
+                                  tstep_out=1.0, rotation=True, verbose=False)  # fmt: skip
+        sim.add_body(name="Mars", mass=MARS_M, radius=R_MARS, rh=[0.0, 0.0, 0.0], vh=[0.0, 0.0, 0.0],
+                     rot=[0.0, 0.0, 360.0 / P_ROT], Ip=[C_MARS] * 3, attitude=[1.0, 0.0, 0.0, 0.0], k2_fluid=1.5,
+                     relaxation_time=0.0)  # fmt: skip
+        sim.add_body(name="Moon", mass=m_moon, radius=r_moon, a=a_moon, e=0.0, inc=0.0, capom=0, omega=0, capm=0,
+                     rot=[0.0, 0.0, 360.0], Ip=[0.4] * 3, attitude=[1.0, 0.0, 0.0, 0.0], k2_fluid=1.5,
+                     relaxation_time=0.0)  # fmt: skip
+        if sun:
+            _add_sun(sim, step_multiplier=4)
+        sim.run()
+        data = sim.to_xarray("data")
+        return {n: data.frozen_inertia.sel(name=n).values for n in ("Mars", "Moon")} | {
+            "moon_rh": data.rh.sel(name="Moon").values[0]
+        }
+
+    without, with_sun = frozen("alone", False), frozen("sun", True)
+    mu = np.array([GMSUN * (1.0 + MARS_M)])
+    rh, _ = el2xv(mu, np.array([A_MARS]), np.array([E_MARS]), np.zeros(1), np.zeros(1), np.zeros(1), np.zeros(1))
+    sun = -np.ravel(rh)[:3]  # The Sun relative to Mars
+
+    def tide(d: np.ndarray, mass: float, radius: float) -> np.ndarray:
+        dist = np.linalg.norm(d)
+        return 1.5 * radius**3 / mass * (np.outer(d, d) / dist**2 - np.eye(3) / 3) / dist**3
+
+    for name, d, mass, radius in (("Mars", sun, MARS_M, R_MARS), ("Moon", sun - with_sun["moon_rh"], m_moon, r_moon)):
+        expected = tide(d, mass, radius)
+        # The frozen parts are near the moments of inertia, so their difference keeps about 8 digits
+        np.testing.assert_allclose(with_sun[name] - without[name], expected, rtol=0, atol=1e-8 * np.abs(expected).max())
+
+
 def test_rmvs_encounters_feel_perturbers(tmp_path):
     """
     A test particle passing within 0.3 Hill radii of a massive moon is integrated relative to the moon during the

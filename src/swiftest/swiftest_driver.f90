@@ -124,6 +124,8 @@ contains
          if (param%ltides) call swiftest_tides_validate(nbody_system, param)
          nbody_system%t = t0 + iloop * dt
          if (param%lext_pert) call swiftest_ext_pert_setup(ext_pert_child, nbody_system, param)
+         ! The figures that respond start once the external perturbers that raise tides on them are set up
+         call swiftest_figure_start(nbody_system, param)
          if (param%lyarkovsky_schach) call swiftest_radiation_check_eclipse_sources(nbody_system, param)
          if (param%lradiation .or. param%lyarkovsky) call swiftest_radiation_check_sources(nbody_system, param)
          ! Set up the thermal states that the initial conditions do not have, at the start time

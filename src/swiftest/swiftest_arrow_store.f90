@@ -26,6 +26,7 @@ module swiftest_arrow_store
 
    public :: swiftest_arrow_is_arrow_type
    public :: swiftest_arrow_initialize_output
+   public :: swiftest_arrow_write_figures
    public :: swiftest_arrow_prepare_restart
    public :: swiftest_arrow_dump_storage
    public :: swiftest_arrow_dump_collisions
@@ -2234,6 +2235,29 @@ contains
    end subroutine compare_resolved_params
 
 
+   subroutine swiftest_arrow_write_figures(nbody_system, param)
+      !! author: David A. Minton
+      !!
+      !! Writes the figures that respond to their spin and the tides to figures.arrows at the start of a new run, once their
+      !! response has started (swiftest_figure_start): their frozen part is known only then, after the external perturbers
+      !! are set up. So is the field of a central body that responds, whose degree-2 terms follow its figure (c_lm.arrows).
+      !! A restart reads the files back and leaves them as they are.
+      implicit none
+      class(swiftest_nbody_system), intent(in) :: nbody_system !! Swiftest nbody system object
+      class(swiftest_parameters),   intent(in) :: param        !! Current run configuration parameters
+      character(len=:), allocatable :: outdir
+
+      if (param%lrestart .or. param%lno_output) return
+      if (.not. (param%lrigid_rotation .and. param%lfigure_response .and. allocated(nbody_system%figures))) return
+#ifdef COARRAY
+      if (param%lcoarray .and. (this_image() /= 1)) return
+#endif
+      outdir = trim(adjustl(param%outfile))
+      call write_figures_arrow(join_path(outdir, "figures.arrows"), nbody_system)
+      if (nbody_system%figure_cb > 0) call write_c_lm_arrow(join_path(outdir, "c_lm.arrows"), c_lm=nbody_system%cb%c_lm)
+   end subroutine swiftest_arrow_write_figures
+
+
    subroutine swiftest_arrow_initialize_output(nbody_system, system_history, param)
       !! author: David A. Minton
       !!
@@ -2305,13 +2329,14 @@ contains
             call arrow_io_mkdir_p(outdir, "swiftest_arrow_initialize_output mkdir")
             call write_metadata_json(outdir, nbody_system, param)
             if (param%lrotation .and. allocated(nbody_system%cb)) then
-               if (allocated(nbody_system%cb%c_lm)) then
+               ! The field of a central body that responds is written once its response starts (swiftest_arrow_write_figures)
+               if (allocated(nbody_system%cb%c_lm) .and. (nbody_system%figure_cb == 0)) then
                   call write_c_lm_arrow(join_path(outdir, "c_lm.arrows"), c_lm=nbody_system%cb%c_lm)
                end if
             end if
             if (param%lrigid_rotation .and. allocated(nbody_system%figures)) then
                call write_c_lm_arrow(join_path(outdir, "pl_c_lm.arrows"), figures=nbody_system%figures)
-               if (param%lfigure_response) call write_figures_arrow(join_path(outdir, "figures.arrows"), nbody_system)
+               ! The figures that respond are written once their response starts (swiftest_arrow_write_figures)
             end if
 
             call build_frames_schema(schema, param, addon_cols, addon_bits, lenergy_cols=.false., ldensity=.true., &

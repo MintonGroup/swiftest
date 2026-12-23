@@ -1344,6 +1344,8 @@ contains
          call swiftest_io_check_backward(cp, unit)
          if (cp%ltides) call swiftest_tides_validate(child%nbody_system, cp)
          child%nbody_system%t = cp%t0 + cp%iloop * cp%dt
+         ! The external perturber simulation has no perturbers of its own, so its figures that respond start now
+         call swiftest_figure_start(child%nbody_system, cp)
 
          if (cp%lenergy .and. .not. cp%lno_output) then
             if (cp%lrestart) then

@@ -3063,6 +3063,14 @@ module swiftest
             !! Current run configuration parameters
       end subroutine swiftest_figure_setup
 
+      module subroutine swiftest_figure_start(self, param)
+         implicit none
+         class(swiftest_nbody_system), intent(inout) :: self
+            !! Swiftest nbody system object
+         class(swiftest_parameters),   intent(in)    :: param
+            !! Current run configuration parameters
+      end subroutine swiftest_figure_start
+
       pure module function swiftest_figure_principal(self, id) result(pq)
          implicit none
          class(swiftest_nbody_system), intent(in) :: self

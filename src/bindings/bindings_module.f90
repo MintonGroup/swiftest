@@ -798,6 +798,7 @@ module bindings_module
          call nbody_system%initialize_addons(system_history, param)
          nbody_system%t = param%t0
          if (param%lext_pert) call swiftest_ext_pert_setup(child, nbody_system, param)
+         call swiftest_figure_start(nbody_system, param)
 
          associate(sys => nbody_system, cb => nbody_system%cb, pl => nbody_system%pl, tp => nbody_system%tp)
             npl = pl%nbody
