@@ -154,6 +154,13 @@ module swiftest
          !! of the instantaneous response from it to the spin in the middle of the kick (figure_spin_change)
       logical                                    :: lspin_eq = .false.
          !! spin_eq is known: taken with equilibrium, or read on a restart
+      real(DP), dimension(NDIM)                  :: l_response = 0.0_DP
+         !! Spin angular momentum of the mantle per M R^2 (inertial frame) when the modes last relaxed, before the kick
+         !! that ends that step: the kicks since then turned it by about twice what the kick that ends this step will
+         !! (respond_at_spin)
+      logical                                    :: ll_response = .false.
+         !! l_response is known: set at the start, taken by each relaxation, or read on a restart. Without it (a frame
+         !! written before it was saved) the first relaxation takes no turn of the kick
       ! The frame in which the body turns freely between its kicks (figure_drift_frame): that of the lagging part,
       ! with the instantaneous part's moment about the spin axis added in every direction
       logical                                    :: ldrift = .false.

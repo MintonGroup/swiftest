@@ -1965,8 +1965,8 @@ class SwiftestArrowStore:
         has_attitude = "attitude" in frames["pl"].fields or "attitude" in frames["cb"].fields
         attitude = np.full((nb, nt, 4), np.nan, dtype=np.float64) if has_attitude else None
         # The deformation of the figures that respond (#291): the equilibrium response and then each relaxation mode, as
-        # xx, yy, zz, xy, xz, yz each, and last the angular velocity the equilibrium was taken at, which initial conditions
-        # taken from a frame carry on
+        # xx, yy, zz, xy, xz, yz each, then the angular velocity the equilibrium was taken at and last the spin angular
+        # momentum of the mantle when the modes last relaxed, which initial conditions taken from a frame carry on
         has_deformation = "deformation" in frames["pl"].fields or "deformation" in frames["cb"].fields
         # The angular velocity of the fluid cores of the figures that respond (#291), in the inertial frame
         has_core = "core_rot" in frames["pl"].fields or "core_rot" in frames["cb"].fields
@@ -3074,7 +3074,7 @@ def _write_arrow_init_cond_into(
 
 
 def _body_deformation(frame: xr.Dataset) -> np.ndarray:
-    """The deformation of each body's figure ``(name, 6 (nmode + 1) + 3)`` in a frame, NaN for none."""
+    """The deformation of each body's figure ``(name, 6 (nmode + 1) + 6)`` in a frame, NaN for none."""
     deform = frame["deformation"]
     if "time" in deform.dims:
         deform = deform.isel(time=0)

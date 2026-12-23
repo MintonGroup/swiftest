@@ -3998,6 +3998,8 @@ contains
             snapshot%figures(i)%equilibrium(:,:) = nbody_system%figures(i)%equilibrium(:,:)
             snapshot%figures(i)%spin_eq(:) = nbody_system%figures(i)%spin_eq(:)
             snapshot%figures(i)%lspin_eq = nbody_system%figures(i)%lspin_eq
+            snapshot%figures(i)%l_response(:) = nbody_system%figures(i)%l_response(:)
+            snapshot%figures(i)%ll_response = nbody_system%figures(i)%ll_response
          end do
       end if
       if (allocated(nbody_system%figure_of_id)) allocate(snapshot%figure_of_id, source=nbody_system%figure_of_id)
