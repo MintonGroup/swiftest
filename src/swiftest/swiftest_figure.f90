@@ -27,8 +27,8 @@ submodule (swiftest) s_swiftest_figure
    ! Rates of the relaxation modes of a figure in swiftest_rotation_ode_rates, packed (rigid_body_tensor_six), and the positions,
    ! accelerations and harmonic accelerations of the points of swiftest_figure_acc_points, kept for the same reason
    real(DP), dimension(:,:), allocatable, save :: work_xdot, points_rel, points_acc, points_sh
-   ! The relaxation modes of a figure at the start of respond_at_spin, which each of its passes starts from
-   real(DP), dimension(:,:,:), allocatable, save :: work_viscous
+   ! Turn of a body over a deformation below which the target of its modes varies linearly in its body frame (respond)
+   real(DP), parameter :: SPIN_RESOLVED = 1e-2_DP
 
    type :: spinning_target
       !! The target of the relaxation modes of a figure that spins uniformly over a step (spinning_target_of)
@@ -2125,8 +2125,6 @@ contains
       real(DP), dimension(3,3),  intent(out)   :: tensor0 !! The tensor before
       real(DP), dimension(3,3),  intent(out)   :: tensor  !! The tensor after
       real(DP),                  intent(out)   :: work    !! Work done on the relaxation modes, per M R^2 (E : X)
-      real(DP), parameter :: SPIN_RESOLVED = 1e-2_DP
-         !! Turn of the body over the interval below which the target varies linearly in the body frame
       real(DP), dimension(3,3) :: x0
       type(spinning_target)    :: target
       integer(I4B) :: i
@@ -2168,14 +2166,15 @@ contains
       !! Advance the response of a figure to time t (respond) toward the equilibrium of the spin it has then with the figure
       !! it takes, not the one it had. The equilibrium E depends on the spin w = (I - c)^-1 L through its part w w - w^2 / 3,
       !! and the new tensor I on E, so the two are found together by iteration, as rot_ode_respond finds them when the
-      !! response is integrated with the orbits; the spin's part is of the order of the body's flattening, so each pass takes
-      !! that much off the change. A figure whose modes follow the spin within a step changes its tilt to the spin by much
-      !! of its tilt each step, and the spin of the figure it had then lags by as much: with it, the step was of first
-      !! order. The spin is that in the middle of the kicks at t, those that end this step and start the next (kicks of the
-      !! Lie-Poisson splitting at either end of a drift), which the equilibrium of the start of the next step takes: the
-      !! kick that ends this step turns L by about half of what the two since the last relaxation did. The angular momentum
-      !! of the mantle then is kept for the next step, and the equilibrium is set at that spin. The first pass takes the
-      !! spin of that angular momentum with the figure the body had.
+      !! response is integrated with the orbits. The passes take the tensor that respond would give in closed form
+      !! (response_tensor), without advancing the modes, and the modes are advanced once, at the spin found. A figure whose
+      !! modes follow the spin within a step changes its tilt to the spin by much of its tilt each step, and the spin of the
+      !! figure it had then lags by as much: with it, the step was of first order. The spin is that in the middle of the
+      !! kicks at t, those that end this step and start the next (kicks of the Lie-Poisson splitting at either end of a
+      !! drift), which the equilibrium of the start of the next step takes: the kick that ends this step turns L by about
+      !! half of what the two since the last relaxation did. The angular momentum of the mantle then is kept for the next
+      !! step, and the equilibrium is set at that spin. The first pass takes the spin of that angular momentum with the
+      !! figure the body had.
       implicit none
       ! Arguments
       type(swiftest_figure),     intent(inout) :: fig     !! The figure
@@ -2192,7 +2191,7 @@ contains
       ! Internals
       real(DP), dimension(3,3)  :: eq0, eq
       real(DP), dimension(NDIM) :: lb, wnew, dw, dw0
-      real(DP)                  :: t0, ratio
+      real(DP)                  :: ratio
       integer(I4B)              :: iter
 
       lb(:) = l(:)
@@ -2200,18 +2199,12 @@ contains
       fig%l_response(:) = l(:)
       fig%ll_response = .true.
       lb(:) = matmul(lb, a)
-      if (allocated(work_viscous)) then
-         if (any(shape(work_viscous) /= shape(fig%viscous))) deallocate(work_viscous)
-      end if
-      if (.not. allocated(work_viscous)) allocate(work_viscous, mold=fig%viscous)
-      work_viscous(:, :, :) = fig%viscous(:, :, :)
       eq0 = fig%equilibrium
-      t0 = fig%t_response
       wb(:) = solve3(figure_tensor(fig, eq0) - c * identity3(), lb)
       dw0(:) = 0.0_DP
       do iter = 1, ROUNDOFF_MAXITER
          eq = etide + (fig%k2_fluid * gr3) * spin_part(wb)
-         call respond(fig, eq, t, wb, gr3, tensor0, tensor, work)
+         tensor = response_tensor(fig, eq0, eq, wb, t - fig%t_response)
          wnew(:) = solve3(tensor - c * identity3(), lb)
          dw(:) = wnew(:) - wb(:)
          if (all(abs(dw(:)) <= ROUNDOFF_TOL * maxval(abs(wnew(:))))) exit
@@ -2222,11 +2215,86 @@ contains
             if (abs(ratio) < 0.5_DP) wb(:) = wb(:) + ratio / (1 - ratio) * dw(:)
          end if
          dw0(:) = dw(:)
-         fig%viscous(:, :, :) = work_viscous(:, :, :)
-         fig%equilibrium = eq0
-         fig%t_response = t0
       end do
+      call respond(fig, eq, t, wb, gr3, tensor0, tensor, work)
    end subroutine respond_at_spin
+
+
+   pure function response_tensor(fig, eq0, eq, wb, h) result(tensor)
+      !! author: David A. Minton
+      !!
+      !! The inertia tensor that respond gives a figure after a time h toward the equilibrium eq at the spin wb, from its
+      !! equilibrium eq0 and its modes now, without advancing them. A mode that relaxes is linear in its state and its
+      !! targets: it decays by a factor of its own, which does not depend on the spin, and takes the targets at the start and
+      !! the end with coefficients of its relaxation time and, in each part m about the spin axis, of m times the spin
+      !! (relax_coefficients, spin_integrals), so their sums over the modes take the targets once. A mode that slips by
+      !! friction is moved (play).
+      implicit none
+      ! Arguments
+      type(swiftest_figure),     intent(in) :: fig    !! The figure
+      real(DP), dimension(3,3),  intent(in) :: eq0    !! Its equilibrium response at the start
+      real(DP), dimension(3,3),  intent(in) :: eq     !! Its equilibrium response at the end
+      real(DP), dimension(NDIM), intent(in) :: wb     !! Its angular velocity in its body frame (rad / TU)
+      real(DP),                  intent(in) :: h      !! Time since the last deformation
+      ! Result
+      real(DP), dimension(3,3)              :: tensor !! Inertia tensor I, per M R^2, body frame
+      ! Internals
+      real(DP), dimension(3,3) :: basis, gs0, gs1, xs
+      complex(DP), dimension(2) :: turn, first, last
+      complex(DP) :: ik, i1, i2
+      real(DP) :: spin, weight, decay, gain, ramp, axial0, axial1, tau
+      integer(I4B) :: i, m
+      logical :: lspinning
+
+      tensor = fig%frozen + (fig%k2_elastic / fig%k2_fluid) * eq
+      spin = norm2(wb)
+      lspinning = spin * abs(h) > SPIN_RESOLVED
+      if (lspinning) then
+         do m = 1, 2
+            turn(m) = exp(cmplx(0.0_DP, -m * spin * h, kind=DP))
+         end do
+      end if
+      axial0 = 0.0_DP
+      axial1 = 0.0_DP
+      first(:) = (0.0_DP, 0.0_DP)
+      last(:) = (0.0_DP, 0.0_DP)
+      do i = 1, size(fig%mode_love)
+         weight = fig%mode_love(i) / fig%k2_fluid
+         tau = fig%mode_time(i)
+         if (fig%mode_yield(i) > 0.0_DP) then
+            tensor = tensor + play(fig%viscous(:, :, i), weight * eq, fig%mode_yield(i))
+            cycle
+         end if
+         if (tau <= 0.0_DP) then
+            axial1 = axial1 + weight
+            last(:) = last(:) + weight
+            cycle
+         end if
+         call relax_coefficients(h, tau, decay, gain, ramp)
+         tensor = tensor + decay * fig%viscous(:, :, i)
+         axial0 = axial0 + weight * (gain - ramp)
+         axial1 = axial1 + weight * ramp
+         if (lspinning) then
+            do m = 1, 2
+               call spin_integrals(m * spin, h, tau, decay, turn(m), ik, i1, i2)
+               first(m) = first(m) + (weight / tau) * (i1 - i2 / h)
+               last(m) = last(m) + (weight / tau) * i2 / (turn(m) * h)
+            end do
+         end if
+      end do
+      if (lspinning) then
+         basis = spin_basis(wb / spin)
+         gs0 = matmul(transpose(basis), matmul(eq0, basis))
+         gs1 = matmul(transpose(basis), matmul(eq, basis))
+         xs = axial0 * axial_part(gs0) + axial1 * axial_part(gs1)
+         do m = 1, 2
+            call add_harmonic(xs, m, first(m) * harmonic(gs0, m) + last(m) * harmonic(gs1, m))
+         end do
+         tensor = tensor + matmul(basis, matmul(xs, transpose(basis)))
+      else
+         tensor = tensor + axial0 * eq0 + axial1 * eq
+      end if
+   end function response_tensor
 
 
    pure function spin_basis(s) result(p)
@@ -2310,6 +2378,30 @@ contains
    end function harmonic
 
 
+   pure subroutine add_harmonic(t, m, c)
+      !! author: David A. Minton
+      !!
+      !! Add to a symmetric tensor written in a basis the part m (1 or 2) about the third basis vector whose complex
+      !! amplitude is c (harmonic)
+      implicit none
+      real(DP), dimension(3,3), intent(inout) :: t !! Symmetric tensor in the basis
+      integer(I4B),             intent(in)    :: m !! Order m about the third basis vector, 1 or 2
+      complex(DP),              intent(in)    :: c !! Its complex amplitude
+
+      if (m == 1) then
+         t(1, 3) = t(1, 3) + real(c, kind=DP)
+         t(2, 3) = t(2, 3) + aimag(c)
+         t(3, 1) = t(1, 3)
+         t(3, 2) = t(2, 3)
+      else
+         t(1, 1) = t(1, 1) + real(c, kind=DP)
+         t(2, 2) = t(2, 2) - real(c, kind=DP)
+         t(1, 2) = t(1, 2) + aimag(c)
+         t(2, 1) = t(1, 2)
+      end if
+   end subroutine add_harmonic
+
+
    pure subroutine relax_spinning(x, target, weight, h, tau, x1, work)
       !! author: David A. Minton
       !!
@@ -2339,20 +2431,30 @@ contains
          call spin_mode(harmonic(xs, m), target%a(m), target%b(m), weight, target%nu(m), h, tau, decay, &
                         target%turn(m), y1, wk)
          work = work + 2 * real(wk, kind=DP)
-         if (m == 1) then
-            x1(1, 3) = real(y1, kind=DP)
-            x1(2, 3) = aimag(y1)
-            x1(3, 1) = x1(1, 3)
-            x1(3, 2) = x1(2, 3)
-         else
-            x1(1, 1) = x1(1, 1) + real(y1, kind=DP)
-            x1(2, 2) = x1(2, 2) - real(y1, kind=DP)
-            x1(1, 2) = aimag(y1)
-            x1(2, 1) = x1(1, 2)
-         end if
+         call add_harmonic(x1, m, y1)
       end do
       x1 = matmul(target%basis, matmul(x1, transpose(target%basis)))
    end subroutine relax_spinning
+
+
+   pure subroutine spin_integrals(nu, h, tau, decay, turn, ik, i1, i2)
+      !! author: David A. Minton
+      !!
+      !! The integrals of spin_mode, \( I_1 = (e^{-i\nu h} - e^{-h/\tau}) / \kappa \) and
+      !! \( I_2 = (h e^{-i\nu h} - I_1) / \kappa \), and \( 1 / \kappa \), with \( \kappa = 1/\tau - i\nu \)
+      implicit none
+      real(DP),    intent(in)  :: nu, h  !! Rate at which the target turns, and the time step
+      real(DP),    intent(in)  :: tau    !! Relaxation time, positive
+      real(DP),    intent(in)  :: decay  !! e^(-h / tau)
+      complex(DP), intent(in)  :: turn   !! e^(-i nu h)
+      complex(DP), intent(out) :: ik     !! 1 / kappa
+      complex(DP), intent(out) :: i1, i2 !! I_1 and I_2
+
+      ! The reciprocal 1/kappa = conj(kappa)/|kappa|^2 in place of a complex division
+      ik = cmplx(1 / tau, nu, kind=DP) / (1 / tau**2 + nu**2)
+      i1 = (turn - decay) * ik
+      i2 = (h * turn - i1) * ik
+   end subroutine spin_integrals
 
 
    pure subroutine spin_mode(y0, a, b, weight, nu, h, tau, decay, turn, y1, work)
@@ -2376,7 +2478,7 @@ contains
       complex(DP), intent(out) :: y1       !! The state at the end
       complex(DP), intent(out) :: work     !! int g conj(dy/dt) dt
       complex(DP), parameter :: I = (0.0_DP, 1.0_DP)
-      complex(DP) :: kappa, mu, ik, imu, i1, i2, p, q, alpha, z, m0, m1, c0, c1, g1, ez
+      complex(DP) :: mu, ik, imu, i1, i2, p, q, alpha, z, m0, m1, c0, c1, g1, ez
       real(DP)    :: wt
 
       if (tau <= 0.0_DP) then
@@ -2387,12 +2489,9 @@ contains
       end if
       ! Multiplications by the reciprocals 1/kappa = mu/|kappa|^2 and 1/mu = kappa/|kappa|^2 in place of complex divisions
       wt = weight / tau
-      kappa = cmplx(1 / tau, -nu, kind=DP)
-      mu = conjg(kappa)
-      ik = mu / (real(kappa, kind=DP)**2 + nu**2)
+      call spin_integrals(nu, h, tau, decay, turn, ik, i1, i2)
+      mu = cmplx(1 / tau, nu, kind=DP)
       imu = conjg(ik)
-      i1 = (turn - decay) * ik
-      i2 = (h * turn - i1) * ik
       y1 = decay * y0 + wt * (a * i1 + b * i2)
 
       q = wt * b * ik
@@ -2858,12 +2957,26 @@ contains
       ! Result
       real(DP), dimension(NDIM, NDIM)             :: x1        !! State at time h
       ! Internals
-      real(DP) :: z, decay, gain, ramp
+      real(DP) :: decay, gain, ramp
 
       if (tau <= 0.0_DP) then
          x1 = y1
          return
       end if
+      call relax_coefficients(h, tau, decay, gain, ramp)
+      x1 = decay * x + gain * y0 + ramp * (y1 - y0)
+   end function relax
+
+
+   pure subroutine relax_coefficients(h, tau, decay, gain, ramp)
+      !! author: David A. Minton
+      !!
+      !! The coefficients of relax, x(h) = decay x + gain y0 + ramp (y1 - y0), for a positive relaxation time
+      implicit none
+      real(DP), intent(in)  :: h, tau            !! Time step and relaxation time
+      real(DP), intent(out) :: decay, gain, ramp !! e^(-h/tau), 1 - e^(-h/tau), and 1 - (tau/h)(1 - e^(-h/tau))
+      real(DP) :: z
+
       z = h / tau
       gain = relax_gain(z)
       if (abs(z) < 1e-3_DP) then
@@ -2872,10 +2985,7 @@ contains
          ramp = 1 - gain / z
       end if
       decay = 1 - gain
-      x1 = decay * x + gain * y0 + ramp * (y1 - y0)
-
-      return
-   end function relax
+   end subroutine relax_coefficients
 
 
    pure function relax_gain(z) result(gain)
