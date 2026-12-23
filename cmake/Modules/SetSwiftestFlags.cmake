@@ -59,7 +59,7 @@ IF(USE_SIMD AND NOT DEFINED MACHINE_CODE_VALUE)
 ENDIF()
 
 SET(_SWIFTEST_FLAGS_SIGNATURE "${CMAKE_BUILD_TYPE};${COMPILER_OPTIONS};${MACHINE_CODE_VALUE};${USE_OPENMP};${USE_SIMD}")
-IF("${_SWIFTEST_FLAGS_CONFIGURED}" STREQUAL "${_SWIFTEST_FLAGS_SIGNATURE}" AND DEFINED SIMDMATH_FLAGS)
+IF("${_SWIFTEST_FLAGS_CONFIGURED}" STREQUAL "${_SWIFTEST_FLAGS_SIGNATURE}" AND DEFINED SIMDMATH_FLAGS AND DEFINED IEEEMATH_FLAGS)
     RETURN ()
 ENDIF()
 
@@ -649,6 +649,9 @@ IF (COMPILER_OPTIONS STREQUAL "Intel")
         SET_COMPILE_FLAG(STRICTMATH_FLAGS "${STRICTMATH_FLAGS}"
             Fortran "/fp:precise" # Intel Windows 
         )
+        SET_COMPILE_FLAG(IEEEMATH_FLAGS "${IEEEMATH_FLAGS}"
+            Fortran "/fp:precise" # Intel Windows 
+        )
         # Most subroutines can use aggressive optimization of floating point operations without problems.       
         SET_COMPILE_FLAG(FASTMATH_FLAGS "${FASTMATH_FLAGS}"
             Fortran "/fp:fast"       # Intel Windows
@@ -669,6 +672,9 @@ IF (COMPILER_OPTIONS STREQUAL "Intel")
         SET_COMPILE_FLAG(STRICTMATH_FLAGS "${STRICTMATH_FLAGS}"
             Fortran "-fp-model=precise" # Intel 
         )
+        SET_COMPILE_FLAG(IEEEMATH_FLAGS "${IEEEMATH_FLAGS}"
+            Fortran "-fp-model=precise" # Intel 
+        )
         # Most subroutines can use aggressive optimization of floating point operations without problems.       
         SET_COMPILE_FLAG(FASTMATH_FLAGS "${FASTMATH_FLAGS}"
             Fortran "-fp-model=fast"       # Intel Windows
@@ -685,11 +691,26 @@ IF (COMPILER_OPTIONS STREQUAL "Intel")
         )
     ENDIF ()    
 ELSEIF (COMPILER_OPTIONS STREQUAL "GNU")
-    # Some subroutines require more strict floating point operation optimizations for repeatability. This is GCC's
+    # Some subroutines require more strict floating point operation optimizations for repeatability: no reordering of
+    # their arithmetic (compensated sums), exact division and square roots, NaN and signed zeros kept. This is GCC's
     # default, given explicitly so that a -ffast-math among the general flags (from FFLAGS, say) does not reorder
-    # their arithmetic.
+    # their arithmetic. Code that reads the floating point exception flags keeps GCC's default exception semantics too.
+    SET_COMPILE_FLAG(IEEEMATH_FLAGS "${IEEEMATH_FLAGS}"
+        Fortran "-fno-unsafe-math-optimizations" # GNU
+    )
+    # The rest may drop errno and the exception flags, which none of it reads: that lets the compiler inline the math
+    # functions and vectorize loops with branches (the test particle checks, for one) without changing any value.
     SET_COMPILE_FLAG(STRICTMATH_FLAGS "${STRICTMATH_FLAGS}"
         Fortran "-fno-unsafe-math-optimizations" # GNU
+    )
+    SET_COMPILE_FLAG(STRICTMATH_FLAGS "${STRICTMATH_FLAGS}"
+        Fortran "-fno-math-errno"
+    )
+    SET_COMPILE_FLAG(STRICTMATH_FLAGS "${STRICTMATH_FLAGS}"
+        Fortran "-fno-trapping-math"
+    )
+    SET_COMPILE_FLAG(STRICTMATH_FLAGS "${STRICTMATH_FLAGS}"
+        Fortran "-fno-signaling-nans"
     )
     # Most subroutines can use aggressive optimization of floating point operations without problems.       
     SET_COMPILE_FLAG(FASTMATH_FLAGS "${FASTMATH_FLAGS}"
@@ -719,6 +740,9 @@ ELSEIF (COMPILER_OPTIONS STREQUAL "LLVMFlang")
     SET_COMPILE_FLAG(STRICTMATH_FLAGS "${STRICTMATH_FLAGS}"
         Fortran "-fno-fast-math"
     )
+    SET_COMPILE_FLAG(IEEEMATH_FLAGS "${IEEEMATH_FLAGS}"
+        Fortran "-fno-fast-math"
+    )
     SET_COMPILE_FLAG(FASTMATH_FLAGS "${FASTMATH_FLAGS}"
         Fortran "-ffast-math"
     )
@@ -728,9 +752,10 @@ ELSEIF (COMPILER_OPTIONS STREQUAL "LLVMFlang")
     )
 ENDIF ()
 
-# Debug mode always uses strict math
+# Debug mode always uses strict math, with the exception semantics its floating point traps need: STRICTMATH_FLAGS lets
+# GCC assume no operation traps, so it could move one out of a region that turns the traps off
 SET_COMPILE_FLAG(CMAKE_Fortran_FLAGS_DEBUG "${CMAKE_Fortran_FLAGS_DEBUG}" 
-    Fortran ${STRICTMATH_FLAGS}
+    Fortran ${IEEEMATH_FLAGS}
 )
 
 #####################
