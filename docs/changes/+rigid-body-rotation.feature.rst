@@ -29,10 +29,13 @@ each integrator's step, so it does not lag. The fields of the bodies with an att
 that respond and their deformation are read back from the output, so ``init_cond_from_frame`` continues the same
 figures. A central body with an attitude carries its ``j2rp2``, ``j4rp4`` or ``c_lm`` field in its body frame, so the
 field turns and tumbles with the body, and its spin takes the reaction to the field's torque on the bodies, which keeps
-the total angular momentum to round-off. IAS15 gives it the torque integrated over its sub-steps in kicks at the ends of
-each step, so the total angular momentum is kept as precisely as the orbits are integrated, and a central body whose
-figure responds takes, at each of its sub-steps, the figure of that time. Every integrator follows every part of the
-rotation: the attitudes, the figures, the figures that respond, the fluid cores and the oriented central body. RMVS
+the total angular momentum to round-off. IAS15 instead integrates the rotation with the orbits: the attitudes and spin
+angular momenta of every body with an attitude, central body included, the fluid cores and the relaxation modes of the
+figures that respond are first-order quantities in its equations of motion (Liouville's equations), the forces of the
+figures act on the orbits at every one of its sub-steps, and the work of the tides and of the external perturbers is
+booked by its quadrature. It keeps the energy of a tumbling body to round-off, so it is the accurate reference against
+which the splitting of the other integrators converges as the square of the step. Every integrator follows every part of
+the rotation: the attitudes, the figures, the figures that respond, the fluid cores and the oriented central body. RMVS
 gives its test particles the pull of the figures, and the field of a central body with an attitude, in every one of its
 encounter substeps, so a particle that passes close to a planet feels the planet's figure all along its path. The
 rotational energy and angular momentum use the full tensor, and attitudes are saved in the output and restart exactly.

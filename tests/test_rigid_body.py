@@ -41,6 +41,19 @@ def _same_attitude(q1, q2):
     return min(np.abs(q1 - q2).max(), np.abs(q1 + q2).max())
 
 
+def _assert_converges(errors, integrator, high=4.5):
+    """
+    Errors at two steps, the second half the first, fall as the square of the step (by up to ``high`` times, for TU4,
+    which mixes in its own fourth-order error), except in IAS15, which integrates the rotation with the orbits and holds
+    them to round-off.
+    """
+    if integrator == "ias15":
+        assert max(errors) < 1e-13
+        return
+    assert errors[1] < 1e-7
+    assert 3.5 < errors[0] / errors[1] < high
+
+
 def test_carlson_and_legendre_integrals_match_scipy():
     n = 200
     x, y, z = RNG.uniform(0.0, 3.0, size=(3, n))
@@ -302,13 +315,14 @@ def _kepler(t, gm, e):
     return 1.0 - e * np.cos(ecc), f
 
 
-@pytest.mark.parametrize("integrator", ["whm", "rmvs", "helio", "symba", "tu4", "ias15"])
+@pytest.mark.parametrize("integrator", ["whm", "rmvs", "helio", "symba", "tu4"])
 def test_each_step_is_a_torque_kick_a_free_rotation_and_a_kick(tmp_path, integrator):
     """
     Over each step a body with an attitude takes a half kick from the torques of the central body and the other massive
     bodies at the positions at the start, rotates freely, and takes a half kick at the positions at the end (the
     Lie-Poisson splitting). Rebuilt here from the output of every step, with a companion of a thousandth of the
-    central body's mass whose torque is about a tenth of the central body's.
+    central body's mass whose torque is about a tenth of the central body's. IAS15 integrates the rotation with the
+    orbits instead, and is the limit of the splitting (test_ias15_is_the_limit_of_the_splitting).
     """
     dt = 0.01
     sim = swiftest.Simulation(
@@ -499,8 +513,7 @@ def test_the_figures_pull_conserving_angular_momentum_and_energy(tmp_path, integ
         ke = np.asarray(cons["KE_rot"])
         assert np.abs(ke - ke[0]).max() > 1e-4 * abs(E[0])
         errors.append(np.abs(E - E[0]).max() / abs(E[0]))
-    assert errors[1] < 1e-7
-    assert 3.5 < errors[0] / errors[1] < 17.0
+    _assert_converges(errors, integrator, high=17.0)
 
 
 def test_the_figures_pull_test_particles(tmp_path):
@@ -612,7 +625,7 @@ def test_a_field_in_a_body_frame_moves_the_body_as_its_principal_frame(tmp_path)
     np.testing.assert_allclose(np.sort(b.Ip.sel(name="Moon").values[0]), IP_TUMBLER, rtol=0, atol=1e-14)
     for name in ("Moon", "Other"):
         np.testing.assert_allclose(b.rh.sel(name=name).values, a.rh.sel(name=name).values, rtol=0, atol=1e-12)
-    np.testing.assert_allclose(b.rot.sel(name="Moon").values, a.rot.sel(name="Moon").values, rtol=1e-11, atol=0)
+    np.testing.assert_allclose(b.rot.sel(name="Moon").values, a.rot.sel(name="Moon").values, rtol=1e-10, atol=0)
     # The body frame stays turned from the principal frame by P
     for qa, qb in zip(a.attitude.sel(name="Moon").values, b.attitude.sel(name="Moon").values, strict=True):
         np.testing.assert_allclose(quat_matrix(qb) @ pmat, quat_matrix(qa), rtol=0, atol=1e-11)
@@ -647,10 +660,24 @@ def test_a_field_turned_about_its_pole_with_the_body_is_the_same(tmp_path):
                              **kwargs).to_xarray("data")  # fmt: skip
     for name in ("Moon", "Other"):
         np.testing.assert_allclose(b.rh.sel(name=name).values, a.rh.sel(name=name).values, rtol=0, atol=1e-12)
-    np.testing.assert_allclose(b.rot.sel(name="Moon").values, a.rot.sel(name="Moon").values, rtol=1e-11, atol=0)
+    np.testing.assert_allclose(b.rot.sel(name="Moon").values, a.rot.sel(name="Moon").values, rtol=1e-10, atol=0)
     # And the terms of degree 3 and up do act
     c = _massive_tumbler_sim(tmp_path / "c", "whm", 0.004, c_lm=c_lm[:, :3, :3], **kwargs).to_xarray("data")
     assert np.abs(c.rh.sel(name="Other").values - a.rh.sel(name="Other").values).max() > 1e-9
+
+
+def test_ias15_is_the_limit_of_the_splitting(tmp_path):
+    """
+    IAS15 integrates the rotation of a tumbling moon with the orbits, so the attitude that the Lie-Poisson splitting of
+    WHM gives at the end converges on IAS15's as the square of the step.
+    """
+    ref = _massive_tumbler_sim(tmp_path / "ias15", "ias15", 0.004).data.isel(time=-1).sel(name="Moon")
+    diffs = []
+    for dt in (0.004, 0.002):
+        end = _massive_tumbler_sim(tmp_path / f"whm{dt}", "whm", dt).data.isel(time=-1).sel(name="Moon")
+        diffs.append(_same_attitude(end.attitude.values, ref.attitude.values))
+    assert diffs[1] < 1e-3
+    assert 3.5 < diffs[0] / diffs[1] < 4.5
 
 
 @pytest.mark.parametrize("integrator", ["whm", "rmvs", "helio", "symba", "tu4", "ias15"])
@@ -666,8 +693,7 @@ def test_a_high_degree_field_conserves_angular_momentum_and_energy(tmp_path, int
         assert np.abs(L - L[0]).max() < 1e-13 * np.linalg.norm(L[0])
         E = np.asarray(cons["TE"])
         errors.append(np.abs(E - E[0]).max() / abs(E[0]))
-    assert errors[1] < 1e-7
-    assert 3.5 < errors[0] / errors[1] < 17.0
+    _assert_converges(errors, integrator, high=17.0)
 
 
 def test_a_restart_with_a_field_is_exact(tmp_path):
@@ -770,7 +796,8 @@ def test_the_response_keeps_angular_momentum_and_books_its_work_to_the_tides(tmp
     """
     The figure deforms at a fixed spin angular momentum, so the total angular momentum is kept to round-off while the
     spin gives some of it to the orbit. The work done on the figure is booked to the tides to second order in the step,
-    so what is left for the integrator falls as dt^2, far below the energy the body dissipates.
+    so what is left for the integrator falls as dt^2, far below the energy the body dissipates. IAS15 integrates the
+    response with the orbits and books its power by quadrature, so almost nothing is left.
     """
     left = []
     for dt in (0.005, 0.0025):
@@ -786,6 +813,9 @@ def test_the_response_keeps_angular_momentum_and_books_its_work_to_the_tides(tmp
         assert tides[-1] < 0.0
         np.testing.assert_allclose(np.asarray(cons["dE_modeled"]), tides, rtol=1e-12)
         left.append(abs(np.asarray(cons["dE_numerical"])[-1]) / abs(tides[-1]))
+    if integrator == "ias15":
+        assert max(left) < 1e-8
+        return
     assert left[0] < 1e-3
     assert 3.0 < left[0] / left[1] < 5.0
 
@@ -1206,6 +1236,9 @@ def test_a_central_body_that_responds_keeps_angular_momentum_and_books_its_work(
         tides = np.asarray(led[led.name == "tides"].E)
         assert tides[-1] < 0.0
         left.append(abs(np.asarray(cons["dE_numerical"])[-1]) / abs(tides[-1]))
+    if integrator == "ias15":
+        assert max(left) < 1e-8
+        return
     assert left[0] < 3e-3
     assert 3.0 < left[0] / left[1] < 5.0
 

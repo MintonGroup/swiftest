@@ -53,6 +53,10 @@ module swiftest
    implicit none
    public
 
+   integer(I4B), parameter :: ROT_ODE_NRATES = 5
+      !! What swiftest_rotation_ode_rates gives the ledgers: the power of the tides, and the power and the torque of the
+      !! external perturbers on the figures
+
    type, extends(base_storage) :: swiftest_storage
       integer(I8B) :: arrow_frame_count = 0_I8B
          !! Cumulative number of frames written to frames.arrows
@@ -1016,10 +1020,15 @@ module swiftest
          !! Index in figures of each body id (0: none)
       integer(I4B) :: figure_cb = 0
          !! Index in figures of the figure of the central body, the entry of id 0, if it responds (0: none)
-      logical :: lfigure_cb_trial = .false.
-         !! The central body's figure deforms where its field acts without booking the work, as a trial that the caller
-         !! undoes (IAS15 within its step, whose sub-steps are tried and retried at times that go back and forth; the
-         !! deformation is kept at the ends of the step)
+      logical :: lrotation_in_orbits = .false.
+         !! The orbital step integrates the rotation of the bodies with an attitude and the response of the figures with the
+         !! orbits (IAS15, see swiftest_rotation_ode_rates), so the kicks and drifts of the rotation that bracket it in
+         !! swiftest_step_system are left out
+      integer(I4B), dimension(:), allocatable :: rot_ode_offset
+         !! Offset of the rotation of each body (0: the central body) in the vector that such an integrator integrates
+         !! (swiftest_rotation_ode_layout), -1 for none
+      integer(I4B) :: rot_ode_n = 0
+         !! Length of that vector
       type(swiftest_ext_pert), allocatable :: ext_pert
          !! Tidal field of an external perturber simulation (param%lext_pert)
       integer(I4B) :: ledger_id_ext_pert = 0
@@ -3064,6 +3073,52 @@ module swiftest
          real(DP),                     intent(in)    :: dt
             !! Time over which the figures act
       end subroutine swiftest_figure_kick_system
+
+      module subroutine swiftest_rotation_ode_layout(self, param, t)
+         implicit none
+         class(swiftest_nbody_system), intent(inout) :: self
+            !! Swiftest nbody system object
+         class(swiftest_parameters),   intent(in)    :: param
+            !! Current run configuration parameters
+         real(DP),                     intent(in)    :: t
+            !! Time of the state
+      end subroutine swiftest_rotation_ode_layout
+
+      module subroutine swiftest_rotation_ode_get(self, param, y)
+         implicit none
+         class(swiftest_nbody_system), intent(in)  :: self
+            !! Swiftest nbody system object
+         class(swiftest_parameters),   intent(in)  :: param
+            !! Current run configuration parameters
+         real(DP), dimension(:),       intent(out) :: y
+            !! The rotation
+      end subroutine swiftest_rotation_ode_get
+
+      module subroutine swiftest_rotation_ode_put(self, param, t, y)
+         implicit none
+         class(swiftest_nbody_system), intent(inout) :: self
+            !! Swiftest nbody system object
+         class(swiftest_parameters),   intent(in)    :: param
+            !! Current run configuration parameters
+         real(DP),                     intent(in)    :: t
+            !! Time of the state
+         real(DP), dimension(:),       intent(in)    :: y
+            !! The rotation
+      end subroutine swiftest_rotation_ode_put
+
+      module subroutine swiftest_rotation_ode_rates(self, param, t, dydt, rates)
+         implicit none
+         class(swiftest_nbody_system), intent(inout) :: self
+            !! Swiftest nbody system object
+         class(swiftest_parameters),   intent(inout) :: param
+            !! Current run configuration parameters
+         real(DP),                     intent(in)    :: t
+            !! Time of the state
+         real(DP), dimension(:),       intent(out)   :: dydt
+            !! Its rates of change
+         real(DP), dimension(ROT_ODE_NRATES), intent(out) :: rates
+            !! Power of the tides, power and torque of the external perturbers on the figures
+      end subroutine swiftest_rotation_ode_rates
 
       module subroutine swiftest_figure_acc_points(self, t, rpl, n, r, lmask, acc)
          implicit none

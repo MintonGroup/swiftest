@@ -382,7 +382,7 @@ class TestOrientedCentralBody(unittest.TestCase):
         """
         A triaxial central body whose spin is not along a principal axis tumbles, and its field with it; the moons'
         orbits and its spin trade angular momentum, whose total is kept to round-off, and the energy error is of second
-        order in the step.
+        order in the step (in IAS15, which integrates the rotation with the orbits, at round-off).
         """
         tumbling = _attitude(TILT @ _rotation_matrix([1.0, 0.0, 0.0], np.radians(5.0)))
         for integrator in ["whm", "rmvs", "helio", "symba", "tu4", "ias15"]:
@@ -395,6 +395,10 @@ class TestOrientedCentralBody(unittest.TestCase):
                         self.assertGreater(dL_orbit, 1e-5)
                         self.assertLess(dL, 1e-12, "total angular momentum is not conserved")
                         dE.append(e)
+                if integrator == "ias15":
+                    # IAS15 integrates the rotation with the orbits
+                    self.assertLess(max(dE), 1e-13, f"energy errors {dE}")
+                    continue
                 self.assertGreater(dE[0] / dE[1], 3.0, f"energy errors {dE} do not converge at second order")
 
     def test_restart_with_an_attitude_is_bit_identical(self):

@@ -60,9 +60,10 @@ contains
 
       call self%pl%set_mu(self%cb)
       call self%tp%set_mu(self%cb)
-      ! The step integrates the external perturbers' torque on the central body's spin with the orbits, unless the
-      ! central body has an attitude, whose spin takes its torques in kicks (see ias15_step_orbits)
-      self%lext_pert_spin_in_orbits = .not. (param%lrigid_rotation .and. self%cb%is_rigid())
+      ! The step integrates the external perturbers' torque on the central body's spin with the orbits, and the rotation of
+      ! the bodies with an attitude (see ias15_step_orbits)
+      self%lext_pert_spin_in_orbits = .true.
+      self%lrotation_in_orbits = param%lrigid_rotation
       call self%reset()
 
       return
