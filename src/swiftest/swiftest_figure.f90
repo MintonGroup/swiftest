@@ -1994,8 +1994,6 @@ contains
                L(:) = matmul(a, w0)
                eq = swiftest_figure_equilibrium(self, i, work_rpert, lspin=.false.)
                a = rigid_body_quat_to_matrix(pl%attitude(:, i))
-               wb(:) = pl%rot(:, i)
-               wb(:) = matmul(wb, a) * DEG2RAD
                call respond_at_spin(fig, eq, self%t, L, a, fig%core_inertia, pl%radius(i)**3 / (3 * pl%Gmass(i)), wb, &
                                     tensor0, tensor, work)
                eq = fig%equilibrium
@@ -2066,7 +2064,6 @@ contains
          eq0 = fig%equilibrium
          call figure_perturbers(self, t, work_rpert)
          ab = rigid_body_quat_to_matrix(cb%attitude)
-         wb(:) = matmul(cb%rot, ab) * DEG2RAD
          if (h /= 0.0_DP) then
             eq = swiftest_figure_equilibrium(self, 0, work_rpert, lspin=.false.)
             call respond_at_spin(fig, eq, t, swiftest_obl_cb_mantle_momentum(cb), ab, cb%core_inertia, &
@@ -2074,6 +2071,7 @@ contains
             eq = fig%equilibrium
          else
             eq = swiftest_figure_equilibrium(self, 0, work_rpert)
+            wb(:) = matmul(cb%rot, ab) * DEG2RAD
             call respond(fig, eq, t, wb, cb%radius**3 / (3 * cb%Gmass), tensor0, tensor, work)
          end if
          call rigid_body_principal_axes(tensor, cb%Ip, cb%principal)
@@ -2176,7 +2174,8 @@ contains
       !! order. The spin is that in the middle of the kicks at t, those that end this step and start the next (kicks of the
       !! Lie-Poisson splitting at either end of a drift), which the equilibrium of the start of the next step takes: the
       !! kick that ends this step turns L by about half of what the two since the last relaxation did. The angular momentum
-      !! of the mantle then is kept for the next step, and the equilibrium is set at that spin.
+      !! of the mantle then is kept for the next step, and the equilibrium is set at that spin. The first pass takes the
+      !! spin of that angular momentum with the figure the body had.
       implicit none
       ! Arguments
       type(swiftest_figure),     intent(inout) :: fig     !! The figure
@@ -2186,14 +2185,14 @@ contains
       real(DP), dimension(3,3),  intent(in)    :: a       !! Attitude matrix, body frame to inertial frame
       real(DP),                  intent(in)    :: c       !! Moment of inertia of its core per M R^2
       real(DP),                  intent(in)    :: gr3     !! R^3 / (3 G M) of the body
-      real(DP), dimension(NDIM), intent(inout) :: wb      !! Its spin, body frame (rad / TU): a first guess, then the spin found
+      real(DP), dimension(NDIM), intent(out)   :: wb      !! The spin found, body frame (rad / TU)
       real(DP), dimension(3,3),  intent(out)   :: tensor0 !! The tensor before
       real(DP), dimension(3,3),  intent(out)   :: tensor  !! The tensor after
       real(DP),                  intent(out)   :: work    !! Work done on the relaxation modes, per M R^2 (E : X)
       ! Internals
       real(DP), dimension(3,3)  :: eq0, eq
-      real(DP), dimension(NDIM) :: lb, wnew
-      real(DP)                  :: t0
+      real(DP), dimension(NDIM) :: lb, wnew, dw, dw0
+      real(DP)                  :: t0, ratio
       integer(I4B)              :: iter
 
       lb(:) = l(:)
@@ -2208,12 +2207,21 @@ contains
       work_viscous(:, :, :) = fig%viscous(:, :, :)
       eq0 = fig%equilibrium
       t0 = fig%t_response
+      wb(:) = solve3(figure_tensor(fig, eq0) - c * identity3(), lb)
+      dw0(:) = 0.0_DP
       do iter = 1, ROUNDOFF_MAXITER
          eq = etide + (fig%k2_fluid * gr3) * spin_part(wb)
          call respond(fig, eq, t, wb, gr3, tensor0, tensor, work)
          wnew(:) = solve3(tensor - c * identity3(), lb)
-         if (all(abs(wnew(:) - wb(:)) <= ROUNDOFF_TOL * maxval(abs(wnew(:))))) exit
+         dw(:) = wnew(:) - wb(:)
+         if (all(abs(dw(:)) <= ROUNDOFF_TOL * maxval(abs(wnew(:))))) exit
+         ! Each pass shrinks the change by about the same ratio, so the next starts where that leads (Aitken)
          wb(:) = wnew(:)
+         if (iter > 1) then
+            ratio = dot_product(dw, dw0) / dot_product(dw0, dw0)
+            if (abs(ratio) < 0.5_DP) wb(:) = wb(:) + ratio / (1 - ratio) * dw(:)
+         end if
+         dw0(:) = dw(:)
          fig%viscous(:, :, :) = work_viscous(:, :, :)
          fig%equilibrium = eq0
          fig%t_response = t0
