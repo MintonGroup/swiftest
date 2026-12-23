@@ -46,6 +46,7 @@ contains
          call swiftest_spin_step_system(self, param, spin_dt)
       end if
       if (param%ltides) call swiftest_tides_step_system(self, param, 0.5_DP * dt, lbeg=.true.)
+      if (param%lrigid_rotation) call swiftest_figure_kick_system(self, param, 0.5_DP * dt)
 
       ! The rotation phase is measured from the node of the spin axis at the start and at the end of the step; within
       ! the step it is measured from that at the start (see swiftest_drift_cb_phase_twist)
@@ -72,6 +73,7 @@ contains
       ! The thermal states of the Yarkovsky force follow the heating at the end of the step
       if (param%lyarkovsky) call swiftest_yarkovsky_thermal_step(self, param)
 
+      if (param%lrigid_rotation) call swiftest_figure_kick_system(self, param, 0.5_DP * dt)
       if (param%ltides) call swiftest_tides_step_system(self, param, 0.5_DP * dt, lbeg=.false.)
       if (param%lrotation) then
          self%pending_spin_dt = 0.5_DP * dt

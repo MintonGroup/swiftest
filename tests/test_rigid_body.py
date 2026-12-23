@@ -460,21 +460,70 @@ def test_tumbling_under_a_torque_follows_eulers_equations(tmp_path):
     assert 3.5 < errors[0] / errors[1] < 4.5
 
 
-def test_the_torques_are_booked(tmp_path):
+def _massive_tumbler_sim(simdir, integrator, dt, test_particle=False, attitude=Q_TUMBLER):
+    """A large tumbling moon of a thousandth of the central mass, with a smaller body farther out (or a test particle)."""
+    sim = swiftest.Simulation(
+        simdir=simdir,
+        integrator=integrator,
+        DU="AU",
+        TU="y",
+        MU="Msun",
+        tstop=2.0,
+        dt=dt,
+        tstep_out=0.1,
+        general_relativity=False,
+        rotation=True,
+        compute_conservation_values=True,
+        verbose=False,
+    )
+    sim.add_body(name="Primary", mass=1.0, radius=5e-3, rh=[0.0, 0.0, 0.0], vh=[0.0, 0.0, 0.0])
+    sim.add_body(
+        name="Moon", mass=1e-3, radius=0.02, a=1.0, e=0.1, inc=0.1, capom=0.0, omega=0.0, capm=0.0, Ip=IP_TUMBLER,
+        rot=np.degrees(_quat_matrix(Q_TUMBLER) @ W_BODY), attitude=attitude,
+    )  # fmt: skip
+    orbit = {"a": 1.7, "e": 0.05, "inc": 0.05, "capom": 1.0, "omega": 2.0, "capm": 3.0}
+    if test_particle:
+        sim.add_body(name="Other", **orbit)
+    else:
+        sim.add_body(name="Other", mass=1e-20 if test_particle is None else 3e-4, radius=1e-4, **orbit)
+    sim.run()
+    return sim
+
+
+@pytest.mark.parametrize("integrator", ["whm", "helio", "symba", "tu4"])
+def test_the_figures_pull_conserving_angular_momentum_and_energy(tmp_path, integrator):
     """
-    Until the figures of orbiting bodies have gravity, the forces that go with the torques do not act on the orbits, so
-    the change of the spin's energy and angular momentum is booked as modeled, with the spin precession.
+    The figure of a body with an attitude pulls on the other bodies and they torque it, at fixed positions and attitudes,
+    so the total angular momentum, orbital and spin, is conserved to round-off while the spin exchanges much more with
+    the orbits; with the figures' potential in it, the energy error is that of a method of at least second order (TU4
+    mixes in its own fourth-order error).
     """
-    h, _ = _hyperion_sim(tmp_path, 0.005, 2.0, Q_TUMBLER, W_BODY, energy=True)
-    sim = swiftest.Simulation(simdir=tmp_path, read_data=True, verbose=False)
-    cons = sim.conservation
-    led = sim.ledger
-    entry = led[led.name == "spin_precession"]
-    E = np.asarray(entry.E)
-    L = np.array([[v.x, v.y, v.z] for v in entry.L])
-    ke = np.asarray(cons["KE_rot"])
-    lrot = np.asarray(cons["L_rot"])
-    lrot = np.column_stack([lrot[c] for c in "xyz"]) if lrot.dtype.names else lrot
-    assert np.abs(ke - ke[0]).max() > 1e-3 * ke[0]
-    np.testing.assert_allclose(ke - ke[0], E, rtol=0, atol=1e-10 * ke[0])
-    np.testing.assert_allclose(lrot - lrot[0], L, rtol=0, atol=1e-10 * np.abs(lrot[0]).max())
+    errors = []
+    for dt in (0.004, 0.002):
+        cons = _massive_tumbler_sim(tmp_path / f"dt{dt}", integrator, dt).conservation
+        L = sum(np.column_stack([np.asarray(cons[n][c]) for c in "xyz"]) for n in ("L_orbit", "L_rot"))
+        lrot = np.column_stack([np.asarray(cons["L_rot"][c]) for c in "xyz"])
+        scale = np.linalg.norm(L[0])
+        assert np.abs(lrot - lrot[0]).max() > 1e-4 * scale
+        assert np.abs(L - L[0]).max() < 1e-13 * scale
+        E = np.asarray(cons["TE"])
+        ke = np.asarray(cons["KE_rot"])
+        assert np.abs(ke - ke[0]).max() > 1e-4 * abs(E[0])
+        errors.append(np.abs(E - E[0]).max() / abs(E[0]))
+    assert errors[1] < 1e-7
+    assert 3.5 < errors[0] / errors[1] < 17.0
+
+
+def test_the_figures_pull_test_particles(tmp_path):
+    """
+    A test particle follows the orbit of a massive body too small to matter in the same place, and that orbit is not
+    the one without the figure: the figure pulls test particles as it pulls massive bodies. HELIO steps test particles as
+    it steps massive bodies (WHM's massive bodies take Jacobi coordinates, its test particles heliocentric ones).
+    """
+
+    def other(name, **kwargs):
+        return _massive_tumbler_sim(tmp_path / name, "helio", 0.004, **kwargs).to_xarray("data").rh.sel(name="Other").values
+
+    tp = other("tp", test_particle=True)
+    assert np.abs(tp - other("pl", test_particle=None)).max() < 1e-12
+    assert np.abs(tp - other("none", test_particle=True, attitude=None)).max() > 1e-8

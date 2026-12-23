@@ -173,8 +173,7 @@ contains
       if (.not. allocated(pl%attitude)) return
       do i = 1, pl%nbody
          if (pl%status(i) /= ACTIVE) cycle
-         if (all(pl%attitude(:, i) == 0.0_DP)) cycle
-         if (any(pl%Ip(:, i) <= 0.0_DP)) cycle
+         if (.not. rigid_body_has_attitude(pl%attitude(:, i), pl%Ip(:, i))) cycle
          a = rigid_body_quat_to_matrix(pl%attitude(:, i))
          w = matmul(transpose(a), pl%rot(:, i)) * DEG2RAD
          call rigid_body_free_flow(pl%Ip(:, i), pl%attitude(:, i), w, dt)
@@ -243,14 +242,12 @@ contains
       associate(pl => self%pl)
          do i = 1, pl%nbody
             if (pl%status(i) /= ACTIVE .or. pl%ldiscard(i)) cycle
-            ! A body with an attitude is not precessed on average: the torques act on its actual figure (#291)
+            ! A body with an attitude is not precessed on average: the torques act on its actual figure
+            ! (swiftest_figure_kick_system, #291)
             lrigid = .false.
             if (param%lrigid_rotation) then
-               lrigid = any(pl%attitude(:, i) /= 0.0_DP) .and. all(pl%Ip(:, i) > 0.0_DP)
-               if (lrigid) then
-                  call torque_rigid(i)
-                  if (.not. param%lyorp) cycle
-               end if
+               lrigid = rigid_body_has_attitude(pl%attitude(:, i), pl%Ip(:, i))
+               if (lrigid .and. (.not. param%lyorp)) cycle
             end if
             shape = 0.0_DP
             if (all(ieee_is_finite(pl%Ip(:, i)))) then
@@ -412,59 +409,6 @@ contains
 
          return
       end subroutine precess_external
-
-
-      subroutine torque_rigid(i)
-         !! author: David A. Minton
-         !!
-         !! Kick the spin of body i, which has an attitude, over dt by the instantaneous torques on its figure of the
-         !! central body, the other massive bodies and the external perturbers, each a point mass
-         !! (rigid_body_point_mass_torque). The attitude and the positions are fixed over the kick, so it is exact: it is
-         !! the kick of the Lie-Poisson splitting whose drift is the free rotation (swiftest_spin_rigid_drift). The forces
-         !! that go with these torques act on the orbits only once the figures of orbiting bodies have gravity (#291), so
-         !! until then the changes of the spin's energy and angular momentum are booked as modeled: those of the central
-         !! body and the massive bodies with the spin precession, those of the perturbers with them.
-         implicit none
-         ! Arguments
-         integer(I4B), intent(in) :: i !! Index of the body
-         ! Internals
-         integer(I4B)              :: j, k
-         real(DP), dimension(3,3)  :: a
-         real(DP), dimension(NDIM) :: w0, w1, w2, dw, L0, L1, L2
-         real(DP)                  :: mr2, ke0, ke1, ke2
-
-         associate(pl => self%pl)
-            a = rigid_body_quat_to_matrix(pl%attitude(:, i))
-            w0(:) = matmul(pl%rot(:, i), a) * DEG2RAD ! A^T rot
-            dw(:) = rigid_body_point_mass_torque(a, pl%Ip(:, i), -pl%rh(:, i), self%cb%Gmass)
-            do j = 1, pl%nbody
-               if (j == i .or. pl%status(j) /= ACTIVE) cycle
-               dw(:) = dw(:) + rigid_body_point_mass_torque(a, pl%Ip(:, i), pl%rh(:, j) - pl%rh(:, i), pl%Gmass(j))
-            end do
-            w1(:) = w0(:) + dw(:) * dt
-            w2(:) = w1(:)
-            if (allocated(rpert)) then
-               dw(:) = 0.0_DP
-               do k = 1, self%ext_pert%npert
-                  dw(:) = dw(:) + rigid_body_point_mass_torque(a, pl%Ip(:, i), rpert(:, k) - pl%rh(:, i), &
-                                                               self%ext_pert%Gmass(k))
-               end do
-               w2(:) = w1(:) + dw(:) * dt
-            end if
-            pl%rot(:, i) = matmul(a, w2) * RAD2DEG
-
-            if (id_prec > 0 .or. id_ext > 0) then
-               mr2 = pl%mass(i) * pl%radius(i)**2
-               call rigid_body_momentum_energy(a, pl%Ip(:, i), w0, L0, ke0)
-               call rigid_body_momentum_energy(a, pl%Ip(:, i), w1, L1, ke1)
-               call rigid_body_momentum_energy(a, pl%Ip(:, i), w2, L2, ke2)
-               if (id_prec > 0) call self%book_ledger(id_prec, dE=0.5_DP * mr2 * (ke1 - ke0), dL=mr2 * (L1 - L0))
-               if (id_ext > 0) call self%book_ledger(id_ext, dE=0.5_DP * mr2 * (ke2 - ke1), dL=mr2 * (L2 - L1))
-            end if
-         end associate
-
-         return
-      end subroutine torque_rigid
 
    end procedure swiftest_spin_step_system
 

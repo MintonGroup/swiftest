@@ -30,7 +30,8 @@ module rigid_body
    implicit none
    private
    public :: rigid_body_free_flow, rigid_body_quat_to_matrix, rigid_body_matrix_to_quat, rigid_body_quat_mul, &
-             rigid_body_axis_quat, rigid_body_point_mass_torque, rigid_body_momentum_energy
+             rigid_body_axis_quat, rigid_body_momentum_energy, rigid_body_has_attitude, rigid_body_inertia, &
+             rigid_body_figure_field, rigid_body_figure_potential
 
 contains
 
@@ -63,37 +64,98 @@ contains
    end function rigid_body_axis_quat
 
 
-   pure function rigid_body_point_mass_torque(a, Ip, d, gm) result(dw)
+   pure function rigid_body_has_attitude(q, Ip) result(lhas)
       !! author: David A. Minton
       !!
-      !! The rate of change of the body-frame angular velocity of a rigid body under the torque of a point mass on its
-      !! figure, $3 G m \, \mathbf{d} \times (I \mathbf{d}) / d^5$ (MacCullagh's degree-2 term), with $\mathbf{d}$ the
-      !! position of the point mass relative to the body and $I$ the body's inertia tensor. In the body frame
-      !! $I = m R^2 \mathrm{diag}(I_p)$, so the angular acceleration needs neither the body's mass nor its radius.
+      !! True if a body rotates as a rigid body: it has an attitude (a nonzero quaternion) and positive principal moments
+      implicit none
+      ! Arguments
+      real(DP), dimension(4), intent(in) :: q  !! Attitude quaternion, zero if none
+      real(DP), dimension(3), intent(in) :: Ip !! Principal moments of inertia, per $m R^2$
+      ! Result
+      logical                            :: lhas
+
+      lhas = any(q(:) /= 0.0_DP) .and. all(Ip(:) > 0.0_DP)
+
+      return
+   end function rigid_body_has_attitude
+
+
+   pure function rigid_body_inertia(a, Ip) result(inertia)
+      !! author: David A. Minton
+      !!
+      !! The inertia tensor $A \, \mathrm{diag}(I_p) A^T$ in the inertial frame, per $m R^2$
       implicit none
       ! Arguments
       real(DP), dimension(3,3), intent(in) :: a  !! Rotation matrix from the body frame to the inertial frame
       real(DP), dimension(3),   intent(in) :: Ip !! Principal moments of inertia, per $m R^2$
-      real(DP), dimension(3),   intent(in) :: d  !! Position of the point mass relative to the body (inertial frame)
-      real(DP),                 intent(in) :: gm !! $G m$ of the point mass
       ! Result
-      real(DP), dimension(3)               :: dw !! Angular acceleration in the body frame
+      real(DP), dimension(3,3)             :: inertia
       ! Internals
-      real(DP), dimension(3) :: db, idb
-      real(DP)               :: d2
+      integer(I4B) :: k
 
-      dw(:) = 0.0_DP
-      d2 = dot_product(d, d)
-      if (d2 <= 0.0_DP) return
-      db(:) = matmul(d, a) ! A^T d
-      idb(:) = Ip(:) * db(:)
-      dw(1) = db(2) * idb(3) - db(3) * idb(2)
-      dw(2) = db(3) * idb(1) - db(1) * idb(3)
-      dw(3) = db(1) * idb(2) - db(2) * idb(1)
-      dw(:) = 3.0_DP * gm / (d2 * d2 * sqrt(d2)) * dw(:) / Ip(:)
+      do k = 1, 3
+         inertia(:, k) = matmul(a(:, :), Ip(:) * a(k, :))
+      end do
 
       return
-   end function rigid_body_point_mass_torque
+   end function rigid_body_inertia
+
+
+   pure function rigid_body_figure_field(inertia, d) result(f)
+      !! author: David A. Minton
+      !!
+      !! The acceleration, per $G m R^2$, of a point at $\mathbf{d}$ from a body in the degree-2 field of its figure
+      !! (MacCullagh's formula), the gradient of rigid_body_figure_potential:
+      !! $\mathbf{f} = -\frac{3}{2 d^5} \left[ (\mathrm{tr} I) \mathbf{d} + 2 I \mathbf{d}
+      !! - 5 \frac{\mathbf{d} \cdot I \mathbf{d}}{d^2} \mathbf{d} \right]$.
+      !! An isotropic tensor gives none. The body feels $-m_p$ times the acceleration of a point mass $m_p$, and the torque
+      !! on it about its center is $-m_p \, \mathbf{d} \times$ that acceleration, which for a point mass is
+      !! $3 G m_p \, \mathbf{d} \times (I \mathbf{d}) / d^5$.
+      implicit none
+      ! Arguments
+      real(DP), dimension(3,3), intent(in) :: inertia !! Inertia tensor per $m R^2$, inertial frame
+      real(DP), dimension(3),   intent(in) :: d       !! Position of the point relative to the body
+      ! Result
+      real(DP), dimension(3)               :: f
+      ! Internals
+      real(DP), dimension(3) :: id
+      real(DP)               :: d2
+
+      f(:) = 0.0_DP
+      d2 = dot_product(d, d)
+      if (d2 <= 0.0_DP) return
+      id(:) = matmul(inertia, d)
+      f(:) = (-1.5_DP / (d2 * d2 * sqrt(d2))) * ((inertia(1, 1) + inertia(2, 2) + inertia(3, 3)) * d(:) + 2 * id(:) &
+                                                 - 5 * dot_product(d, id) / d2 * d(:))
+
+      return
+   end function rigid_body_figure_field
+
+
+   pure function rigid_body_figure_potential(inertia, d) result(phi)
+      !! author: David A. Minton
+      !!
+      !! The potential, per $G m R^2$ and per unit mass, of a point at $\mathbf{d}$ from a body in the degree-2 field of its
+      !! figure (MacCullagh's formula): $\phi = -\left[\mathrm{tr} I - 3 \, \hat{\mathbf{d}} \cdot I
+      !! \hat{\mathbf{d}} \right] / (2 d^3)$
+      implicit none
+      ! Arguments
+      real(DP), dimension(3,3), intent(in) :: inertia !! Inertia tensor per $m R^2$, inertial frame
+      real(DP), dimension(3),   intent(in) :: d       !! Position of the point relative to the body
+      ! Result
+      real(DP)                             :: phi
+      ! Internals
+      real(DP) :: d2
+
+      phi = 0.0_DP
+      d2 = dot_product(d, d)
+      if (d2 <= 0.0_DP) return
+      phi = -0.5_DP * (inertia(1, 1) + inertia(2, 2) + inertia(3, 3) - 3 * dot_product(d, matmul(inertia, d)) / d2) &
+            / (d2 * sqrt(d2))
+
+      return
+   end function rigid_body_figure_potential
 
 
    pure subroutine rigid_body_momentum_energy(a, Ip, w, L, ke2)

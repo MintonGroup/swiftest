@@ -1564,6 +1564,9 @@ contains
             nbody_system%pe = nbody_system%pe + nbody_system%oblpot
          end if
 
+         ! Potential energy in the fields of the figures of the bodies with an attitude (#291)
+         if (param%lrigid_rotation) nbody_system%pe = nbody_system%pe + swiftest_figure_potential(nbody_system)
+
          ! Potential energy in the field of the external perturbers, kept apart from the system's own. With it in the total
          ! energy, their forces change the energy only through the perturbers' motion (issue #288)
          nbody_system%pe_ext = 0.0_DP

@@ -2984,6 +2984,24 @@ module swiftest
             !! Time over which the spins evolve
       end subroutine swiftest_spin_step_system
 
+      module subroutine swiftest_figure_kick_system(self, param, dt)
+         implicit none
+         class(swiftest_nbody_system), target, intent(inout) :: self
+            !! Swiftest nbody system object
+         class(swiftest_parameters),   intent(inout) :: param
+            !! Current run configuration parameters
+         real(DP),                     intent(in)    :: dt
+            !! Time over which the figures act
+      end subroutine swiftest_figure_kick_system
+
+      module function swiftest_figure_potential(self) result(U)
+         implicit none
+         class(swiftest_nbody_system), intent(in) :: self
+            !! Swiftest nbody system object
+         real(DP)                                 :: U
+            !! Potential energy
+      end function swiftest_figure_potential
+
       module subroutine swiftest_spin_rigid_drift(pl, dt)
          !! author: David A. Minton
          !!
