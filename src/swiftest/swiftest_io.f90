@@ -963,6 +963,8 @@ contains
          what = "the " // trim(param%integrator) // " integrator (only WHM, HELIO and TU4 can run backward)"
       else if (param%ltides) then
          what = "tides"
+      else if (param%lfigure_response) then
+         what = "figures that respond to their spin and the tides"
       else if (param%lradiation) then
          what = "radiation forces"
       else if (param%lyarkovsky .or. param%lyarkovsky_pl .or. param%lyarkovsky_schach) then
@@ -2531,6 +2533,9 @@ contains
          ierr = swiftest_arrow_read_frame_system(self, param%nc_in, tmp_param)
          param%ltp_physical = tmp_param%ltp_physical ! Found in the input: test particles carry physical properties
          param%ltp_migration = tmp_param%ltp_migration ! Found in the input: test particles carry a migration timescale
+         param%lfigure_response = tmp_param%lfigure_response ! Found in the input: figures that respond (figures.arrows)
+         ! Their deformation is booked to the tides, whose ledger entry must exist before a restart reads its totals
+         if (param%lfigure_response .and. param%lenergy) i = self%register_ledger("tides")
          deallocate(tmp_param)
          if (ierr /= 0) call base_util_exit(FAILURE, param%display_unit)
          if (param%lrestart) call swiftest_arrow_read_run_state(param%nc_in, param)

@@ -113,6 +113,29 @@ module swiftest
          !! The coefficients of degree 3 and up (the degree-2 field is that of the inertia tensor); unallocated if none
       real(DP), dimension(4)                     :: principal = 0.0_DP
          !! Quaternion of the principal frame in the body frame, zero if they are the same
+      ! The response of the figure to the body's spin and the tides, by a Maxwell rheology (swiftest_figure_deform)
+      logical                                    :: lresponse = .false.
+         !! The figure responds
+      real(DP)                                   :: relaxation_time = 0.0_DP
+         !! Fluid relaxation time tau = tau_v + tau_e of the Maxwell body (zero: it follows its equilibrium at once)
+      real(DP)                                   :: k2_fluid = 0.0_DP
+         !! Fluid (secular) degree-2 Love number k_f, the response to a steady forcing
+      real(DP)                                   :: k2_elastic = 0.0_DP
+         !! Elastic degree-2 Love number k_e = k_f tau_e / tau, the instantaneous response
+      real(DP), dimension(NDIM, NDIM)            :: frozen = 0.0_DP
+         !! The inertia tensor that does not respond (the fossil figure and anything else frozen in), per M R^2, body frame
+      logical                                    :: lfrozen = .false.
+         !! frozen is known: given, or worked out from the figure at the start
+      real(DP), dimension(NDIM, NDIM)            :: viscous = 0.0_DP
+         !! The part of the response that relaxes, X in I = frozen + X + (k_e / k_f) E, per M R^2, body frame
+      logical                                    :: lviscous = .false.
+         !! viscous is known: read, or set at the start
+      real(DP), dimension(NDIM, NDIM)            :: equilibrium = 0.0_DP
+         !! The equilibrium response E at time t_response, per M R^2, body frame: viscous relaxes to (1 - k_e / k_f) E
+      logical                                    :: lequilibrium = .false.
+         !! equilibrium is known: read on a restart, or set at the start
+      real(DP)                                   :: t_response = 0.0_DP
+         !! Time at which viscous and equilibrium hold
    end type swiftest_figure
 
    ! The following extended types or their children should be used, where possible, as the base of any types defined in additional
@@ -3057,6 +3080,20 @@ module swiftest
          integer(I4B)                             :: k
             !! Its index in self%figures, zero if it has no field
       end function swiftest_figure_index
+
+      module subroutine swiftest_figure_deform(self, param)
+         implicit none
+         class(swiftest_nbody_system), intent(inout) :: self
+            !! Swiftest nbody system object
+         class(swiftest_parameters),   intent(inout) :: param
+            !! Current run configuration parameters
+      end subroutine swiftest_figure_deform
+
+      module subroutine swiftest_figure_index_build(self)
+         implicit none
+         class(swiftest_nbody_system), intent(inout) :: self
+            !! Swiftest nbody system object
+      end subroutine swiftest_figure_index_build
 
       pure module subroutine swiftest_figure_frame(a, axis, phase)
          implicit none

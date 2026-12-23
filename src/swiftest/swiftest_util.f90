@@ -3944,6 +3944,17 @@ contains
       allocate(snapshot%cb, source=nbody_system%cb )
       allocate(snapshot%pl, source=nbody_system%pl )
       allocate(snapshot%tp, source=nbody_system%tp )
+      ! The deformation of the figures is part of the state that frames save (#291), but not their fields
+      if (allocated(nbody_system%figures)) then
+         allocate(snapshot%figures(size(nbody_system%figures)))
+         do i = 1, size(nbody_system%figures)
+            snapshot%figures(i)%id = nbody_system%figures(i)%id
+            snapshot%figures(i)%lresponse = nbody_system%figures(i)%lresponse
+            snapshot%figures(i)%viscous(:,:) = nbody_system%figures(i)%viscous(:,:)
+            snapshot%figures(i)%equilibrium(:,:) = nbody_system%figures(i)%equilibrium(:,:)
+         end do
+      end if
+      if (allocated(nbody_system%figure_of_id)) allocate(snapshot%figure_of_id, source=nbody_system%figure_of_id)
       if (allocated(nbody_system%addons)) then
          do i = 1, size(nbody_system%addons)
             call nbody_system%addons(i)%item%prepare_snapshot(nbody_system, param)
@@ -4971,6 +4982,7 @@ contains
       !! Registers a ledger entry for each non-gravitational force on massive bodies active in this run:
       !!
       !! - "yarkovsky": the Yarkovsky force (param%lyarkovsky)
+      !! - "tides": the tides (param%ltides) and the deformation of the figures that respond (param%lfigure_response)
       !! - "user_force": the user-supplied force of swiftest_user.f90 (param%lextra_force)
       !! - "external_perturbers": the tidal field of an external perturber simulation (param%lext_pert)
       !!
@@ -4988,7 +5000,7 @@ contains
       if (param%lyarkovsky) id = self%register_ledger("yarkovsky")
       if (param%lradiation) id = self%register_ledger("radiation")
       if (param%lyorp) id = self%register_ledger("yorp")
-      if (param%ltides) id = self%register_ledger("tides")
+      if (param%ltides .or. param%lfigure_response) id = self%register_ledger("tides")
       if (param%lrotation) id = self%register_ledger("spin_precession")
       if (param%lextra_force) id = self%register_ledger("user_force")
       if (param%lext_pert) id = self%register_ledger("external_perturbers")

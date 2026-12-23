@@ -10,7 +10,13 @@ booked to them. A body with an attitude can have a spherical harmonic field, ``c
 model of the Moon), in its body frame; its terms of degree 3 and up act on the other bodies as well. The degree-2 terms of
 a field, and ``j2rp2`` of a central body, set the inertia tensor: they give the principal frame and the differences of
 the principal moments, and the largest moment of ``Ip`` is kept, so a body's figure and its rotation can no longer
-disagree. A central body with an attitude carries its ``j2rp2``,
+disagree. The figure of a massive body with an attitude can respond to its spin and the tides as a Maxwell body
+(Correia et al. 2014): give it ``k2_fluid``, and optionally ``k2_elastic``, ``relaxation_time`` and ``frozen_inertia``.
+Its inertia tensor is then a frozen part plus a response that relaxes toward the hydrostatic shape of its spin and of the
+tides of the central body, the other massive bodies and the external perturbers. By default the frozen part is the
+observed figure less its equilibrium response, as for the fossil figure of the Moon (Keane & Matsuyama 2014). The
+deformation keeps the total angular momentum, the work done on the figure is booked to the tides, and such a body is left
+out of the constant-time-lag tides. A central body with an attitude carries its ``j2rp2``,
 ``j4rp4`` or ``c_lm`` field in its body frame, so the field turns and tumbles with the body, and its spin takes the
 reaction to the field's torque on the bodies, which keeps the total angular momentum to round-off (WHM, HELIO, SyMBA and
 TU4). The rotational energy and angular momentum use the full tensor, and attitudes are saved in the output and restart

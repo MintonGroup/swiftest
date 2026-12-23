@@ -2944,12 +2944,64 @@ def _write_arrow_init_cond_into(
                 out_path / "pl_c_lm.arrows",
                 pa.table({key: pa.concat_arrays([c[key] for c in columns]) for key in columns[0]}),
             )
+    _write_figures_init_arrow(out_path, frame, ids, pl_indices, att_all if lrigid else None)
 
     # 7. Write optional Ringmoons ring_states.arrows & empty seed_states.arrows
     if is_ringmoons and ring_ds is not None:
         _write_ring_init_arrow(out_path, ring_ds, ftype, np_ftype, lyark_schach, t0)
 
     return
+
+
+def _write_figures_init_arrow(
+    out_path: Path, frame: xr.Dataset, ids: np.ndarray, pl_indices: Any, att_all: np.ndarray | None
+) -> None:
+    """
+    Write ``figures.arrows``: the Maxwell response (#291) of each massive body with an attitude and a ``k2_fluid``. The
+    frozen inertia tensor (xx, yy, zz, xy, xz, yz) is NaN where it is not given, so the solver works it out.
+    """
+    if "k2_fluid" not in frame:
+        return
+    k2_fluid = _extract_1d_body_var(frame, "k2_fluid", default=np.nan)
+    k2_elastic = _extract_1d_body_var(frame, "k2_elastic", default=0.0) if "k2_elastic" in frame else None
+    tau = _extract_1d_body_var(frame, "relaxation_time", default=0.0) if "relaxation_time" in frame else None
+    frozen = None
+    if "frozen_inertia" in frame:
+        values = frame["frozen_inertia"]
+        if "time" in values.dims:
+            values = values.isel(time=0)
+        frozen = np.asarray(values.transpose("name", "inertia_row", "inertia_col").values, dtype=np.float64)
+    rows = []
+    for index in pl_indices:
+        if not np.isfinite(k2_fluid[index]):
+            continue
+        if att_all is None or not np.all(np.isfinite(att_all[index])):
+            raise ValueError(f"Body {ids[index]} has a k2_fluid, but a figure responds only for a body with an attitude")
+        t = frozen[index] if frozen is not None else np.full((3, 3), np.nan)
+        rows.append(
+            (
+                int(ids[index]),
+                0.0 if tau is None or not np.isfinite(tau[index]) else float(tau[index]),
+                float(k2_fluid[index]),
+                0.0 if k2_elastic is None or not np.isfinite(k2_elastic[index]) else float(k2_elastic[index]),
+                [t[0, 0], t[1, 1], t[2, 2], t[0, 1], t[0, 2], t[1, 2]],
+            )
+        )
+    if not rows:
+        return
+    body_id, tau_col, kf_col, ke_col, frozen_col = zip(*rows, strict=True)
+    _write_arrow_stream(
+        out_path / "figures.arrows",
+        pa.table(
+            {
+                "id": pa.array(body_id, type=pa.int32()),
+                "relaxation_time": pa.array(tau_col, type=pa.float64()),
+                "k2_fluid": pa.array(kf_col, type=pa.float64()),
+                "k2_elastic": pa.array(ke_col, type=pa.float64()),
+                "frozen_inertia": pa.array(frozen_col, type=pa.list_(pa.float64(), 6)),
+            }
+        ),
+    )
 
 
 def _write_ring_init_arrow(

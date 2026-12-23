@@ -45,6 +45,10 @@ contains
       real(DP), dimension(:,:), allocatable :: rpert
       logical                               :: lany
 
+      ! The figures that respond first deform to their state now. The kick that ends a step deforms them, and the one that
+      ! starts the next finds them deformed already, so each figure is that of the state at the kicks, without a lag
+      call swiftest_figure_deform(self, param)
+
       associate(cb => self%cb, pl => self%pl, tp => self%tp)
          npl = pl%nbody
          if (npl == 0) return
@@ -184,6 +188,7 @@ contains
       end associate
       call self%mark_state_changed(param, lpositions=.false.)
 
+
       return
 
    contains
@@ -282,11 +287,11 @@ contains
       class(swiftest_nbody_system), intent(inout) :: self  !! Swiftest nbody system object
       class(swiftest_parameters),   intent(in)    :: param !! Current run configuration parameters
       ! Internals
-      integer(I4B)              :: i, k, nid
+      integer(I4B)              :: i, k
       real(DP), dimension(NDIM) :: Ip0, w
       real(DP), dimension(5)    :: c2
-      real(DP), dimension(3,3)  :: a
-      real(DP)                  :: mr2
+      real(DP), dimension(3,3)  :: a, eq
+      real(DP)                  :: mr2, ratio
 
       if (.not. param%lrigid_rotation) return
       associate(cb => self%cb, pl => self%pl)
@@ -309,19 +314,13 @@ contains
          end if
 
          if (.not. allocated(self%figures)) return
-         nid = maxval(self%figures(:)%id)
-         if (pl%nbody > 0) nid = max(nid, maxval(pl%id(1:pl%nbody)))
-         if (allocated(self%figure_of_id)) deallocate(self%figure_of_id)
-         allocate(self%figure_of_id(nid))
-         self%figure_of_id(:) = 0
-         do k = 1, size(self%figures)
-            if (self%figures(k)%id > 0) self%figure_of_id(self%figures(k)%id) = k
-         end do
+         call swiftest_figure_index_build(self)
          do i = 1, pl%nbody
             k = self%figure_index(pl%id(i))
             if (k == 0) cycle
             if (.not. rigid_body_has_attitude(pl%attitude(:, i), pl%Ip(:, i))) cycle
             associate(fig => self%figures(k))
+               if (.not. allocated(fig%c_lm)) cycle
                call principal_from_field(degree_two(fig%c_lm), pl%Ip(:, i), fig%principal)
                if (allocated(fig%c_lm_high)) deallocate(fig%c_lm_high)
                if (size(fig%c_lm, 2) > 3) then
@@ -329,6 +328,39 @@ contains
                   fig%c_lm_high(:, 1:3, :) = 0.0_DP
                   if (all(fig%c_lm_high(:, :, :) == 0.0_DP)) deallocate(fig%c_lm_high)
                end if
+            end associate
+         end do
+
+         ! The figures that respond: the frozen part is the figure at the start less its response then, unless it was
+         ! given (or saved, on a restart), and the response starts relaxed to its equilibrium, unless it was saved
+         if (.not. param%lfigure_response) return
+         do i = 1, pl%nbody
+            k = self%figure_index(pl%id(i))
+            if (k == 0) cycle
+            if (.not. self%figures(k)%lresponse) cycle
+            if (.not. rigid_body_has_attitude(pl%attitude(:, i), pl%Ip(:, i))) then
+               self%figures(k)%lresponse = .false.
+               cycle
+            end if
+            associate(fig => self%figures(k))
+               eq = swiftest_figure_equilibrium(self, i, rpert_now())
+               ratio = fig%k2_elastic / fig%k2_fluid
+               if (.not. fig%lfrozen) then
+                  fig%frozen = body_tensor(pl%Ip(:, i), fig%principal) - eq
+                  fig%lfrozen = .true.
+               end if
+               if (.not. fig%lviscous) then
+                  fig%viscous = (1 - ratio) * eq
+                  fig%lviscous = .true.
+               end if
+               ! A restart continues from the saved equilibrium, so that it gives the same tensor as the run it continues
+               if (.not. fig%lequilibrium) then
+                  fig%equilibrium = eq
+                  fig%lequilibrium = .true.
+               end if
+               fig%t_response = self%t
+               call rigid_body_principal_axes(fig%frozen + fig%viscous + ratio * fig%equilibrium, pl%Ip(:, i), &
+                                              fig%principal)
             end associate
          end do
       end associate
@@ -369,7 +401,272 @@ contains
          Ip(kmax) = polar
       end subroutine principal_from_field
 
+      function rpert_now() result(rpert)
+         !! The positions of the external perturbers relative to the central body now (none without them)
+         implicit none
+         real(DP), dimension(:,:), allocatable :: rpert
+
+         allocate(rpert(NDIM, 0))
+         if (.not. allocated(self%ext_pert)) return
+         if (self%ext_pert%npert == 0) return
+         deallocate(rpert)
+         allocate(rpert(NDIM, self%ext_pert%npert))
+         call swiftest_ext_pert_positions_cb(self%ext_pert, self%t, self%cb%Gmass, self%pl%nbody, self%pl%Gmass, &
+                                             self%pl%rh, rpert)
+      end function rpert_now
+
    end subroutine swiftest_figure_setup
+
+   module subroutine swiftest_figure_deform(self, param)
+      !! author: David A. Minton
+      !!
+      !! Deform the figures that respond to their spin and the tides to the present time (#291). Each one's inertia tensor
+      !! is I = F + X + (k_e / k_f) E in its body frame: F is frozen, E is the equilibrium response to the body's spin and
+      !! to the tides of the other bodies (swiftest_figure_equilibrium), and the elastic part (k_e / k_f) E follows it at
+      !! once, while X relaxes to (1 - k_e / k_f) E over the relaxation time tau. That is the Maxwell rheology of Correia,
+      !! Boue, Laskar & Rodriguez (2014, A&A 571, A50), J + tau dJ/dt = J_e + tau_e dJ_e/dt, for the whole tensor, with
+      !! tau_e / tau = k_e / k_f. X is advanced exactly over the time since the last deformation for a target that varies
+      !! linearly between its values then and now (relax). The deformation happens at a fixed attitude and spin angular
+      !! momentum, so it keeps the total angular momentum, while the energy it takes from the spin and the orbits is the
+      !! work done on the body's interior, booked to the tides.
+      implicit none
+      ! Arguments
+      class(swiftest_nbody_system), intent(inout) :: self  !! Swiftest nbody system object
+      class(swiftest_parameters),   intent(inout) :: param !! Current run configuration parameters
+      ! Internals
+      integer(I4B)                          :: i, j, k, id_tides
+      real(DP), dimension(3,3)              :: eq, eq0, a, inertia0, inertia1, tensor, tensor0
+      real(DP), dimension(NDIM)             :: L, w0, w1, d, om0
+      real(DP)                              :: ratio, dE, mr2
+      real(DP), dimension(:,:), allocatable :: rpert
+
+      if (.not. param%lfigure_response) return
+      if (.not. allocated(self%figures)) return
+      id_tides = 0
+      if (param%lenergy) then
+         if (self%ledger_id_tides == 0) self%ledger_id_tides = self%get_ledger_id("tides")
+         id_tides = self%ledger_id_tides
+      end if
+      allocate(rpert(NDIM, 0))
+      if (allocated(self%ext_pert)) then
+         if (self%ext_pert%npert > 0) then
+            deallocate(rpert)
+            allocate(rpert(NDIM, self%ext_pert%npert))
+            call swiftest_ext_pert_positions_cb(self%ext_pert, self%t, self%cb%Gmass, self%pl%nbody, self%pl%Gmass, &
+                                                self%pl%rh, rpert)
+         end if
+      end if
+
+      associate(cb => self%cb, pl => self%pl)
+         do i = 1, pl%nbody
+            if ((pl%status(i) /= ACTIVE) .or. pl%ldiscard(i)) cycle
+            k = self%figure_index(pl%id(i))
+            if (k == 0) cycle
+            associate(fig => self%figures(k))
+               if (.not. fig%lresponse) cycle
+               if (fig%t_response == self%t) cycle
+               eq = swiftest_figure_equilibrium(self, i, rpert)
+               ratio = fig%k2_elastic / fig%k2_fluid
+               tensor0 = fig%frozen + fig%viscous + ratio * fig%equilibrium
+               eq0 = fig%equilibrium
+               fig%viscous = relax(fig%viscous, (1 - ratio) * fig%equilibrium, (1 - ratio) * eq, self%t - fig%t_response, &
+                                   fig%relaxation_time)
+               fig%equilibrium = eq
+               fig%t_response = self%t
+               tensor = fig%frozen + fig%viscous + ratio * eq
+
+               ! The new tensor at the same attitude and spin angular momentum
+               om0(:) = pl%rot(:, i) * DEG2RAD
+               a = rigid_body_principal_matrix(pl%attitude(:, i), fig%principal)
+               inertia0 = rigid_body_inertia(a, pl%Ip(:, i))
+               w0(:) = matmul(pl%rot(:, i), a) * DEG2RAD
+               L(:) = matmul(a, pl%Ip(:, i) * w0(:))
+               call rigid_body_principal_axes(tensor, pl%Ip(:, i), fig%principal)
+               a = rigid_body_principal_matrix(pl%attitude(:, i), fig%principal)
+               inertia1 = rigid_body_inertia(a, pl%Ip(:, i))
+               w1(:) = matmul(L, a) / pl%Ip(:, i)
+               pl%rot(:, i) = matmul(a, w1) * RAD2DEG
+
+               if (id_tides > 0) then
+                  ! The change of the spin energy, and of the potential energy of the figure in the field of the others
+                  mr2 = pl%mass(i) * pl%radius(i)**2
+                  dE = 0.5_DP * mr2 * dot_product(L, matmul(a, w1) - om0)
+                  d(:) = -pl%rh(:, i)
+                  dE = dE + pl%Gmass(i) * pl%radius(i)**2 * cb%mass * (rigid_body_figure_potential(inertia1, d) &
+                                                                       - rigid_body_figure_potential(inertia0, d))
+                  do j = 1, pl%nbody
+                     if ((j == i) .or. (.not. pl%lmask(j))) cycle
+                     d(:) = pl%rh(:, j) - pl%rh(:, i)
+                     dE = dE + pl%Gmass(i) * pl%radius(i)**2 * pl%mass(j) * (rigid_body_figure_potential(inertia1, d) &
+                                                                             - rigid_body_figure_potential(inertia0, d))
+                  end do
+                  ! That is the work on the figure at the state now. The work over the step is the integral of
+                  ! (dH/dI) : dI, and dH/dI = -(3 G M / (2 k_f R^3)) M R^2 E for a change that keeps the trace, so the
+                  ! trapezoidal rule takes it to second order with the equilibrium of the last deformation
+                  dE = dE + 3 * pl%Gmass(i) * pl%mass(i) / (4 * fig%k2_fluid * pl%radius(i)) * sum((eq - eq0) * (tensor - tensor0))
+                  call self%book_ledger(id_tides, dE=dE)
+               end if
+            end associate
+         end do
+      end associate
+
+      return
+   end subroutine swiftest_figure_deform
+
+
+   function swiftest_figure_equilibrium(self, i, rpert) result(eq)
+      !! author: David A. Minton
+      !!
+      !! The equilibrium response of the figure of massive body i, per M R^2 in its body frame: the tensor whose degree-2
+      !! field is k_f times the degree-2 part of the potential that deforms the body, the centrifugal potential of its spin
+      !! and the tidal potentials of the central body, the other massive bodies and the external perturbers,
+      !! \( E = k_f R^3 \left[ \frac{\omega\omega - \omega^2 / 3}{3 G M} - \sum_j \frac{m_j}{M}
+      !! \frac{\hat d_j \hat d_j - 1/3}{d_j^3} \right] \). Its spin alone gives the fluid flattening
+      !! \( J_2 = k_f \omega^2 R^3 / (3 G M) \), and a body j alone the tidal \( C_{22} = k_f m_j R^3 / (4 M d_j^3) \)
+      !! with the long axis toward it (Correia et al. 2014, Eqs. 20-22).
+      implicit none
+      ! Arguments
+      class(swiftest_nbody_system), intent(in) :: self  !! Swiftest nbody system object
+      integer(I4B),                 intent(in) :: i     !! Index of the massive body
+      real(DP), dimension(:,:),     intent(in) :: rpert !! Positions of the external perturbers relative to the central body
+      ! Result
+      real(DP), dimension(NDIM, NDIM)          :: eq
+      ! Internals
+      integer(I4B)              :: j, k
+      real(DP), dimension(3,3)  :: a
+      real(DP), dimension(NDIM) :: w
+
+      associate(pl => self%pl, fig => self%figures(self%figure_index(self%pl%id(i))))
+         a = rigid_body_quat_to_matrix(pl%attitude(:, i))
+         w(:) = matmul(pl%rot(:, i), a) * DEG2RAD ! body frame
+         eq = spin_part(w) / (3 * pl%Gmass(i))
+         eq = eq - tide_part(matmul(-pl%rh(:, i), a), self%cb%Gmass / pl%Gmass(i))
+         do j = 1, pl%nbody
+            if ((j == i) .or. (.not. pl%lmask(j))) cycle
+            eq = eq - tide_part(matmul(pl%rh(:, j) - pl%rh(:, i), a), pl%Gmass(j) / pl%Gmass(i))
+         end do
+         do k = 1, size(rpert, 2)
+            eq = eq - tide_part(matmul(rpert(:, k) - pl%rh(:, i), a), self%ext_pert%Gmass(k) / pl%Gmass(i))
+         end do
+         eq = fig%k2_fluid * pl%radius(i)**3 * eq
+      end associate
+
+      return
+
+   contains
+
+      pure function spin_part(w) result(t)
+         !! The traceless tensor ww - w^2 / 3
+         implicit none
+         real(DP), dimension(NDIM), intent(in) :: w
+         real(DP), dimension(NDIM, NDIM)       :: t
+         integer(I4B) :: m
+
+         do m = 1, NDIM
+            t(:, m) = w(:) * w(m)
+         end do
+         do m = 1, NDIM
+            t(m, m) = t(m, m) - dot_product(w, w) / 3
+         end do
+      end function spin_part
+
+      pure function tide_part(d, ratio) result(t)
+         !! The traceless tensor (ratio / d^3) (d^ d^ - 1/3) of a body at d in the body frame
+         implicit none
+         real(DP), dimension(NDIM), intent(in) :: d
+         real(DP),                  intent(in) :: ratio
+         real(DP), dimension(NDIM, NDIM)       :: t
+         real(DP) :: d2
+
+         d2 = dot_product(d, d)
+         t = spin_part(d) * (ratio / (d2 * d2 * sqrt(d2)))
+      end function tide_part
+
+   end function swiftest_figure_equilibrium
+
+
+   pure function relax(x, y0, y1, h, tau) result(x1)
+      !! author: David A. Minton
+      !!
+      !! The solution at time h of dx/dt = (y(t) - x) / tau with y varying linearly from y0 to y1:
+      !! \( x(h) = e^{-h/\tau} x + (1 - e^{-h/\tau}) y_0 + \left[1 - \frac{\tau}{h}(1 - e^{-h/\tau})\right] (y_1 - y_0) \),
+      !! exact for any h / tau. With tau zero it is y1.
+      implicit none
+      ! Arguments
+      real(DP), dimension(NDIM, NDIM), intent(in) :: x, y0, y1 !! The state, and its target at the start and the end
+      real(DP),                        intent(in) :: h, tau    !! Time step and relaxation time
+      ! Result
+      real(DP), dimension(NDIM, NDIM)             :: x1
+      ! Internals
+      real(DP) :: z, decay, gain, ramp
+
+      if (tau <= 0.0_DP) then
+         x1 = y1
+         return
+      end if
+      z = h / tau
+      if (abs(z) < 1e-3_DP) then
+         gain = z * (1 - z / 2 * (1 - z / 3 * (1 - z / 4)))
+         ramp = z / 2 * (1 - z / 3 * (1 - z / 4))
+      else
+         gain = 1 - exp(-z)
+         ramp = 1 - gain / z
+      end if
+      decay = 1 - gain
+      x1 = decay * x + gain * y0 + ramp * (y1 - y0)
+
+      return
+   end function relax
+
+
+   pure function body_tensor(Ip, pq) result(t)
+      !! author: David A. Minton
+      !!
+      !! The inertia tensor in the body frame of a body with principal moments Ip and principal frame pq in it
+      implicit none
+      ! Arguments
+      real(DP), dimension(NDIM), intent(in) :: Ip !! Principal moments
+      real(DP), dimension(4),    intent(in) :: pq !! Quaternion of the principal frame in the body frame, or zero
+      ! Result
+      real(DP), dimension(NDIM, NDIM)       :: t
+
+      if (all(pq(:) == 0.0_DP)) then
+         t = 0.0_DP
+         t(1, 1) = Ip(1)
+         t(2, 2) = Ip(2)
+         t(3, 3) = Ip(3)
+      else
+         t = rigid_body_inertia(rigid_body_quat_to_matrix(pq), Ip)
+      end if
+
+      return
+   end function body_tensor
+
+
+   module subroutine swiftest_figure_index_build(self)
+      !! author: David A. Minton
+      !!
+      !! Index the figures by the ids of their bodies (swiftest_figure_index)
+      implicit none
+      ! Arguments
+      class(swiftest_nbody_system), intent(inout) :: self !! Swiftest nbody system object
+      ! Internals
+      integer(I4B) :: k, nid
+
+      if (allocated(self%figure_of_id)) deallocate(self%figure_of_id)
+      if (.not. allocated(self%figures)) return
+      if (size(self%figures) == 0) return
+      nid = maxval(self%figures(:)%id)
+      if (self%pl%nbody > 0) nid = max(nid, maxval(self%pl%id(1:self%pl%nbody)))
+      allocate(self%figure_of_id(max(nid, 1)))
+      self%figure_of_id(:) = 0
+      do k = 1, size(self%figures)
+         if (self%figures(k)%id > 0) self%figure_of_id(self%figures(k)%id) = k
+      end do
+
+      return
+   end subroutine swiftest_figure_index_build
+
 
 
    pure module function swiftest_figure_index(self, id) result(k)

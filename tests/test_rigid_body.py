@@ -603,3 +603,132 @@ def test_a_restart_with_a_field_is_exact(tmp_path):
     b = restart.to_xarray("data")
     np.testing.assert_array_equal(b.rh.values[-1], a.rh.values[-1])
     np.testing.assert_array_equal(b.attitude.values[-1], a.attitude.values[-1])
+
+
+# --- Figures that respond to their spin and the tides (#291) ---
+
+def _responding_moon_sim(simdir, dt=0.005, tstop=2.0, mass=1e-6, radius=1e-3, relaxation_time=None, **kwargs):
+    """
+    A moon in a circular orbit spinning at twice its mean motion about the orbit normal, with a spherical frozen figure
+    and the fluid Love number of a uniform body. Its relaxation time defaults to the one that maximizes the tidal torque.
+    """
+    sim = swiftest.Simulation(
+        simdir=simdir,
+        integrator="whm",
+        DU="AU",
+        TU="y",
+        MU="Msun",
+        tstop=tstop,
+        dt=dt,
+        tstep_out=0.1,
+        general_relativity=False,
+        rotation=True,
+        compute_conservation_values=True,
+        verbose=False,
+        **kwargs,
+    )
+    n = np.sqrt(sim.GU * (1 + mass))
+    if relaxation_time is None:
+        relaxation_time = 1 / (2 * n)
+    sim.add_body(name="Primary", mass=1.0, radius=5e-3, rh=[0.0, 0.0, 0.0], vh=[0.0, 0.0, 0.0])
+    sim.add_body(
+        name="Moon", mass=mass, radius=radius, rh=[1.0, 0.0, 0.0], vh=[0.0, n, 0.0], rot=[0.0, 0.0, np.degrees(2 * n)],
+        Ip=[0.4, 0.4, 0.4], attitude=[1.0, 0.0, 0.0, 0.0], k2_fluid=1.5, relaxation_time=relaxation_time,
+        frozen_inertia=0.4 * np.eye(3), k2=0.3, tidal_time_lag=1e-3,
+    )  # fmt: skip
+    sim.run()
+    return sim
+
+
+def test_a_fluid_figure_takes_the_shape_of_its_spin_and_tides(tmp_path):
+    """
+    Without a relaxation time the figure is the frozen one plus the equilibrium response (Correia et al. 2014, Eqs. 20-22):
+    the fluid flattening k_f w^2 R^3 / (3 G M) about the spin and the tidal bulge k_f m R^3 / (M d^3) toward the primary.
+    """
+    mass, radius = 1e-6, 1e-3
+    sim = _responding_moon_sim(tmp_path, relaxation_time=0.0)
+    moon = sim.to_xarray("data").sel(name="Moon")
+    w = np.radians(moon.rot.values[:, 2])
+    d = np.linalg.norm(moon.rh.values, axis=1)
+    spin = 1.5 * radius**3 * w**2 / (3 * sim.GU * mass)
+    tide = 1.5 * radius**3 / (mass * d**3)
+    # The response in the frame of the bulge, the axis perpendicular to it in the orbit plane, and the spin axis
+    expected = 0.4 + np.column_stack([-spin / 3 - 2 * tide / 3, -spin / 3 + tide / 3, 2 * spin / 3 + tide / 3])
+    # It is exact at the start, and later the figure is that of the state just before the kick that ends a step
+    np.testing.assert_allclose(np.sort(moon.Ip.values[0]), expected[0], rtol=0, atol=1e-15)
+    np.testing.assert_allclose(np.sort(moon.Ip.values, axis=1), expected, rtol=0, atol=1e-10)
+    # A fluid takes no time to respond, so it neither despins nor dissipates
+    assert np.abs(w - w[0]).max() < 1e-10 * w[0]
+
+
+def test_tidal_despinning_of_a_maxwell_body(tmp_path):
+    """
+    The spin of a Maxwell body in a circular orbit slows at the rate of the secular torque of Correia et al. (2014, Eq. 41),
+    -K tau w / (1 + tau^2 w^2) with w = 2 (Omega - n). The flattening of the spin relaxes as it slows, so the polar moment
+    C falls with it and the rate is that torque over C + Omega dC/dOmega.
+    """
+    mass, radius = 1e-6, 1e-3
+    sim = _responding_moon_sim(tmp_path)
+    moon = sim.to_xarray("data").sel(name="Moon")
+    t = moon.time.values
+    spin = np.radians(moon.rot.values[:, 2])
+    late = t >= 0.5  # after the lag has built up, over a few relaxation times
+    rate = np.polyfit(t[late], spin[late], 1)[0]
+    n = np.sqrt(sim.GU * (1 + mass))
+    tau = 1 / (2 * n)
+    w = 2 * (spin[late].mean() - n)
+    polar = moon.Ip.values[late, 2].mean()
+    torque = -1.5 * 3 * sim.GU * radius**3 / (2 * mass) * tau * w / (1 + (tau * w) ** 2)  # per M R^2
+    dpolar = 4 / 3 * 1.5 * radius**3 * spin[late].mean() / (3 * sim.GU * mass)
+    assert rate == pytest.approx(torque / (polar + spin[late].mean() * dpolar), rel=2e-3)
+
+
+def test_the_response_keeps_angular_momentum_and_books_its_work_to_the_tides(tmp_path):
+    """
+    The figure deforms at a fixed spin angular momentum, so the total angular momentum is kept to round-off while the
+    spin gives some of it to the orbit. The work done on the figure is booked to the tides to second order in the step,
+    so what is left for the integrator falls as dt^2, far below the energy the body dissipates.
+    """
+    left = []
+    for dt in (0.005, 0.0025):
+        sim = _responding_moon_sim(tmp_path / f"dt{dt}", dt=dt, mass=1e-3, radius=1e-2)
+        cons = sim.conservation
+        L = sum(np.column_stack([np.asarray(cons[n][c]) for c in "xyz"]) for n in ("L_orbit", "L_rot"))
+        lrot = np.column_stack([np.asarray(cons["L_rot"][c]) for c in "xyz"])
+        scale = np.linalg.norm(L[0])
+        assert np.abs(lrot - lrot[0]).max() > 1e-6 * scale
+        assert np.abs(L - L[0]).max() < 1e-13 * scale
+        led = sim.ledger
+        tides = np.asarray(led[led.name == "tides"].E)
+        assert tides[-1] < 0.0
+        np.testing.assert_allclose(np.asarray(cons["dE_modeled"]), tides, rtol=1e-12)
+        left.append(abs(np.asarray(cons["dE_numerical"])[-1]) / abs(tides[-1]))
+    assert left[0] < 1e-3
+    assert 3.0 < left[0] / left[1] < 5.0
+
+
+def test_the_old_tides_leave_a_figure_that_responds_alone(tmp_path):
+    """A body whose figure responds raises its tides through its figure, so the constant-time-lag tides skip it."""
+    a = _responding_moon_sim(tmp_path / "plain").to_xarray("data").sel(name="Moon")
+    b = _responding_moon_sim(tmp_path / "tides", tides=True).to_xarray("data").sel(name="Moon")
+    np.testing.assert_array_equal(b.rot.values, a.rot.values)
+    np.testing.assert_array_equal(b.rh.values, a.rh.values)
+
+
+def test_a_restart_with_a_figure_that_responds_is_exact(tmp_path):
+    """The relaxing part of the deformation and the equilibrium it relaxes to are saved, and a restart takes the same steps."""
+    full = _responding_moon_sim(tmp_path / "full", tstop=1.0)
+    restart = swiftest.Simulation(simdir=tmp_path / "full", read_data=True, verbose=False)
+    restart.run(restart_from=5)
+    a = full.to_xarray("data")
+    b = restart.to_xarray("data")
+    for var in ("rh", "rot", "Ip", "attitude"):
+        np.testing.assert_array_equal(b[var].values[-1], a[var].values[-1])
+
+
+def test_a_figure_responds_only_for_a_body_with_an_attitude(tmp_path):
+    sim = swiftest.Simulation(simdir=tmp_path, rotation=True, verbose=False)
+    sim.add_body(name="Sun", mass=1.0, radius=0.005, rh=[0.0, 0.0, 0.0], vh=[0.0, 0.0, 0.0])
+    with pytest.raises(ValueError, match="attitude"):
+        sim.add_body(name="Moon", mass=1e-6, radius=1e-3, a=1.0, k2_fluid=1.5)
+        sim.save()

@@ -192,6 +192,9 @@ module base
       logical :: lrigid_rotation = .false.
          !! Some massive bodies carry an attitude (pl%attitude) and rotate as free rigid bodies instead of about a fixed principal
          !! axis. Set by the frontend when any body is given an attitude
+      logical :: lfigure_response = .false.
+         !! Some bodies with an attitude deform in response to their spin and the tides (swiftest_figure_deform). Set when
+         !! the initial conditions give one a relaxation time
       logical :: lgr            = .true.
          !! Turn on GR
       logical :: lgr_pseudovel  = .false.

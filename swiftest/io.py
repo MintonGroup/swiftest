@@ -64,7 +64,7 @@ param_keys = ["! VERSION"] + [p.key for p in _SCHEMA.parameters if p.key != "SEE
 # This defines the dataset variables that are strings, which must be processed due to quirks in how NetCDF-Fortran
 # handles strings differently than Python's Xarray.
 string_varnames = ["name", "particle_type", "origin_type", "stage", "regime"]
-char_varnames = ["space", "quaternion"]
+char_varnames = ["space", "quaternion", "inertia_row", "inertia_col"]
 int_varnames = ["id", "ntp", "npl", "nplm", "discard_body_id", "collision_id", "status", "collision_body", "ringbin"]
 
 

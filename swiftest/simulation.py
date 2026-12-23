@@ -4173,6 +4173,10 @@ class Simulation:
         k2: float | list[float] | npt.NDArray[np.float64] | None = None,
         Q: float | list[float] | npt.NDArray[np.float64] | None = None,
         tidal_time_lag: float | list[float] | npt.NDArray[np.float64] | None = None,
+        k2_fluid: float | list[float] | npt.NDArray[np.float64] | None = None,
+        k2_elastic: float | list[float] | npt.NDArray[np.float64] | None = None,
+        relaxation_time: float | list[float] | npt.NDArray[np.float64] | None = None,
+        frozen_inertia: list[float] | npt.NDArray[np.float64] | None = None,
         luminosity: float | list[float] | npt.NDArray[np.float64] | None = None,
         density: float | list[float] | npt.NDArray[np.float64] | None = None,
         tau_a: float | list[float] | npt.NDArray[np.float64] | None = None,
@@ -4262,6 +4266,20 @@ class Simulation:
         tidal_time_lag : float or array-like of float, optional
             Constant tidal time lag in simulation time units. A positive lag enables
             dissipation in this massive body when using tides and rotation.
+        k2_fluid : float or array-like of float, optional
+            Fluid (secular) Love number of a massive body with an attitude, which makes its figure respond to its spin
+            and to the tides of the other massive bodies as a Maxwell body (Correia et al. 2014): its inertia tensor is a
+            frozen part plus a part that relaxes, with ``relaxation_time``, toward the hydrostatic shape. A body with one
+            is left out of the constant-time-lag tides. For a uniform fluid body k2_fluid = 1.5.
+        k2_elastic : float or array-like of float, optional
+            Elastic Love number of such a body, the part of the response that is instantaneous, with
+            0 <= k2_elastic <= k2_fluid. Default 0.
+        relaxation_time : float or array-like of float, optional
+            Maxwell relaxation time of such a body, in simulation time units. Zero makes it a fluid. Default 0.
+        frozen_inertia : (3,3) or (n,3,3) array-like of float, optional
+            Frozen (fossil) part of the inertia tensor of such a body, per mass times radius squared, in its body frame.
+            By default it is worked out at the start as the observed tensor (from ``Ip`` and ``c_lm``) less its
+            equilibrium shape, which is exact for a body in synchronous rotation such as the Moon. NaN leaves it so.
         luminosity : float or array-like of float, optional
             Luminosity of a massive body or the central body, in system units (MU DU**2 / TU**3). A body with a
             positive luminosity is a light source for the radiation forces, which take its position and radius from the
@@ -4402,6 +4420,28 @@ class Simulation:
         tidal_time_lag, nbodies = input_to_array(tidal_time_lag, "f", nbodies)
         if tidal_time_lag is not None and np.any(~np.isfinite(tidal_time_lag) | (tidal_time_lag < 0)):
             raise ValueError("tidal_time_lag must be finite and nonnegative")
+        k2_fluid, nbodies = input_to_array(k2_fluid, "f", nbodies)
+        k2_elastic, nbodies = input_to_array(k2_elastic, "f", nbodies)
+        relaxation_time, nbodies = input_to_array(relaxation_time, "f", nbodies)
+        if k2_fluid is not None and np.any(np.isfinite(k2_fluid) & (k2_fluid <= 0)):
+            raise ValueError("k2_fluid must be positive")
+        if k2_elastic is not None and np.any(k2_elastic < 0):
+            raise ValueError("k2_elastic must be nonnegative")
+        if relaxation_time is not None and np.any(relaxation_time < 0):
+            raise ValueError("relaxation_time must be nonnegative")
+        if frozen_inertia is not None:
+            frozen_inertia = np.array(frozen_inertia, dtype=np.float64)
+            if frozen_inertia.shape == (3, 3):
+                frozen_inertia = frozen_inertia[np.newaxis]
+            if frozen_inertia.ndim != 3 or frozen_inertia.shape[1:] != (3, 3):
+                raise ValueError(f"frozen_inertia must be a (3, 3) or (n, 3, 3) array, not {frozen_inertia.shape}")
+            if nbodies is not None and frozen_inertia.shape[0] != nbodies:
+                raise ValueError(
+                    f"Mismatched array lengths. Got {frozen_inertia.shape[0]} frozen_inertia when expecting {nbodies}"
+                )
+            nbodies = frozen_inertia.shape[0]
+            if not np.allclose(frozen_inertia, np.swapaxes(frozen_inertia, 1, 2), equal_nan=True):
+                raise ValueError("frozen_inertia must be symmetric")
         luminosity, nbodies = input_to_array(luminosity, "f", nbodies)
         if luminosity is not None and np.any(~np.isfinite(luminosity) | (luminosity < 0)):
             raise ValueError("luminosity must be finite and nonnegative")
@@ -4480,6 +4520,10 @@ class Simulation:
             "k2": k2,
             "Q": Q,
             "tidal_time_lag": tidal_time_lag,
+            "k2_fluid": k2_fluid,
+            "k2_elastic": k2_elastic,
+            "relaxation_time": relaxation_time,
+            "frozen_inertia": frozen_inertia,
             "luminosity": luminosity,
             "nbodies": nbodies,
             "kwargs": kwargs,
@@ -4516,6 +4560,10 @@ class Simulation:
         k2: float | list[float] | npt.NDArray[np.float64] | None = None,
         Q: float | list[float] | npt.NDArray[np.float64] | None = None,
         tidal_time_lag: float | list[float] | npt.NDArray[np.float64] | None = None,
+        k2_fluid: float | list[float] | npt.NDArray[np.float64] | None = None,
+        k2_elastic: float | list[float] | npt.NDArray[np.float64] | None = None,
+        relaxation_time: float | list[float] | npt.NDArray[np.float64] | None = None,
+        frozen_inertia: list[float] | npt.NDArray[np.float64] | None = None,
         luminosity: float | list[float] | npt.NDArray[np.float64] | None = None,
         *,
         obliquity: npt.ArrayLike | None = None,
@@ -4632,6 +4680,20 @@ class Simulation:
         tidal_time_lag : float or array-like of float, optional
             Constant tidal time lag in simulation time units. A positive lag enables
             dissipation in this massive body when using tides and rotation.
+        k2_fluid : float or array-like of float, optional
+            Fluid (secular) Love number of a massive body with an attitude, which makes its figure respond to its spin
+            and to the tides of the other massive bodies as a Maxwell body (Correia et al. 2014): its inertia tensor is a
+            frozen part plus a part that relaxes, with ``relaxation_time``, toward the hydrostatic shape. A body with one
+            is left out of the constant-time-lag tides. For a uniform fluid body k2_fluid = 1.5.
+        k2_elastic : float or array-like of float, optional
+            Elastic Love number of such a body, the part of the response that is instantaneous, with
+            0 <= k2_elastic <= k2_fluid. Default 0.
+        relaxation_time : float or array-like of float, optional
+            Maxwell relaxation time of such a body, in simulation time units. Zero makes it a fluid. Default 0.
+        frozen_inertia : (3,3) or (n,3,3) array-like of float, optional
+            Frozen (fossil) part of the inertia tensor of such a body, per mass times radius squared, in its body frame.
+            By default it is worked out at the start as the observed tensor (from ``Ip`` and ``c_lm``) less its
+            equilibrium shape, which is exact for a body in synchronous rotation such as the Moon. NaN leaves it so.
         luminosity : float or array-like of float, optional
             Luminosity of a massive body or the central body, in system units (MU DU**2 / TU**3). A body with a
             positive luminosity is a light source for the radiation forces, which take its position and radius from the
@@ -4697,6 +4759,10 @@ class Simulation:
         heat_capacity = arguments["heat_capacity"]
         k2 = arguments["k2"]
         tidal_time_lag = arguments["tidal_time_lag"]
+        k2_fluid = arguments["k2_fluid"]
+        k2_elastic = arguments["k2_elastic"]
+        relaxation_time = arguments["relaxation_time"]
+        frozen_inertia = arguments["frozen_inertia"]
         luminosity = arguments["luminosity"]
         Q = arguments["Q"]
 
@@ -4793,6 +4859,10 @@ class Simulation:
             heat_capacity=heat_capacity,
             k2=k2,
             tidal_time_lag=tidal_time_lag,
+            k2_fluid=k2_fluid,
+            k2_elastic=k2_elastic,
+            relaxation_time=relaxation_time,
+            frozen_inertia=frozen_inertia,
             Q=Q,
             luminosity=luminosity,
         )
@@ -5161,6 +5231,10 @@ class Simulation:
         k2: float | list[float] | npt.NDArray[np.float64] | None = None,
         Q: float | list[float] | npt.NDArray[np.float64] | None = None,
         tidal_time_lag: float | list[float] | npt.NDArray[np.float64] | None = None,
+        k2_fluid: float | list[float] | npt.NDArray[np.float64] | None = None,
+        k2_elastic: float | list[float] | npt.NDArray[np.float64] | None = None,
+        relaxation_time: float | list[float] | npt.NDArray[np.float64] | None = None,
+        frozen_inertia: list[float] | npt.NDArray[np.float64] | None = None,
         luminosity: float | list[float] | npt.NDArray[np.float64] | None = None,
         density: float | list[float] | npt.NDArray[np.float64] | None = None,
         tau_a: float | list[float] | npt.NDArray[np.float64] | None = None,
@@ -5248,6 +5322,20 @@ class Simulation:
         tidal_time_lag : float or array-like of float, optional
             Constant tidal time lag in simulation time units. A positive lag enables
             dissipation in this massive body when using tides and rotation.
+        k2_fluid : float or array-like of float, optional
+            Fluid (secular) Love number of a massive body with an attitude, which makes its figure respond to its spin
+            and to the tides of the other massive bodies as a Maxwell body (Correia et al. 2014): its inertia tensor is a
+            frozen part plus a part that relaxes, with ``relaxation_time``, toward the hydrostatic shape. A body with one
+            is left out of the constant-time-lag tides. For a uniform fluid body k2_fluid = 1.5.
+        k2_elastic : float or array-like of float, optional
+            Elastic Love number of such a body, the part of the response that is instantaneous, with
+            0 <= k2_elastic <= k2_fluid. Default 0.
+        relaxation_time : float or array-like of float, optional
+            Maxwell relaxation time of such a body, in simulation time units. Zero makes it a fluid. Default 0.
+        frozen_inertia : (3,3) or (n,3,3) array-like of float, optional
+            Frozen (fossil) part of the inertia tensor of such a body, per mass times radius squared, in its body frame.
+            By default it is worked out at the start as the observed tensor (from ``Ip`` and ``c_lm``) less its
+            equilibrium shape, which is exact for a body in synchronous rotation such as the Moon. NaN leaves it so.
         luminosity : float or array-like of float, optional
             Luminosity of a massive body or the central body, in system units (MU DU**2 / TU**3). A body with a
             positive luminosity is a light source for the radiation forces, which take its position and radius from the
@@ -5300,6 +5388,9 @@ class Simulation:
             "heat_capacity",
             "k2",
             "tidal_time_lag",
+            "k2_fluid",
+            "k2_elastic",
+            "relaxation_time",
             "Q",
             "luminosity",
         ]
@@ -5371,6 +5462,12 @@ class Simulation:
                 np.asarray(attitude, dtype=np.float64),
                 dims=["name", "quaternion"],
                 coords={"name": name, "quaternion": ["q0", "q1", "q2", "q3"]},
+            )
+        if frozen_inertia is not None:
+            ds["frozen_inertia"] = xr.DataArray(
+                np.asarray(frozen_inertia, dtype=np.float64),
+                dims=["name", "inertia_row", "inertia_col"],
+                coords={"name": name, "inertia_row": ["x", "y", "z"], "inertia_col": ["x", "y", "z"]},
             )
         if c_lm is not None:
             coeff = np.asarray(c_lm, dtype=float)
@@ -5682,6 +5779,10 @@ class Simulation:
         k2: float | list[float] | npt.NDArray[np.float64] | None = None,
         Q: float | list[float] | npt.NDArray[np.float64] | None = None,
         tidal_time_lag: float | list[float] | npt.NDArray[np.float64] | None = None,
+        k2_fluid: float | list[float] | npt.NDArray[np.float64] | None = None,
+        k2_elastic: float | list[float] | npt.NDArray[np.float64] | None = None,
+        relaxation_time: float | list[float] | npt.NDArray[np.float64] | None = None,
+        frozen_inertia: list[float] | npt.NDArray[np.float64] | None = None,
         luminosity: float | list[float] | npt.NDArray[np.float64] | None = None,
         align_to_central_body_rotation: bool = False,
         framenum: int | None = None,
@@ -5786,6 +5887,20 @@ class Simulation:
         tidal_time_lag : float or array-like of float, optional
             Constant tidal time lag in simulation time units. Set to zero to turn
             off dissipation in this body.
+        k2_fluid : float or array-like of float, optional
+            Fluid (secular) Love number of a massive body with an attitude, which makes its figure respond to its spin
+            and to the tides of the other massive bodies as a Maxwell body (Correia et al. 2014): its inertia tensor is a
+            frozen part plus a part that relaxes, with ``relaxation_time``, toward the hydrostatic shape. A body with one
+            is left out of the constant-time-lag tides. For a uniform fluid body k2_fluid = 1.5.
+        k2_elastic : float or array-like of float, optional
+            Elastic Love number of such a body, the part of the response that is instantaneous, with
+            0 <= k2_elastic <= k2_fluid. Default 0.
+        relaxation_time : float or array-like of float, optional
+            Maxwell relaxation time of such a body, in simulation time units. Zero makes it a fluid. Default 0.
+        frozen_inertia : (3,3) or (n,3,3) array-like of float, optional
+            Frozen (fossil) part of the inertia tensor of such a body, per mass times radius squared, in its body frame.
+            By default it is worked out at the start as the observed tensor (from ``Ip`` and ``c_lm``) less its
+            equilibrium shape, which is exact for a body in synchronous rotation such as the Moon. NaN leaves it so.
         luminosity : float or array-like of float, optional
             Luminosity of a massive body or the central body, in system units (MU DU**2 / TU**3). A body with a
             positive luminosity is a light source for the radiation forces, which take its position and radius from the
@@ -6830,6 +6945,7 @@ class Simulation:
             "rotphase",
             "Ip",
             "attitude",
+            "frozen_inertia",
             "id",
             "particle_type",
             "status",
@@ -6844,6 +6960,9 @@ class Simulation:
             "heat_capacity",
             "k2",
             "tidal_time_lag",
+            "k2_fluid",
+            "k2_elastic",
+            "relaxation_time",
             "Q",
             "luminosity",
             *extensions.pl_state_columns(),

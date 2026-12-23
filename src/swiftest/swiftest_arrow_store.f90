@@ -962,6 +962,7 @@ contains
       if (lel) ncols = ncols + 11
       if (param%lrotation) ncols = ncols + 2
       if (param%lrigid_rotation) ncols = ncols + 1 ! q
+      if (param%lfigure_response) ncols = ncols + 1 ! deformation
       if (param%lyarkovsky .and. (param%iyarkovsky_model == YARKOVSKY_MODEL_VOKROUHLICKY)) ncols = ncols + 1 ! thermal_state
       nextra = 0
       if (present(pl)) nextra = pl%nextra_state()
@@ -1007,6 +1008,11 @@ contains
       ! The attitude quaternion of the bodies that rotate as rigid bodies (NaN for the others)
       if (param%lrigid_rotation) then
          c = c + 1; call schema%set_col(c, "attitude", v3_type, 4)
+      end if
+      ! The deformation of the figures that respond: the relaxing part X, then the equilibrium response E, each as xx, yy,
+      ! zz, xy, xz, yz (NaN for the others)
+      if (param%lfigure_response) then
+         c = c + 1; call schema%set_col(c, "deformation", v3_type, 12)
       end if
       ! The thermal state of the Yarkovsky force, which a restart needs (THERMAL_U - 1 + YARKOVSKY_NLAYER values per body)
       if (param%lyarkovsky .and. (param%iyarkovsky_model == YARKOVSKY_MODEL_VOKROUHLICKY)) then
@@ -1413,6 +1419,146 @@ contains
       end subroutine add_rows
 
    end subroutine write_c_lm_arrow
+
+
+   pure function tensor_six(t) result(v)
+      !! author: David A. Minton
+      !!
+      !! The six components (xx, yy, zz, xy, xz, yz) of a symmetric tensor, as the output files hold it
+      implicit none
+      real(DP), dimension(NDIM, NDIM), intent(in) :: t !! Symmetric tensor
+      real(DP), dimension(6)                      :: v
+
+      v(:) = [t(1, 1), t(2, 2), t(3, 3), t(1, 2), t(1, 3), t(2, 3)]
+   end function tensor_six
+
+
+   pure function tensor_nine(v) result(t)
+      !! author: David A. Minton
+      !!
+      !! The symmetric tensor with the six components (xx, yy, zz, xy, xz, yz) of tensor_six
+      implicit none
+      real(DP), dimension(6), intent(in) :: v !! Components
+      real(DP), dimension(NDIM, NDIM)    :: t
+
+      t = reshape([v(1), v(4), v(5), v(4), v(2), v(6), v(5), v(6), v(3)], [NDIM, NDIM])
+   end function tensor_nine
+
+
+   subroutine write_figures_arrow(filepath, nbody_system)
+      !! author: David A. Minton
+      !!
+      !! Writes the parameters of the figures that respond to their spin and the tides (#291): one row per body id with its
+      !! relaxation time, Love numbers and frozen inertia tensor, which a restart reads back
+      implicit none
+      character(len=*),             intent(in) :: filepath     !! Path of the output stream file
+      class(swiftest_nbody_system), intent(in) :: nbody_system !! Swiftest nbody system object
+      type(arrow_schema) :: schema
+      type(arrow_writer) :: writer
+      integer(I4B) :: k, n, s_type, v3_type
+      integer(I4B), dimension(:), allocatable :: id_col
+      real(DP), dimension(:), allocatable :: tau_col, kf_col, ke_col
+      real(DP), dimension(:,:), allocatable :: frozen_col
+
+      n = count(nbody_system%figures(:)%lresponse)
+      if (n == 0) return
+      allocate(id_col(n), tau_col(n), kf_col(n), ke_col(n), frozen_col(6, n))
+      n = 0
+      do k = 1, size(nbody_system%figures)
+         associate(fig => nbody_system%figures(k))
+            if (.not. fig%lresponse) cycle
+            n = n + 1
+            id_col(n) = fig%id
+            tau_col(n) = fig%relaxation_time
+            kf_col(n) = fig%k2_fluid
+            ke_col(n) = fig%k2_elastic
+            frozen_col(:, n) = tensor_six(fig%frozen)
+         end associate
+      end do
+      ! Always in double precision, as a restart needs these exactly
+      call arrow_float_types("ARROW_DOUBLE", s_type, v3_type)
+      call schema%init(5_I4B, "write_figures_arrow")
+      call schema%set_col(1_I4B, "id",              ARROW_INT32)
+      call schema%set_col(2_I4B, "relaxation_time", s_type)
+      call schema%set_col(3_I4B, "k2_fluid",        s_type)
+      call schema%set_col(4_I4B, "k2_elastic",      s_type)
+      call schema%set_col(5_I4B, "frozen_inertia",  v3_type, 6)
+      call writer%open(filepath, schema, lappend=.false., call_identifier="write_figures_arrow")
+      call writer%begin_batch(int(n, I8B), "write_figures_arrow")
+      call writer%set_col(1_I4B, id_col,     "write_figures_arrow")
+      call writer%set_col(2_I4B, tau_col,    "write_figures_arrow")
+      call writer%set_col(3_I4B, kf_col,     "write_figures_arrow")
+      call writer%set_col(4_I4B, ke_col,     "write_figures_arrow")
+      call writer%set_col(5_I4B, frozen_col, "write_figures_arrow")
+      call writer%write_batch("write_figures_arrow")
+      call writer%close("write_figures_arrow")
+      call schema%destroy()
+   end subroutine write_figures_arrow
+
+
+   subroutine read_figures_arrow(filepath, nbody_system, param)
+      !! author: David A. Minton
+      !!
+      !! Reads the parameters of the figures that respond (write_figures_arrow) into the figures of the bodies, adding a
+      !! figure for a body without a field. A frozen tensor of NaN is not known yet, and is worked out at the start.
+      implicit none
+      character(len=*),             intent(in)    :: filepath     !! Path of the stream file
+      class(swiftest_nbody_system), intent(inout) :: nbody_system !! Swiftest nbody system object
+      class(swiftest_parameters),   intent(inout) :: param        !! Current run configuration parameters
+      type(arrow_reader) :: reader
+      type(swiftest_figure), dimension(:), allocatable :: grown
+      logical :: lexists
+      integer(I8B) :: nbatches, nrows, b, r
+      integer(I4B) :: ncols, k, n
+      integer(I4B), dimension(:), allocatable :: id_col
+      real(DP), dimension(:), allocatable :: tau_col, kf_col, ke_col
+      real(DP), dimension(:,:), allocatable :: frozen_col
+
+      inquire(file=filepath, exist=lexists)
+      if (.not. lexists) return
+      call reader%open(filepath, nbatches, ncols, "read_figures_arrow")
+      do b = 1_I8B, nbatches
+         call reader%read_batch(b, nrows, "read_figures_arrow")
+         if (nrows <= 0_I8B) cycle
+         allocate(id_col(nrows), tau_col(nrows), kf_col(nrows), ke_col(nrows), frozen_col(6, nrows))
+         call reader%get_col("id",              id_col,     "read_figures_arrow")
+         call reader%get_col("relaxation_time", tau_col,    "read_figures_arrow")
+         call reader%get_col("k2_fluid",        kf_col,     "read_figures_arrow")
+         call reader%get_col("k2_elastic",      ke_col,     "read_figures_arrow")
+         call reader%get_col("frozen_inertia",  frozen_col, "read_figures_arrow")
+         do r = 1_I8B, nrows
+            if (ieee_is_nan(tau_col(r))) cycle
+            if ((tau_col(r) < 0.0_DP) .or. (.not. (kf_col(r) > 0.0_DP)) .or. (ke_col(r) < 0.0_DP) &
+                .or. (ke_col(r) > kf_col(r))) then
+               write(ERROR_UNIT, *) "Error in figures.arrows: a figure that responds needs relaxation_time >= 0 and " // &
+                                    "0 <= k2_elastic <= k2_fluid, with k2_fluid > 0"
+               call base_util_exit(FAILURE, param%display_unit)
+            end if
+            k = 0
+            if (allocated(nbody_system%figures)) k = findloc(nbody_system%figures(:)%id, id_col(r), dim=1)
+            if (k == 0) then
+               n = 0
+               if (allocated(nbody_system%figures)) n = size(nbody_system%figures)
+               allocate(grown(n + 1))
+               if (n > 0) grown(1:n) = nbody_system%figures(1:n)
+               call move_alloc(grown, nbody_system%figures)
+               k = n + 1
+               nbody_system%figures(k)%id = id_col(r)
+            end if
+            associate(fig => nbody_system%figures(k))
+               fig%lresponse = .true.
+               fig%relaxation_time = tau_col(r)
+               fig%k2_fluid = kf_col(r)
+               fig%k2_elastic = ke_col(r)
+               fig%lfrozen = .not. any(ieee_is_nan(frozen_col(:, r)))
+               if (fig%lfrozen) fig%frozen = tensor_nine(frozen_col(:, r))
+            end associate
+            param%lfigure_response = .true.
+         end do
+         deallocate(id_col, tau_col, kf_col, ke_col, frozen_col)
+      end do
+      call reader%close()
+   end subroutine read_figures_arrow
 
 
    subroutine read_pl_c_lm_arrow(filepath, nbody_system)
@@ -2159,6 +2305,7 @@ contains
             end if
             if (param%lrigid_rotation .and. allocated(nbody_system%figures)) then
                call write_c_lm_arrow(join_path(outdir, "pl_c_lm.arrows"), figures=nbody_system%figures)
+               if (param%lfigure_response) call write_figures_arrow(join_path(outdir, "figures.arrows"), nbody_system)
             end if
 
             call build_frames_schema(schema, param, addon_cols, addon_bits, lenergy_cols=.false., ldensity=.true., &
@@ -2574,7 +2721,7 @@ contains
       ! Massive-body buffers
       integer(I4B), dimension(:), allocatable :: p_id, p_stat
       real(DP), dimension(:), allocatable :: p_Gmass, p_mass, p_rhill, p_rad, p_dens
-      real(DP), dimension(:,:), allocatable :: p_rh, p_vh, p_pvh, p_Ip, p_rot, p_att, p_therm
+      real(DP), dimension(:,:), allocatable :: p_rh, p_vh, p_pvh, p_Ip, p_rot, p_att, p_therm, p_def
       real(DP), dimension(:), allocatable :: p_a, p_e, p_inc, p_capom, p_omega, p_capm, p_varpi, p_lam, p_f, p_cape, p_capf
       ! Extra per-body state values of an extended massive body type (one column each), and a body object of that type
       real(DP), dimension(:,:), allocatable :: p_extra
@@ -2669,6 +2816,7 @@ contains
          end if
          if (param%lrotation) allocate(p_Ip(NDIM, tot_pl), p_rot(NDIM, tot_pl))
          if (param%lrigid_rotation) allocate(p_att(4, tot_pl))
+         if (param%lfigure_response) allocate(p_def(12, tot_pl))
          if (ltherm) allocate(p_therm(THERMAL_U - 1 + param%yarkovsky_nlayer, tot_pl))
       end if
       nextra = 0
@@ -2869,6 +3017,16 @@ contains
                      p_att(:, pos_pl) = ieee_value(0.0_DP, IEEE_QUIET_NAN)
                      if (allocated(snap%pl%attitude)) then
                         if (any(snap%pl%attitude(:, j) /= 0.0_DP)) p_att(:, pos_pl) = snap%pl%attitude(:, j)
+                     end if
+                  end if
+                  if (param%lfigure_response) then
+                     p_def(:, pos_pl) = ieee_value(0.0_DP, IEEE_QUIET_NAN)
+                     k = snap%figure_index(snap%pl%id(j))
+                     if (k > 0) then
+                        if (snap%figures(k)%lresponse) then
+                           p_def(1:6, pos_pl) = tensor_six(snap%figures(k)%viscous)
+                           p_def(7:12, pos_pl) = tensor_six(snap%figures(k)%equilibrium)
+                        end if
                      end if
                   end if
                   if (ltherm) then
@@ -3128,6 +3286,9 @@ contains
             end if
             if (param%lrigid_rotation) then
                c = c + 1; call writer%set_col(c, p_att, "dump pl_states.arrows")
+            end if
+            if (param%lfigure_response) then
+               c = c + 1; call writer%set_col(c, p_def, "dump pl_states.arrows")
             end if
             if (ltherm) then
                c = c + 1; call writer%set_col(c, p_therm, "dump pl_states.arrows")
@@ -4088,7 +4249,7 @@ contains
    end subroutine check_thermal_width
 
 
-   subroutine read_pl_slice(filepath, row_offset, npl, pl, param, lpseudo_found)
+   subroutine read_pl_slice(filepath, row_offset, npl, pl, param, lpseudo_found, deformation)
       !! author: David A. Minton
       !!
       !! Reads one frame's massive body rows from pl_states.arrows into a massive body object. Velocities come from
@@ -4106,6 +4267,8 @@ contains
          !! Current run configuration parameters
       logical,                    intent(out)   :: lpseudo_found
          !! .true. if the velocities read are GR pseudovelocities
+      real(DP), dimension(:,:),   intent(out), optional :: deformation
+         !! The deformation of each body's figure (12, npl): its relaxing part and its equilibrium response, NaN for none
 
       type(arrow_reader) :: reader
       integer(I8B) :: nbatches, nrows, b, cum, lo_g, hi_g, lo_b, hi_b, copied, ncopy, d1, d2
@@ -4240,6 +4403,16 @@ contains
             where (ieee_is_nan(th_buf)) th_buf = 0.0_DP
             pl%attitude(:, d1:d2) = th_buf(:, lo_b:hi_b)
             deallocate(th_buf)
+         end if
+         if (present(deformation)) then
+            if (reader%has_col("deformation")) then
+               allocate(th_buf(12, nrows))
+               call reader%get_col("deformation", th_buf, "read_pl_slice")
+               deformation(:, d1:d2) = th_buf(:, lo_b:hi_b)
+               deallocate(th_buf)
+            else
+               deformation(:, d1:d2) = ieee_value(0.0_DP, IEEE_QUIET_NAN)
+            end if
          end if
          ! The thermal state of the Yarkovsky force. Without the column it stays unset, and starts at the first step
          if (allocated(pl%thermal) .and. reader%has_col("thermal_state", list_size=nthermal)) then
@@ -4520,12 +4693,13 @@ contains
       character(len=:), allocatable :: fpath, pl_path, tp_path, b_path, spath
       character(len=32) :: part_suffix
       integer(I8B) :: nbatches, nrows, f_batch, f_row, pl_off, tp_off, s_batch, s_row
-      integer(I4B) :: ncols, npl, ntp, shard_idx, nshards, total_shard_tp, dest_pos, max_coll_id
+      integer(I4B) :: ncols, npl, ntp, shard_idx, nshards, total_shard_tp, dest_pos, max_coll_id, ifig, ipl
       integer(I4B), dimension(:), allocatable :: i_buf, shard_ntp
       integer(I8B), dimension(:), allocatable :: i8_buf, shard_off
       real(DP), dimension(:), allocatable :: r_buf
       real(DP), dimension(:,:), allocatable :: v_buf
       real(DP) :: found_t, shard_t
+      real(DP), dimension(:,:), allocatable :: deform_buf
       logical :: lfound, lpseudo_pl, lpseudo_tp, lshard_pseudo, ltp_single_exists, lshard_exists
 
       ierr = -1_I4B
@@ -4722,14 +4896,33 @@ contains
          if (param%lrotation) then
             call read_c_lm_arrow(join_path(dataset_dir, "c_lm.arrows"), cb, param)
          end if
-         if (param%lrigid_rotation) call read_pl_c_lm_arrow(join_path(dataset_dir, "pl_c_lm.arrows"), self)
+         if (param%lrigid_rotation) then
+            call read_pl_c_lm_arrow(join_path(dataset_dir, "pl_c_lm.arrows"), self)
+            call read_figures_arrow(join_path(dataset_dir, "figures.arrows"), self, param)
+         end if
 
          ! Read massive bodies
          call pl%setup(npl, param)
          lpseudo_pl = .false.
          if (npl > 0) then
             pl_path = join_path(dataset_dir, "pl_states.arrows")
-            call read_pl_slice(pl_path, pl_off, npl, pl, param, lpseudo_pl)
+            if (param%lfigure_response) then
+               allocate(deform_buf(12, npl))
+               call read_pl_slice(pl_path, pl_off, npl, pl, param, lpseudo_pl, deform_buf)
+               ! The saved deformations of the figures, which a restart continues
+               call swiftest_figure_index_build(self)
+               do ipl = 1, npl
+                  ifig = self%figure_index(pl%id(ipl))
+                  if (ifig == 0) cycle
+                  if (any(ieee_is_nan(deform_buf(:, ipl)))) cycle
+                  self%figures(ifig)%viscous = tensor_nine(deform_buf(1:6, ipl))
+                  self%figures(ifig)%lviscous = .true.
+                  self%figures(ifig)%equilibrium = tensor_nine(deform_buf(7:12, ipl))
+                  self%figures(ifig)%lequilibrium = .true.
+               end do
+            else
+               call read_pl_slice(pl_path, pl_off, npl, pl, param, lpseudo_pl)
+            end if
             pl%status(:) = ACTIVE
             pl%lmask(:)  = .true.
             if (param%lmtiny_pl) pl%nplm = count(pl%Gmass(1:npl) > param%GMTINY)
