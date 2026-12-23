@@ -1016,6 +1016,10 @@ module swiftest
          !! Index in figures of each body id (0: none)
       integer(I4B) :: figure_cb = 0
          !! Index in figures of the figure of the central body, the entry of id 0, if it responds (0: none)
+      logical :: lfigure_cb_trial = .false.
+         !! The central body's figure deforms where its field acts without booking the work, as a trial that the caller
+         !! undoes (IAS15 within its step, whose sub-steps are tried and retried at times that go back and forth; the
+         !! deformation is kept at the ends of the step)
       type(swiftest_ext_pert), allocatable :: ext_pert
          !! Tidal field of an external perturber simulation (param%lext_pert)
       integer(I4B) :: ledger_id_ext_pert = 0
@@ -3060,6 +3064,24 @@ module swiftest
          real(DP),                     intent(in)    :: dt
             !! Time over which the figures act
       end subroutine swiftest_figure_kick_system
+
+      module subroutine swiftest_figure_acc_points(self, t, rpl, n, r, lmask, acc)
+         implicit none
+         class(swiftest_nbody_system), intent(in)    :: self
+            !! Swiftest nbody system object
+         real(DP),                     intent(in)    :: t
+            !! Time within the current step
+         real(DP), dimension(:,:),     intent(in)    :: rpl
+            !! Positions of the massive bodies at t
+         integer(I4B),                 intent(in)    :: n
+            !! Number of points
+         real(DP), dimension(:,:),     intent(in)    :: r
+            !! Positions of the points at t
+         logical,  dimension(:),       intent(in)    :: lmask
+            !! Points to accelerate
+         real(DP), dimension(:,:),     intent(inout) :: acc
+            !! Accelerations, to which those of the figures are added
+      end subroutine swiftest_figure_acc_points
 
       module function swiftest_figure_potential(self) result(U)
          implicit none

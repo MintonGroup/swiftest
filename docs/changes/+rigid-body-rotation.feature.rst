@@ -29,10 +29,15 @@ each integrator's step, so it does not lag. The fields of the bodies with an att
 that respond and their deformation are read back from the output, so ``init_cond_from_frame`` continues the same
 figures. A central body with an attitude carries its ``j2rp2``, ``j4rp4`` or ``c_lm`` field in its body frame, so the
 field turns and tumbles with the body, and its spin takes the reaction to the field's torque on the bodies, which keeps
-the total angular momentum to round-off (WHM, HELIO, SyMBA and TU4). The rotational energy and angular momentum use the
-full tensor, and attitudes are saved in the output and restart exactly. Bodies without an attitude, and runs where no
-body has one, are unchanged and run as fast as before. The new example "Chaotic Rotation of Hyperion" reproduces the
-chaotic tumbling of Wisdom, Peale & Mignard (1984), and the new example "The Moon's Physical Librations and Cassini
-State" gives the Moon its GRAIL field, the layered rheology of Gevorgyan, Matsuyama & Ragazzo (2023) and a fluid core,
-and reproduces its Cassini state, the period of its free libration and its forced librations in longitude (Eckhardt
-1981). This is part of :issue:`291`.
+the total angular momentum to round-off. IAS15 gives it the torque integrated over its sub-steps in kicks at the ends of
+each step, so the total angular momentum is kept as precisely as the orbits are integrated, and a central body whose
+figure responds takes, at each of its sub-steps, the figure of that time. Every integrator follows every part of the
+rotation: the attitudes, the figures, the figures that respond, the fluid cores and the oriented central body. RMVS
+gives its test particles the pull of the figures, and the field of a central body with an attitude, in every one of its
+encounter substeps, so a particle that passes close to a planet feels the planet's figure all along its path. The
+rotational energy and angular momentum use the full tensor, and attitudes are saved in the output and restart exactly.
+Bodies without an attitude, and runs where no body has one, are unchanged and run as fast as before. The new example
+"Chaotic Rotation of Hyperion" reproduces the chaotic tumbling of Wisdom, Peale & Mignard (1984), and the new example
+"The Moon's Physical Librations and Cassini State" gives the Moon its GRAIL field, the layered rheology of Gevorgyan,
+Matsuyama & Ragazzo (2023) and a fluid core, and reproduces its Cassini state, the period of its free libration and its
+forced librations in longitude (Eckhardt 1981). This is part of :issue:`291`.

@@ -73,7 +73,7 @@ contains
                ! not of the last outer substep that rmvs_step_out left behind.
                allocate(rend, source=pl%outer(NTENC)%x)
                call pl%set_beg_end(rbeg = rbeg, rend = rend, tbeg = t, tend = t + dt)
-               if (param%lnon_spherical_cb) call rmvs_set_cb_reflex(cb, pl, pl%rbeg, pl%rend)
+               if (param%lnon_spherical_cb) call rmvs_set_cb_reflex(cb, pl, pl%rbeg, pl%rend, t, t + dt)
                tp%lfirst = .true.
                call tp%step(nbody_system, param, t, dt)
                tp%lmask(1:ntp) = .true.
@@ -89,11 +89,12 @@ contains
    end subroutine rmvs_step_orbits
 
 
-   subroutine rmvs_set_cb_reflex(cb, pl, rbeg, rend)
+   subroutine rmvs_set_cb_reflex(cb, pl, rbeg, rend, tbeg, tend)
       !! author: David A. Minton
       !!
       !! Set the central body's reflex accelerations due to its non-spherical gravity field, cb%aoblbeg and cb%aoblend,
-      !! from the massive body heliocentric positions at the beginning and end of a test particle step.
+      !! from the massive body heliocentric positions at the beginning and end of a test particle step, with the field
+      !! oriented as at those times (swiftest_obl_cb_field_frame).
       implicit none
       ! Arguments
       class(rmvs_cb),           intent(inout) :: cb
@@ -104,27 +105,34 @@ contains
          !! Massive body heliocentric positions at the beginning of the step
       real(DP), dimension(:,:), intent(in)    :: rend
          !! Massive body heliocentric positions at the end of the step
+      real(DP),                 intent(in)    :: tbeg
+         !! Time of the beginning of the step
+      real(DP),                 intent(in)    :: tend
+         !! Time of the end of the step
       ! Internals
       integer(I4B) :: i, npl
       real(DP), dimension(:,:), allocatable :: aobl
-      real(DP), dimension(NDIM) :: g_sph
+      real(DP), dimension(NDIM) :: g_sph, axis0, axis1
+      real(DP) :: phase0, phase1
 
       npl = pl%nbody
       cb%aoblbeg(:) = 0.0_DP
       cb%aoblend(:) = 0.0_DP
       if (npl == 0) return
+      call cb%field_frame(tbeg, cb%rot, cb%rotphase, axis0, phase0)
+      call cb%field_frame(tend, cb%rot, cb%rotphase_end, axis1, phase1)
       if (allocated(cb%c_lm)) then
          do i = 1, npl
             if (.not. pl%lmask(i)) cycle
-            call shgrav_g_acc_one(cb%Gmass, cb%radius, cb%rotphase * DEG2RAD, rbeg(:, i), cb%c_lm, g_sph, &
-                                  GMpl=pl%Gmass(i), aoblcb=cb%aoblbeg, rot=cb%rot)
-            call shgrav_g_acc_one(cb%Gmass, cb%radius, cb%rotphase_end * DEG2RAD, rend(:, i), cb%c_lm, g_sph, &
-                                  GMpl=pl%Gmass(i), aoblcb=cb%aoblend, rot=cb%rot)
+            call shgrav_g_acc_one(cb%Gmass, cb%radius, phase0 * DEG2RAD, rbeg(:, i), cb%c_lm, g_sph, &
+                                  GMpl=pl%Gmass(i), aoblcb=cb%aoblbeg, rot=axis0)
+            call shgrav_g_acc_one(cb%Gmass, cb%radius, phase1 * DEG2RAD, rend(:, i), cb%c_lm, g_sph, &
+                                  GMpl=pl%Gmass(i), aoblcb=cb%aoblend, rot=axis1)
          end do
       else
          allocate(aobl(NDIM, npl))
-         call swiftest_obl_acc(npl, cb%Gmass, cb%j2rp2, cb%j4rp4, rbeg, pl%lmask, aobl, cb%rot * DEG2RAD, pl%Gmass, cb%aoblbeg)
-         call swiftest_obl_acc(npl, cb%Gmass, cb%j2rp2, cb%j4rp4, rend, pl%lmask, aobl, cb%rot * DEG2RAD, pl%Gmass, cb%aoblend)
+         call swiftest_obl_acc(npl, cb%Gmass, cb%j2rp2, cb%j4rp4, rbeg, pl%lmask, aobl, axis0 * DEG2RAD, pl%Gmass, cb%aoblbeg)
+         call swiftest_obl_acc(npl, cb%Gmass, cb%j2rp2, cb%j4rp4, rend, pl%lmask, aobl, axis1 * DEG2RAD, pl%Gmass, cb%aoblend)
       end if
 
       return
@@ -278,7 +286,7 @@ contains
             ! test particle that steps over the substep needs it, whether or not some other particle is in an
             ! encounter, so it is set after the inner-region step (Swift's rmvs3 getacch_tp and Swifter's
             ! whm_getacch_tp recompute it from the substep positions each time).
-            if (param%lnon_spherical_cb) call rmvs_set_cb_reflex(cb, pl, pl%rbeg, pl%rend)
+            if (param%lnon_spherical_cb) call rmvs_set_cb_reflex(cb, pl, pl%rbeg, pl%rend, outer_time, outer_time + dto)
             if (lencounter) then
                lfirsttp = tp%lfirst
                tp%lfirst = .true.
@@ -493,7 +501,19 @@ contains
                   cbenci%j4rp4 = cb%j4rp4
                   cbenci%radius = cb%radius
                   if (allocated(cb%c_lm)) cbenci%c_lm = cb%c_lm
+                  ! A central body with an attitude orients its field by it, which rotates freely through the step
+                  ! (swiftest_obl_cb_attitude_at)
+                  if (cb%is_rigid()) then
+                     cbenci%attitude(:) = cb%attitude(:)
+                     cbenci%attitude_t = cb%attitude_t
+                     cbenci%principal(:) = cb%principal(:)
+                     cbenci%Ip(:) = cb%Ip(:)
+                     cbenci%L0(:) = cb%L0(:)
+                     cbenci%dL(:) = cb%dL(:)
+                  end if
                end if
+               ! The test particles feel the figures of the massive bodies in each inner substep (rmvs_kick_getacch_tp)
+               planetocen_system%helio => nbody_system
                ! There are inner encounters with this planet...switch to planetocentric coordinates to proceed
                tpenci%lfirst = .true.
                inner_time = outer_time

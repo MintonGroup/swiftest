@@ -82,6 +82,15 @@ contains
       !!
       !! The retry of rejected sub-steps follows reb_integrator_ias15_step of REBOUND's integrator_ias15.c (Hanno Rein &
       !! Dave Spiegel; GPL-3)
+      !!
+      !! A central body with an attitude takes the torques on its field in kicks at the ends of the step, and rotates
+      !! freely between them (swiftest_obl_cb_attitude_at), as in the Lie-Poisson splitting of the other integrators. The
+      !! kick at the start is half the step times the torque there; the one at the end gives the rest of the torque that
+      !! the orbits felt, integrated over the sub-steps with the quadrature of their accelerations, so the total angular
+      !! momentum is kept as precisely as the orbits are integrated. The external perturbers' torque on it is applied in
+      !! the spin steps (swiftest_ext_pert_spin_cb). If its figure responds, it deforms at the ends, before the kicks, and
+      !! at each evaluation of the accelerations within the step it takes the figure of that time from the state at the
+      !! start, as a trial that is undone (see ias15_step_accel).
       implicit none
       ! Arguments
       class(ias15_nbody_system),  target, intent(inout) :: self
@@ -94,11 +103,17 @@ contains
          !! Step size
       ! Internals
       real(DP) :: tdone, dt_try, remaining, Icb
-      logical  :: lfinal, lspin, lcheck, lchanged, lphase
+      real(DP), dimension(NDIM) :: impulse0
+      logical  :: lfinal, lspin, lcheck, lchanged, lphase, lrigid_cb
 
       if (self%pl%nbody + self%tp%nbody == 0) return
 
       Icb = self%cb%Ip(3) * self%cb%mass * self%cb%radius**2
+      lrigid_cb = .false.
+      if (param%lrigid_rotation .and. param%lnon_spherical_cb) lrigid_cb = self%cb%is_rigid()
+      if (lrigid_cb) call kick_rigid_cb(t, .true.)
+      self%lcb_torque = lrigid_cb
+      self%cb_impulse(:) = 0.0_DP
       lspin = spin_integrated()
       ! Collisions between bodies need their radii (param%lclose); those with the central body need param%rmin
       lcheck = param%lclose .or. (param%rmin >= 0.0_DP)
@@ -145,10 +160,47 @@ contains
       end do
       ! The rotation phase at the end of the step is the one integrated with the spin
       if (lphase) self%cb%rotphase_end = modulo(self%cb%rotphase, 360.0_DP)
+      self%lcb_torque = .false.
+      if (lrigid_cb) call kick_rigid_cb(t + dt, .false.)
 
       return
 
    contains
+
+      subroutine kick_rigid_cb(tk, lstart)
+         !! author: David A. Minton
+         !!
+         !! A kick at time tk of a central body with an attitude, which first rotates freely to tk and, if its figure
+         !! responds, deforms there. The kick at the start is half the step times the torque of its field on the massive
+         !! bodies there (swiftest_obl_cb_spin_torque); the one at the end is the rest of the torque integrated over the
+         !! step.
+         implicit none
+         real(DP), intent(in) :: tk     !! Time of the kick
+         logical,  intent(in) :: lstart !! The kick at the start of the step
+         real(DP), dimension(:,:), allocatable :: ah
+         real(DP), dimension(NDIM) :: torque
+         logical :: lactive
+
+         call self%cb%drift_attitude(tk)
+         if (self%pl%nbody > 0) then
+            ! The accelerations of the field, whose sum in pl%ah the next evaluation of the step replaces
+            allocate(ah, source=self%pl%ah)
+            call self%pl%accel_non_spherical_cb(self, tk)
+            call move_alloc(ah, self%pl%ah)
+         end if
+         if (lstart) then
+            impulse0(:) = 0.0_DP
+            if (self%pl%nbody > 0) then
+               call swiftest_obl_cb_spin_torque(self, param, torque, lactive)
+               if (lactive) impulse0(:) = 0.5_DP * dt * torque(:)
+            end if
+            call swiftest_obl_add_cb_spin(self%cb, impulse0)
+         else
+            call swiftest_obl_add_cb_spin(self%cb, self%cb_impulse(:) - impulse0(:))
+         end if
+
+         return
+      end subroutine kick_rigid_cb
 
       function spin_integrated() result(lspin_on)
          !! author: David A. Minton
@@ -161,7 +213,8 @@ contains
             !! The central body's spin is integrated
 
          lspin_on = param%lnon_spherical_cb .and. param%lrotation .and. ((self%pl%nbody > 0) .or. allocated(self%ext_pert))
-         if (lspin_on) lspin_on = (dot_product(self%cb%rot(:), self%cb%rot(:)) > 0.0_DP) .and. (Icb > 0.0_DP)
+         if (lspin_on) lspin_on = (dot_product(self%cb%rot(:), self%cb%rot(:)) > 0.0_DP) .and. (Icb > 0.0_DP) &
+                                  .and. (.not. lrigid_cb)
 
          return
       end function spin_integrated
@@ -256,6 +309,8 @@ contains
          !! Power of the external perturbers' torque on the central body's spin, at each node
       real(DP), dimension(NDIM, 0:7) :: Text
          !! Torque of the external perturbers on the central body's spin, at each node
+      real(DP), dimension(NDIM, 0:7) :: Tcb
+         !! Torque of the field of a central body with an attitude on the massive bodies, at each node
       real(DP), dimension(NDIM) :: dLbefore
          !! Change in the central body's spin angular momentum at the start of the sub-step
       logical :: lfound, lext
@@ -276,7 +331,7 @@ contains
 
          ! The accelerations at the start
          call ias15_step_put(self, x0, v0, t0, lspin, Icb)
-         call ias15_step_accel(self, param, t0, a0, lspin, lext, Text(:, 0))
+         call ias15_step_accel(self, param, t0, a0, lspin, lext, Text(:, 0), Tcb(:, 0))
          nrec = 0
          if (param%lenergy .and. allocated(self%ledger_accel)) nrec = size(self%ledger_accel)
          ! The ledger's buffers are allocated again only when there are more ledger accelerations
@@ -331,7 +386,7 @@ contains
                   vn(k) = vk + v0(k)
                end do
                call ias15_step_put(self, xn, vn, t0 + dt * hn, lspin, Icb)
-               call ias15_step_accel(self, param, t0 + dt * hn, at, lspin, lext, Text(:, n))
+               call ias15_step_accel(self, param, t0 + dt * hn, at, lspin, lext, Text(:, n), Tcb(:, n))
                if (nrec > 0) call ias15_step_ledger_rates(self, nrec, self%ledger_power(1:nrec, n), &
                                                           self%ledger_torque(:, 1:nrec, n))
 
@@ -471,6 +526,16 @@ contains
                dL(:) = dL(:) + W(n) * Text(:, n)
             end do
             call self%book_ledger(self%ledger_id_ext_pert, dL=0.5_DP * dt_done * dL(:))
+         end if
+
+         ! The torque of the field of a central body with an attitude over the sub-step, which its spin takes at the end of
+         ! the step
+         if (self%lcb_torque) then
+            dL(:) = 0.0_DP
+            do n = 0, 7
+               dL(:) = dL(:) + W(n) * Tcb(:, n)
+            end do
+            self%cb_impulse(:) = self%cb_impulse(:) + 0.5_DP * dt_done * dL(:)
          end if
 
          self%br(:,:) = b(:,:)
@@ -637,7 +702,7 @@ contains
    end subroutine ias15_step_put
 
 
-   subroutine ias15_step_accel(self, param, t, a, lspin, lext, text)
+   subroutine ias15_step_accel(self, param, t, a, lspin, lext, text, tcb)
       !! author: David A. Minton
       !!
       !! The accelerations of every body at time t, from where they are now (see swiftest_kick_accel_total_system), and the
@@ -661,11 +726,32 @@ contains
          !! The external perturbers torque the central body's spin
       real(DP), dimension(NDIM),              intent(out)   :: text
          !! Torque of the perturbers on the central body's spin
+      real(DP), dimension(NDIM),              intent(out)   :: tcb
+         !! Torque of the field of a central body with an attitude on the massive bodies (with self%lcb_torque)
       ! Internals
       integer(I4B) :: i, k, n3
       real(DP), dimension(NDIM) :: torque
       logical :: lactive
+      type(swiftest_figure) :: fig_start
+      real(DP), dimension(NDIM) :: Ip_start, rot_start
+      real(DP), dimension(4) :: principal_start, attitude_start
+      real(DP), dimension(:,:,:), allocatable :: c_lm_start
+      real(DP) :: attitude_t_start
+      logical :: ltrial
 
+      ! A central body whose figure responds deforms to t where its field acts, from its state at the start of the step;
+      ! the deformation is undone afterwards, as the evaluations within a step go back and forth in time
+      ltrial = self%lcb_torque .and. (self%figure_cb > 0)
+      if (ltrial) then
+         fig_start = self%figures(self%figure_cb)
+         Ip_start(:) = self%cb%Ip(:)
+         principal_start(:) = self%cb%principal(:)
+         rot_start(:) = self%cb%rot(:)
+         attitude_start(:) = self%cb%attitude(:)
+         attitude_t_start = self%cb%attitude_t
+         c_lm_start = self%cb%c_lm
+         self%lfigure_cb_trial = .true.
+      end if
       call self%accel_total(param, t)
       lext = .false.
       text(:) = 0.0_DP
@@ -688,6 +774,21 @@ contains
             end if
          end do
          a(n3 - NSPIN + 1:n3) = 0.0_DP
+         tcb(:) = 0.0_DP
+         if (self%lcb_torque) then
+            call swiftest_obl_cb_spin_torque(self, param, tcb, lactive)
+            if (.not. lactive) tcb(:) = 0.0_DP
+         end if
+         if (ltrial) then
+            self%figures(self%figure_cb) = fig_start
+            cb%Ip(:) = Ip_start(:)
+            cb%principal(:) = principal_start(:)
+            cb%rot(:) = rot_start(:)
+            cb%attitude(:) = attitude_start(:)
+            cb%attitude_t = attitude_t_start
+            call move_alloc(c_lm_start, cb%c_lm)
+            self%lfigure_cb_trial = .false.
+         end if
          if (lspin) then
             ! The rotation phase advances at the spin rate
             a(n3) = .mag. cb%rot(:)

@@ -33,6 +33,8 @@ module rmvs
          !! fraction of Hill's sphere radius to use as radius of encounter region
       real(DP), dimension(:,:), allocatable :: vbeg
          !! Planet velocities at beginning ot step
+      class(swiftest_nbody_system), pointer :: helio => null()
+         !! The heliocentric system of a planetocentric one, during the encounter steps (see rmvs_step_in)
    contains
       !> Replace the abstract procedures with concrete ones
       procedure :: dealloc    => rmvs_util_dealloc_system

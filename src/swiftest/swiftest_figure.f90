@@ -41,10 +41,10 @@ contains
       ! Internals
       integer(I4B)                          :: i, j, k, npl, ntp, id_ext, ifig
       real(DP), dimension(3,3)              :: a, inertia
-      real(DP), dimension(NDIM)             :: d, f, dL, dLext, w0, w1, w2, L1, L2, axis, Im
-      real(DP)                              :: gmr2, r2, mr2, ke1, ke2, phase
+      real(DP), dimension(NDIM)             :: d, f, dL, dLext, w0, w1, w2, L1, L2, Im
+      real(DP)                              :: gmr2, r2, mr2, ke1, ke2
       real(DP), dimension(:,:), allocatable :: rpert
-      logical                               :: lany
+      logical                               :: lany, ltp
 
       ! The figures that respond first deform to their state now. The kick that ends a step deforms them, and the one that
       ! starts the next finds them deformed already, so each figure is that of the state at the kicks, without a lag
@@ -56,7 +56,7 @@ contains
          if (.not. allocated(pl%attitude)) return
          lany = .false.
          do i = 1, npl
-            if (figure_acts(i)) then
+            if (figure_acts(self, i)) then
                lany = .true.
                exit
             end if
@@ -76,6 +76,7 @@ contains
          end if
 
          ntp = tp%nbody
+         ltp = (ntp > 0) .and. (param%integrator /= INT_RMVS)
          if (allocated(figure_dv)) then
             if ((ubound(figure_dv, 2) < npl) .or. (size(figure_acc_tp, 2) < ntp)) &
                deallocate(figure_dv, figure_rel, figure_acc, figure_sh, figure_rel_tp, figure_acc_tp, figure_sh_tp, &
@@ -89,11 +90,11 @@ contains
          figure_dv(:, 0:npl) = 0.0_DP
          figure_mask(0) = .true.
          do j = 1, npl
-            figure_mask(j) = pulls(j)
+            figure_mask(j) = pulls(self, j)
          end do
 
          do i = 1, npl
-            if (.not. figure_acts(i)) cycle
+            if (.not. figure_acts(self, i)) cycle
             ifig = self%figure_index(pl%id(i))
             if (ifig > 0) then
                a = rigid_body_principal_matrix(pl%attitude(:, i), self%figures(ifig)%principal)
@@ -105,36 +106,21 @@ contains
             gmr2 = pl%Gmass(i) * r2
 
             ! The accelerations of the central body (at the origin), the other massive bodies and the test particles in the
-            ! field of the figure, the degree-2 part from the inertia tensor and the rest from the spherical harmonics
+            ! field of the figure. RMVS gives the test particles theirs in each of its substeps instead
+            ! (swiftest_figure_acc_points), so that they feel the figure of a planet they pass close to.
             figure_rel(:, 0) = -pl%rh(:, i)
             do j = 1, npl
                figure_rel(:, j) = pl%rh(:, j) - pl%rh(:, i)
             end do
             figure_mask(i) = .false.
-            do j = 0, npl
-               if (figure_mask(j)) figure_acc(:, j) = gmr2 * rigid_body_figure_field(inertia, figure_rel(:, j))
-            end do
-            do j = 1, ntp
-               figure_rel_tp(:, j) = tp%rh(:, j) - pl%rh(:, i)
-               if (tp%status(j) == ACTIVE) figure_acc_tp(:, j) = gmr2 * rigid_body_figure_field(inertia, figure_rel_tp(:, j))
-            end do
-            if (ifig > 0) then
-               if (allocated(self%figures(ifig)%c_lm_high)) then
-                  call swiftest_figure_frame(rigid_body_quat_to_matrix(pl%attitude(:, i)), axis, phase)
-                  call shgrav_acc_points(pl%Gmass(i), pl%radius(i), phase * DEG2RAD, axis, self%figures(ifig)%c_lm_high, &
-                                         figure_rel(:, 0:npl), figure_sh(:, 0:npl), figure_mask(0:npl))
-                  do j = 0, npl
-                     if (figure_mask(j)) figure_acc(:, j) = figure_acc(:, j) + figure_sh(:, j)
-                  end do
-                  if (ntp > 0) then
-                     call shgrav_acc_points(pl%Gmass(i), pl%radius(i), phase * DEG2RAD, axis, &
-                                            self%figures(ifig)%c_lm_high, figure_rel_tp(:, 1:ntp), figure_sh_tp(:, 1:ntp), &
-                                            tp%status(1:ntp) == ACTIVE)
-                     do j = 1, ntp
-                        if (tp%status(j) == ACTIVE) figure_acc_tp(:, j) = figure_acc_tp(:, j) + figure_sh_tp(:, j)
-                     end do
-                  end if
-               end if
+            call figure_field(self, i, inertia, pl%attitude(:, i), figure_rel(:, 0:npl), figure_mask(0:npl), &
+                              figure_acc(:, 0:npl), figure_sh(:, 0:npl))
+            if (ltp) then
+               do j = 1, ntp
+                  figure_rel_tp(:, j) = tp%rh(:, j) - pl%rh(:, i)
+               end do
+               call figure_field(self, i, inertia, pl%attitude(:, i), figure_rel_tp(:, 1:ntp), &
+                                 tp%status(1:ntp) == ACTIVE, figure_acc_tp(:, 1:ntp), figure_sh_tp(:, 1:ntp))
             end if
 
             ! The kicks, with the reaction of the massive bodies on the body and their torque on its figure, which is
@@ -152,10 +138,12 @@ contains
                   dL(:) = dL(:) - (pl%Gmass(j) / gmr2) * (figure_rel(:, j) .cross. f)
                end if
             end do
-            figure_mask(i) = pulls(i)
-            do j = 1, ntp
-               if (tp%status(j) == ACTIVE) tp%vh(:, j) = tp%vh(:, j) + figure_acc_tp(:, j) * dt
-            end do
+            figure_mask(i) = pulls(self, i)
+            if (ltp) then
+               do j = 1, ntp
+                  if (tp%status(j) == ACTIVE) tp%vh(:, j) = tp%vh(:, j) + figure_acc_tp(:, j) * dt
+               end do
+            end if
 
             ! The external perturbers torque the degree-2 figure
             dLext(:) = 0.0_DP
@@ -184,7 +172,7 @@ contains
 
          ! Apply the kicks, and restore the heliocentric frame after the central body took its share
          do j = 1, npl
-            if (pulls(j)) pl%vh(:, j) = pl%vh(:, j) + figure_dv(:, j) - figure_dv(:, 0)
+            if (pulls(self, j)) pl%vh(:, j) = pl%vh(:, j) + figure_dv(:, j) - figure_dv(:, 0)
          end do
          do j = 1, tp%nbody
             if (tp%status(j) == ACTIVE) tp%vh(:, j) = tp%vh(:, j) - figure_dv(:, 0)
@@ -194,28 +182,126 @@ contains
 
 
       return
-
-   contains
-
-      pure logical function pulls(j)
-         !! Whether massive body j takes part in the interactions
-         implicit none
-         integer(I4B), intent(in) :: j !! Index of the body
-
-         pulls = (self%pl%status(j) == ACTIVE) .and. (.not. self%pl%ldiscard(j)) .and. (self%pl%mass(j) > 0.0_DP)
-      end function pulls
-
-      pure logical function figure_acts(j)
-         !! Whether massive body j has a figure that acts: an attitude, a radius and a mass
-         implicit none
-         integer(I4B), intent(in) :: j !! Index of the body
-
-         figure_acts = pulls(j)
-         if (figure_acts) figure_acts = rigid_body_has_attitude(self%pl%attitude(:, j), self%pl%Ip(:, j)) &
-                                        .and. (self%pl%radius(j) > 0.0_DP)
-      end function figure_acts
-
    end subroutine swiftest_figure_kick_system
+
+
+   pure logical function pulls(self, j)
+      !! Whether massive body j takes part in the interactions of the figures
+      implicit none
+      class(swiftest_nbody_system), intent(in) :: self !! Swiftest nbody system object
+      integer(I4B),                 intent(in) :: j    !! Index of the body
+
+      pulls = (self%pl%status(j) == ACTIVE) .and. (.not. self%pl%ldiscard(j)) .and. (self%pl%mass(j) > 0.0_DP)
+   end function pulls
+
+
+   pure logical function figure_acts(self, j)
+      !! Whether massive body j has a figure that acts: an attitude, a radius and a mass
+      implicit none
+      class(swiftest_nbody_system), intent(in) :: self !! Swiftest nbody system object
+      integer(I4B),                 intent(in) :: j    !! Index of the body
+
+      figure_acts = pulls(self, j)
+      if (figure_acts) figure_acts = rigid_body_has_attitude(self%pl%attitude(:, j), self%pl%Ip(:, j)) &
+                                     .and. (self%pl%radius(j) > 0.0_DP)
+   end function figure_acts
+
+
+   subroutine figure_field(self, i, inertia, q, rel, mask, acc, sh)
+      !! author: David A. Minton
+      !!
+      !! The accelerations at the points rel, relative to massive body i, in the field of its figure with the inertia tensor
+      !! inertia (per m R^2, in the inertial frame) and the attitude q: the degree-2 part from the tensor
+      !! (rigid_body_figure_field) and the rest from its spherical harmonics. Only the points in mask are set.
+      implicit none
+      ! Arguments
+      class(swiftest_nbody_system), intent(in)    :: self    !! Swiftest nbody system object
+      integer(I4B),                 intent(in)    :: i       !! Index of the massive body
+      real(DP), dimension(3,3),     intent(in)    :: inertia !! Its inertia tensor, per m R^2
+      real(DP), dimension(4),       intent(in)    :: q       !! Its attitude
+      real(DP), dimension(:,:),     intent(in)    :: rel     !! Points relative to the body
+      logical,  dimension(:),       intent(in)    :: mask    !! Points to set
+      real(DP), dimension(:,:),     intent(inout) :: acc     !! Accelerations at the points
+      real(DP), dimension(:,:),     intent(inout) :: sh      !! Work space of the shape of acc
+      ! Internals
+      integer(I4B) :: j, ifig
+      real(DP)     :: gmr2, phase
+      real(DP), dimension(NDIM) :: axis
+
+      associate(pl => self%pl)
+         gmr2 = pl%Gmass(i) * pl%radius(i)**2
+         do j = 1, size(rel, 2)
+            if (mask(j)) acc(:, j) = gmr2 * rigid_body_figure_field(inertia, rel(:, j))
+         end do
+         ifig = self%figure_index(pl%id(i))
+         if (ifig <= 0) return
+         if (.not. allocated(self%figures(ifig)%c_lm_high)) return
+         if (size(rel, 2) == 0) return
+         call swiftest_figure_frame(rigid_body_quat_to_matrix(q), axis, phase)
+         call shgrav_acc_points(pl%Gmass(i), pl%radius(i), phase * DEG2RAD, axis, self%figures(ifig)%c_lm_high, rel, sh, mask)
+         do j = 1, size(rel, 2)
+            if (mask(j)) acc(:, j) = acc(:, j) + sh(:, j)
+         end do
+      end associate
+
+      return
+   end subroutine figure_field
+
+
+   module subroutine swiftest_figure_acc_points(self, t, rpl, n, r, lmask, acc)
+      !! author: David A. Minton
+      !!
+      !! Adds to acc the accelerations of n points r (test particles) in the fields of the figures of the massive bodies with
+      !! an attitude, the bodies being at rpl (in the frame of r) at the time t within the current step. Each figure is
+      !! turned to t by its free rotation from the start of the step, as swiftest_spin_rigid_drift turns it over the step.
+      !! RMVS gives its test particles these in each of its substeps, where the kicks of swiftest_figure_kick_system,
+      !! which leave them out for RMVS, would miss the figure of a planet a particle passes close to.
+      implicit none
+      ! Arguments
+      class(swiftest_nbody_system), intent(in)    :: self  !! Swiftest nbody system object
+      real(DP),                     intent(in)    :: t     !! Time within the current step
+      real(DP), dimension(:,:),     intent(in)    :: rpl   !! Positions of the massive bodies at t
+      integer(I4B),                 intent(in)    :: n     !! Number of points
+      real(DP), dimension(:,:),     intent(in)    :: r     !! Positions of the points at t
+      logical,  dimension(:),       intent(in)    :: lmask !! Points to accelerate
+      real(DP), dimension(:,:),     intent(inout) :: acc   !! Accelerations, to which those of the figures are added
+      ! Internals
+      integer(I4B) :: i, j, ifig
+      real(DP), dimension(4)    :: q, pq
+      real(DP), dimension(NDIM) :: w, Im
+      real(DP), dimension(3,3)  :: a
+      real(DP), dimension(:,:), allocatable :: rel, af, sh
+
+      if ((n == 0) .or. (self%pl%nbody == 0)) return
+      if (.not. allocated(self%pl%attitude)) return
+      associate(pl => self%pl)
+         do i = 1, pl%nbody
+            if (.not. figure_acts(self, i)) cycle
+            if (.not. allocated(rel)) allocate(rel(NDIM, n), af(NDIM, n), sh(NDIM, n))
+            ! The attitude at t
+            q(:) = pl%attitude(:, i)
+            if (t /= self%t) then
+               pq = self%figure_principal(pl%id(i))
+               Im(:) = pl%Ip(:, i)
+               ifig = self%figure_index(pl%id(i))
+               if (ifig > 0) Im(:) = Im(:) - self%figures(ifig)%core_inertia
+               a = rigid_body_principal_matrix(q, pq)
+               w = matmul(pl%rot(:, i), a) * DEG2RAD
+               call rigid_body_free_flow_framed(Im, pq, q, w, t - self%t)
+            end if
+            a = rigid_body_principal_matrix(q, self%figure_principal(pl%id(i)))
+            do j = 1, n
+               rel(:, j) = r(:, j) - rpl(:, i)
+            end do
+            call figure_field(self, i, rigid_body_inertia(a, pl%Ip(:, i)), q, rel, lmask(1:n), af, sh)
+            do j = 1, n
+               if (lmask(j)) acc(:, j) = acc(:, j) + af(:, j)
+            end do
+         end do
+      end associate
+
+      return
+   end subroutine swiftest_figure_acc_points
 
 
    module function swiftest_figure_potential(self) result(U)
@@ -640,6 +726,7 @@ contains
          call set_degree_two(cb%c_lm, rigid_body_inertia_stokes(tensor))
          call swiftest_obl_set_cb_rot(cb)
 
+         if (self%lfigure_cb_trial) return
          if (self%ledger_id_tides == 0) self%ledger_id_tides = self%get_ledger_id("tides")
          if (self%ledger_id_tides > 0) then
             ! The change of the spin energy, and of the potential energy of the massive bodies in the field

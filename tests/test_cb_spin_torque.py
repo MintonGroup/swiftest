@@ -385,7 +385,7 @@ class TestOrientedCentralBody(unittest.TestCase):
         order in the step.
         """
         tumbling = _attitude(TILT @ _rotation_matrix([1.0, 0.0, 0.0], np.radians(5.0)))
-        for integrator in ["whm", "helio", "symba", "tu4"]:
+        for integrator in ["whm", "rmvs", "helio", "symba", "tu4", "ias15"]:
             with self.subTest(integrator=integrator):
                 dE = []
                 for dt in [2e-4, 1e-4]:
@@ -408,16 +408,6 @@ class TestOrientedCentralBody(unittest.TestCase):
                 a = sim.to_xarray("data").attitude.sel(name="CB").values[-1]
                 b = restart.to_xarray("data").attitude.sel(name="CB").values[-1]
                 np.testing.assert_array_equal(a, b)
-
-    def test_rmvs_and_ias15_refuse_an_attitude(self):
-        """Their substeps turn the field by the rotation phase, which does not follow an attitude yet."""
-        for integrator in ["rmvs", "ias15"]:
-            with (
-                self.subTest(integrator=integrator),
-                tempfile.TemporaryDirectory() as d,
-                self.assertRaises(swiftest.SolverError),
-            ):
-                _run(d, "sh", integrator, dt=1e-3, tstop=0.01, C22=1e-3, attitude=_attitude(TILT))
 
 
 if __name__ == "__main__":

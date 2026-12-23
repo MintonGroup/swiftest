@@ -5027,13 +5027,6 @@ contains
                   cb_deform = d_buf(:, f_row)
                end if
             end block
-            ! RMVS and IAS15 turn the central body's field to its rotation phase within their own substeps, which do not
-            ! follow an attitude yet (#291)
-            if (cb%is_rigid() .and. ((param%integrator == INT_RMVS) .or. (param%integrator == INT_IAS15))) then
-               call reader%close()
-               write(ERROR_UNIT, '(A)') "A central body with an attitude needs the WHM, HELIO, SYMBA or TU4 integrator"
-               return
-            end if
             if (reader%has_col("cb_rotphase")) then
                call reader%get_col("cb_rotphase", r_buf, "read_frame cb_rotphase"); cb%rotphase = r_buf(f_row)
             else

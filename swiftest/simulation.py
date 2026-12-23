@@ -4752,8 +4752,7 @@ class Simulation:
             its principal frame (the axes of ``Ip``). With one (``c_lm``, or ``j2rp2`` and ``j4rp4`` for a central body)
             the field is given in the body frame, and its degree-2 terms set the inertia tensor: they give the principal
             frame and the differences of the principal moments, and the largest moment of ``Ip`` (the polar moment
-            C / (M R^2) of a body in principal-axis rotation) is kept. A central body with an attitude needs the WHM,
-            HELIO, SyMBA or TU4 integrator. The quaternion is normalized. NaN leaves a body without an attitude.
+            C / (M R^2) of a body in principal-axis rotation) is kept. The quaternion is normalized. NaN leaves a body without an attitude.
             Requires rotation.
         rotphase : float, optional
             Rotation phase angle in degrees if these are massive bodies with rotation enabled. Defaults to zero.

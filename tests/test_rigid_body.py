@@ -479,7 +479,7 @@ def _massive_tumbler_sim(simdir, integrator, dt, test_particle=False, attitude=Q
     return sim
 
 
-@pytest.mark.parametrize("integrator", ["whm", "helio", "symba", "tu4"])
+@pytest.mark.parametrize("integrator", ["whm", "rmvs", "helio", "symba", "tu4", "ias15"])
 def test_the_figures_pull_conserving_angular_momentum_and_energy(tmp_path, integrator):
     """
     The figure of a body with an attitude pulls on the other bodies and they torque it, at fixed positions and attitudes,
@@ -516,6 +516,79 @@ def test_the_figures_pull_test_particles(tmp_path):
     tp = other("tp", test_particle=True)
     assert np.abs(tp - other("pl", test_particle=None)).max() < 1e-12
     assert np.abs(tp - other("none", test_particle=True, attitude=None)).max() > 1e-8
+
+
+# --- RMVS: the figures in the encounter substeps (#291) ---
+
+Q_FLYBY = np.array([np.cos(0.3), 0.6 * np.sin(0.3), 0.0, 0.8 * np.sin(0.3)])
+
+
+def _flyby(simdir, integrator, dt, planet_attitude=True, cb_field=None, tstop=0.3):
+    """
+    A test particle that passes through the inner encounter region of a planet, and another far from it. The planet's
+    figure can be turned on, and the central body can have a triaxial field, which tumbles with an attitude (cb_field
+    "tumbling") or turns about its spin ("spinning"). Returns the final positions of the two test particles and of the
+    planet, and the central body's attitude.
+    """
+    sim = swiftest.Simulation(
+        simdir=simdir, integrator=integrator, DU="AU", TU="y", MU="Msun", tstop=tstop, dt=dt, tstep_out=tstop,
+        general_relativity=False, rotation=True, verbose=False,
+    )  # fmt: skip
+    cb = {"name": "Sun", "mass": 1.0, "radius": 5e-3, "rh": [0.0, 0.0, 0.0], "vh": [0.0, 0.0, 0.0]}
+    a_planet, radius, near = 1.0, 0.01, np.array([0.025, -0.3, 0.002])
+    if cb_field is not None:
+        c_lm = np.zeros((2, 3, 3))
+        c_lm[0, 0, 0] = 1.0
+        c_lm[0, 2, 0] = -0.05 / np.sqrt(5)
+        c_lm[0, 2, 2] = 0.02
+        cb |= {"radius": 0.1, "c_lm": c_lm, "Ip": [0.3, 0.32, 0.36], "rot": np.degrees(quat_matrix(Q_FLYBY) @ [0.5, 0.0, 20.0])}
+        if cb_field == "tumbling":
+            cb["attitude"] = Q_FLYBY
+        a_planet, radius, near = 0.3, 0.002, np.array([0.006, -0.1, 0.001])
+    sim.add_body(**cb)
+    rp = np.array([a_planet, 0.0, 0.0])
+    vp = np.array([0.0, 2 * np.pi / np.sqrt(a_planet), 0.0])
+    planet = {}
+    if planet_attitude:
+        planet = {"Ip": [0.25, 0.3, 0.4], "attitude": Q_FLYBY, "rot": np.degrees(quat_matrix(Q_FLYBY) @ [0.0, 0.0, 300.0])}
+    sim.add_body(name="Planet", mass=1e-3, radius=radius, rh=rp, vh=vp, **planet)
+    sim.add_body(name="Near", rh=rp + near, vh=vp + [0.0, 2.0, 0.0])
+    sim.add_body(name="Far", rh=[0.0, 0.7 * a_planet, 0.0], vh=[-2 * np.pi / np.sqrt(0.7 * a_planet), 0.0, 0.0])
+    sim.run()
+    data = sim.to_xarray("data")
+    r = np.array([data.rh.sel(name=k).values[-1] for k in ("Near", "Far", "Planet")])
+    q = data.attitude.sel(name="Sun").values[-1] if cb_field == "tumbling" else None
+    return r, q
+
+
+def test_rmvs_test_particles_feel_a_planets_figure_through_an_encounter(tmp_path):
+    """
+    RMVS gives its test particles the figures' pull in every substep, so a particle that passes close to a planet with
+    an attitude follows the path of a step thirty times shorter (the inner substeps), where kicks at the ends of the step
+    would sample the planet's near field only twice.
+    """
+    ref, _ = _flyby(tmp_path / "ref", "whm", 1e-4)
+    without, _ = _flyby(tmp_path / "without", "whm", 1e-4, planet_attitude=False)
+    rmvs, _ = _flyby(tmp_path / "rmvs", "rmvs", 3e-3)
+    effect = np.abs(ref[0] - without[0]).max()
+    assert effect > 1e-3
+    assert np.abs(rmvs[0] - ref[0]).max() < 3e-3 * effect
+
+
+def test_rmvs_follows_a_tumbling_central_body(tmp_path):
+    """
+    A central body with an attitude orients its field by it in the RMVS substeps too: a test particle in an encounter
+    follows the path of a step thirty times shorter, and the planet and the central body's rotation are those of WHM,
+    which RMVS steps them with.
+    """
+    kw = {"planet_attitude": False, "cb_field": "tumbling"}
+    ref, _ = _flyby(tmp_path / "ref", "whm", 1e-5, **kw)
+    whm, q_whm = _flyby(tmp_path / "whm", "whm", 3e-4, **kw)
+    rmvs, q_rmvs = _flyby(tmp_path / "rmvs", "rmvs", 3e-4, **kw)
+    still, _ = _flyby(tmp_path / "still", "whm", 1e-5, planet_attitude=False, cb_field="spinning")
+    assert np.abs(rmvs[0] - ref[0]).max() < 3e-3 * np.abs(ref[0] - still[0]).max()
+    np.testing.assert_array_equal(rmvs[2], whm[2])
+    np.testing.assert_array_equal(q_rmvs, q_whm)
 
 
 # --- Spherical harmonic fields of bodies with an attitude (#291) ---
@@ -580,9 +653,12 @@ def test_a_field_turned_about_its_pole_with_the_body_is_the_same(tmp_path):
     assert np.abs(c.rh.sel(name="Other").values - a.rh.sel(name="Other").values).max() > 1e-9
 
 
-@pytest.mark.parametrize("integrator", ["whm", "symba"])
+@pytest.mark.parametrize("integrator", ["whm", "rmvs", "helio", "symba", "tu4", "ias15"])
 def test_a_high_degree_field_conserves_angular_momentum_and_energy(tmp_path, integrator):
-    """The terms of degree 3 and up keep the total angular momentum to round-off, and their potential is in the energy."""
+    """
+    The terms of degree 3 and up keep the total angular momentum to round-off, and their potential is in the energy, whose
+    error is of second order (TU4 mixes in its own fourth-order error).
+    """
     errors = []
     for dt in (0.004, 0.002):
         cons = _massive_tumbler_sim(tmp_path / f"dt{dt}", integrator, dt, c_lm=_high_degree_field()).conservation
@@ -591,7 +667,7 @@ def test_a_high_degree_field_conserves_angular_momentum_and_energy(tmp_path, int
         E = np.asarray(cons["TE"])
         errors.append(np.abs(E - E[0]).max() / abs(E[0]))
     assert errors[1] < 1e-7
-    assert 3.5 < errors[0] / errors[1] < 4.5
+    assert 3.5 < errors[0] / errors[1] < 17.0
 
 
 def test_a_restart_with_a_field_is_exact(tmp_path):
@@ -608,7 +684,7 @@ def test_a_restart_with_a_field_is_exact(tmp_path):
 # --- Figures that respond to their spin and the tides (#291) ---
 
 def _responding_moon_sim(simdir, dt=0.005, tstop=2.0, mass=1e-6, radius=1e-3, relaxation_time=None, c_lm=None, modes=None,
-                         **kwargs):  # fmt: skip
+                         integrator="whm", **kwargs):  # fmt: skip
     """
     A moon in a circular orbit spinning at twice its mean motion about the orbit normal, with a spherical frozen figure
     and the fluid Love number of a uniform body. Its relaxation time defaults to the one that maximizes the tidal torque.
@@ -617,7 +693,7 @@ def _responding_moon_sim(simdir, dt=0.005, tstop=2.0, mass=1e-6, radius=1e-3, re
     """
     sim = swiftest.Simulation(
         simdir=simdir,
-        integrator="whm",
+        integrator=integrator,
         DU="AU",
         TU="y",
         MU="Msun",
@@ -666,14 +742,15 @@ def test_a_fluid_figure_takes_the_shape_of_its_spin_and_tides(tmp_path):
     assert np.abs(w - w[0]).max() < 1e-10 * w[0]
 
 
-def test_tidal_despinning_of_a_maxwell_body(tmp_path):
+@pytest.mark.parametrize("integrator", ["whm", "rmvs", "helio", "symba", "tu4", "ias15"])
+def test_tidal_despinning_of_a_maxwell_body(tmp_path, integrator):
     """
     The spin of a Maxwell body in a circular orbit slows at the rate of the secular torque of Correia et al. (2014, Eq. 41),
     -K tau w / (1 + tau^2 w^2) with w = 2 (Omega - n). The flattening of the spin relaxes as it slows, so the polar moment
     C falls with it and the rate is that torque over C + Omega dC/dOmega.
     """
     mass, radius = 1e-6, 1e-3
-    sim = _responding_moon_sim(tmp_path)
+    sim = _responding_moon_sim(tmp_path, integrator=integrator)
     moon = sim.to_xarray("data").sel(name="Moon")
     t = moon.time.values
     spin = np.radians(moon.rot.values[:, 2])
@@ -688,7 +765,8 @@ def test_tidal_despinning_of_a_maxwell_body(tmp_path):
     assert rate == pytest.approx(torque / (polar + spin[late].mean() * dpolar), rel=2e-3)
 
 
-def test_the_response_keeps_angular_momentum_and_books_its_work_to_the_tides(tmp_path):
+@pytest.mark.parametrize("integrator", ["whm", "rmvs", "helio", "symba", "tu4", "ias15"])
+def test_the_response_keeps_angular_momentum_and_books_its_work_to_the_tides(tmp_path, integrator):
     """
     The figure deforms at a fixed spin angular momentum, so the total angular momentum is kept to round-off while the
     spin gives some of it to the orbit. The work done on the figure is booked to the tides to second order in the step,
@@ -696,7 +774,7 @@ def test_the_response_keeps_angular_momentum_and_books_its_work_to_the_tides(tmp
     """
     left = []
     for dt in (0.005, 0.0025):
-        sim = _responding_moon_sim(tmp_path / f"dt{dt}", dt=dt, mass=1e-3, radius=1e-2)
+        sim = _responding_moon_sim(tmp_path / f"dt{dt}", dt=dt, mass=1e-3, radius=1e-2, integrator=integrator)
         cons = sim.conservation
         L = sum(np.column_stack([np.asarray(cons[n][c]) for c in "xyz"]) for n in ("L_orbit", "L_rot"))
         lrot = np.column_stack([np.asarray(cons["L_rot"][c]) for c in "xyz"])
@@ -720,9 +798,10 @@ def test_the_old_tides_leave_a_figure_that_responds_alone(tmp_path):
     np.testing.assert_array_equal(b.rh.values, a.rh.values)
 
 
-def test_a_restart_with_a_figure_that_responds_is_exact(tmp_path):
+@pytest.mark.parametrize("integrator", ["whm", "rmvs", "helio", "symba", "tu4", "ias15"])
+def test_a_restart_with_a_figure_that_responds_is_exact(tmp_path, integrator):
     """The relaxing part of the deformation and the equilibrium it relaxes to are saved, and a restart takes the same steps."""
-    full = _responding_moon_sim(tmp_path / "full", tstop=1.0)
+    full = _responding_moon_sim(tmp_path / "full", tstop=1.0, integrator=integrator)
     restart = swiftest.Simulation(simdir=tmp_path / "full", read_data=True, verbose=False)
     restart.run(restart_from=5)
     a = full.to_xarray("data")
@@ -942,13 +1021,13 @@ def test_a_figure_that_starts_in_its_steady_state_stays_there(tmp_path):
     assert np.abs(Ip - Ip[0]).max() < 1e-2 * gap
 
 
-def _core_moon_sim(simdir, tstop=1.0, core_rot=None, core_friction=2.0, **kwargs):
+def _core_moon_sim(simdir, tstop=1.0, core_rot=None, core_friction=2.0, integrator="whm", **kwargs):
     """
     An axisymmetric moon in a circular orbit spinning about its polar axis at twice its mean motion, whose figure responds
     weakly, with a fluid core of a tenth of its moment of inertia coupled to the mantle by friction.
     """
     sim = swiftest.Simulation(
-        simdir=simdir, integrator="whm", DU="AU", TU="y", MU="Msun", tstop=tstop, dt=0.002, tstep_out=0.05,
+        simdir=simdir, integrator=integrator, DU="AU", TU="y", MU="Msun", tstop=tstop, dt=0.002, tstep_out=0.05,
         general_relativity=False, rotation=True, compute_conservation_values=True, verbose=False, **kwargs,
     )  # fmt: skip
     mass, radius = 1e-6, 1e-3
@@ -963,13 +1042,14 @@ def _core_moon_sim(simdir, tstop=1.0, core_rot=None, core_friction=2.0, **kwargs
     return sim, n
 
 
-def test_a_fluid_core_spins_up_with_the_mantle_by_friction(tmp_path):
+@pytest.mark.parametrize("integrator", ["whm", "rmvs", "helio", "symba", "tu4", "ias15"])
+def test_a_fluid_core_spins_up_with_the_mantle_by_friction(tmp_path, integrator):
     """
     A core at rest inside a mantle spinning about its polar axis takes up the spin by the friction at their boundary
     (Ragazzo et al. 2022, Eq. 3.19): the difference of their angular velocities decays at the rate k_c (1 / I_m + 1 / c),
     while the total angular momentum, I_m w_m + c w_c, stays the same.
     """
-    sim, n = _core_moon_sim(tmp_path, core_rot=[0.0, 0.0, 0.0])
+    sim, n = _core_moon_sim(tmp_path, core_rot=[0.0, 0.0, 0.0], integrator=integrator)
     moon = sim.to_xarray("data").sel(name="Moon")
     t = moon.time.values
     wm = moon.rot.values[:, 2]
@@ -983,9 +1063,10 @@ def test_a_fluid_core_spins_up_with_the_mantle_by_friction(tmp_path):
     np.testing.assert_allclose(total, total[0], rtol=1e-5)
 
 
-def test_the_friction_of_a_core_keeps_angular_momentum_and_books_its_energy_to_the_tides(tmp_path):
+@pytest.mark.parametrize("integrator", ["whm", "rmvs", "helio", "symba", "tu4", "ias15"])
+def test_the_friction_of_a_core_keeps_angular_momentum_and_books_its_energy_to_the_tides(tmp_path, integrator):
     """The friction exchanges angular momentum within the body and dissipates the energy of their differential rotation."""
-    sim, n = _core_moon_sim(tmp_path, core_rot=[0.0, 0.0, 0.0])
+    sim, n = _core_moon_sim(tmp_path, core_rot=[0.0, 0.0, 0.0], integrator=integrator)
     cons = sim.conservation
     L = sum(np.column_stack([np.asarray(cons[name][c]) for c in "xyz"]) for name in ("L_orbit", "L_rot"))
     assert np.abs(L - L[0]).max() < 1e-12 * np.linalg.norm(L[0])
@@ -997,9 +1078,10 @@ def test_the_friction_of_a_core_keeps_angular_momentum_and_books_its_energy_to_t
     assert abs(np.asarray(cons["dE_numerical"])[-1]) < 1e-4 * lost
 
 
-def test_a_restart_with_a_fluid_core_is_exact(tmp_path):
+@pytest.mark.parametrize("integrator", ["whm", "rmvs", "helio", "symba", "tu4", "ias15"])
+def test_a_restart_with_a_fluid_core_is_exact(tmp_path, integrator):
     """The angular velocity of the core is saved with each frame, and a restart takes the same steps."""
-    full, _ = _core_moon_sim(tmp_path / "full", core_rot=[0.0, 0.0, 0.0], tstop=0.5)
+    full, _ = _core_moon_sim(tmp_path / "full", core_rot=[0.0, 0.0, 0.0], tstop=0.5, integrator=integrator)
     restart = swiftest.Simulation(simdir=tmp_path / "full", read_data=True, verbose=False)
     restart.run(restart_from=4)
     a = full.to_xarray("data")
@@ -1080,7 +1162,7 @@ def test_a_central_body_starts_with_its_observed_figure(tmp_path):
     assert float(np.nan_to_num(primary.j2rp2.values[0])) == 0.0
 
 
-@pytest.mark.parametrize("integrator", ["whm", "helio", "symba", "tu4"])
+@pytest.mark.parametrize("integrator", ["whm", "rmvs", "helio", "symba", "tu4", "ias15"])
 def test_tidal_despinning_of_a_maxwell_central_body(tmp_path, integrator):
     """
     A satellite despins its central body at the rate of the secular torque of Correia et al. (2014, Eq. 41), whatever the
@@ -1105,7 +1187,7 @@ def test_tidal_despinning_of_a_maxwell_central_body(tmp_path, integrator):
     assert rate == pytest.approx(torque / (polar + spin[late].mean() * dpolar), rel=1e-3)
 
 
-@pytest.mark.parametrize("integrator", ["whm", "helio"])
+@pytest.mark.parametrize("integrator", ["whm", "rmvs", "helio", "ias15"])
 def test_a_central_body_that_responds_keeps_angular_momentum_and_books_its_work(tmp_path, integrator):
     """
     The central body's figure deforms at a fixed spin angular momentum, so the total is kept to round-off as its spin
@@ -1128,7 +1210,7 @@ def test_a_central_body_that_responds_keeps_angular_momentum_and_books_its_work(
     assert 3.0 < left[0] / left[1] < 5.0
 
 
-@pytest.mark.parametrize("integrator", ["whm", "helio"])
+@pytest.mark.parametrize("integrator", ["whm", "rmvs", "helio", "ias15"])
 def test_a_restart_with_a_central_body_that_responds_is_exact(tmp_path, integrator):
     """The central body's deformation is saved with each frame, and a restart takes the same steps."""
     full = _responding_primary_sim(tmp_path / "full", integrator, tstop=1.0)
