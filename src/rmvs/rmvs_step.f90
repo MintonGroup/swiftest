@@ -510,6 +510,13 @@ contains
                      cbenci%Ip(:) = cb%Ip(:)
                      cbenci%L0(:) = cb%L0(:)
                      cbenci%dL(:) = cb%dL(:)
+                     cbenci%ldrift = cb%ldrift
+                     cbenci%drift_Ip(:) = cb%drift_Ip(:)
+                     cbenci%drift_mu = cb%drift_mu
+                     cbenci%drift_kspin = cb%drift_kspin
+                     cbenci%drift_spin_eq(:) = cb%drift_spin_eq(:)
+                     cbenci%turn_dt = cb%turn_dt
+                     cbenci%drift_principal(:) = cb%drift_principal(:)
                   end if
                end if
                ! The test particles feel the figures of the massive bodies in each inner substep (rmvs_kick_getacch_tp)

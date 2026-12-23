@@ -378,7 +378,7 @@ contains
       end if
       ! The deformation of a central body whose figure responds, as the massive bodies' "deformation" (NaN if it does not)
       if (param%lfigure_response) then
-         c = c + 1; call schema%set_col(c, "cb_deformation", v3_type, 6 * (param%nfigure_mode + 1))
+         c = c + 1; call schema%set_col(c, "cb_deformation", v3_type, figure_deformation_size(param%nfigure_mode))
       end if
       ! The angular velocity of the fluid core of the central body, as the massive bodies' "core_rot" (NaN if it has none)
       if (param%lfigure_core) then
@@ -1030,9 +1030,9 @@ contains
          c = c + 1; call schema%set_col(c, "attitude", v3_type, 4)
       end if
       ! The deformation of the figures that respond: the equilibrium response E, then each relaxation mode X_i, each as xx,
-      ! yy, zz, xy, xz, yz (figure_deformation; NaN for the others)
+      ! yy, zz, xy, xz, yz, then the spin E was taken at (figure_deformation; NaN for the others)
       if (param%lfigure_response) then
-         c = c + 1; call schema%set_col(c, "deformation", v3_type, 6 * (param%nfigure_mode + 1))
+         c = c + 1; call schema%set_col(c, "deformation", v3_type, figure_deformation_size(param%nfigure_mode))
       end if
       ! The angular velocity of the fluid core of a body whose figure responds, in the inertial frame (NaN for none)
       if (param%lfigure_core) then
@@ -1488,15 +1488,27 @@ contains
    end function figure_mode_count
 
 
+   pure integer(I4B) function figure_deformation_size(nmode) result(n)
+      !! author: David A. Minton
+      !!
+      !! The number of components of the deformation of a figure as the frames save it (figure_deformation), for nmode modes
+      implicit none
+      integer(I4B), intent(in) :: nmode !! Number of modes the columns hold
+
+      n = 6 * (nmode + 1) + NDIM
+   end function figure_deformation_size
+
+
    pure function figure_deformation(fig, nmode) result(v)
       !! author: David A. Minton
       !!
       !! The deformation of a figure that responds as the frames save it: its equilibrium response E and then each of its
-      !! relaxation modes X_i, six components (tensor_six) apiece, padded with NaN to nmode modes
+      !! relaxation modes X_i, six components (tensor_six) apiece, padded with NaN to nmode modes, and last the angular
+      !! velocity E was taken at (spin_eq), which the kicks take the change of its instantaneous part from
       implicit none
       type(swiftest_figure), intent(in) :: fig   !! The figure
       integer(I4B),          intent(in) :: nmode !! Number of modes the columns hold
-      real(DP), dimension(6 * (nmode + 1)) :: v
+      real(DP), dimension(figure_deformation_size(nmode)) :: v
       integer(I4B) :: i
 
       v(:) = ieee_value(0.0_DP, IEEE_QUIET_NAN)
@@ -1504,6 +1516,7 @@ contains
       do i = 1, size(fig%viscous, 3)
          v(6 * i + 1:6 * i + 6) = tensor_six(fig%viscous(:, :, i))
       end do
+      if (fig%lspin_eq) v(size(v) - NDIM + 1:) = fig%spin_eq(:)
    end function figure_deformation
 
 
@@ -1511,7 +1524,8 @@ contains
       !! author: David A. Minton
       !!
       !! Restores the deformation of a figure from the components that figure_deformation saved, which a restart continues.
-      !! Leaves it to start afresh if they do not hold all of its modes.
+      !! Leaves it to start afresh if they do not hold all of its modes. Frames written before the spin of E was saved hold
+      !! six components per tensor and no more; their spin is then taken as the body's own at the start.
       implicit none
       type(swiftest_figure),  intent(inout) :: fig !! The figure
       real(DP), dimension(:), intent(in)    :: v   !! Saved components
@@ -1526,6 +1540,12 @@ contains
          fig%viscous(:, :, i) = tensor_nine(v(6 * i + 1:6 * i + 6))
       end do
       fig%lviscous = .true.
+      if (mod(size(v), 6) == NDIM) then
+         if (.not. any(ieee_is_nan(v(size(v) - NDIM + 1:)))) then
+            fig%spin_eq(:) = v(size(v) - NDIM + 1:)
+            fig%lspin_eq = .true.
+         end if
+      end if
    end subroutine set_figure_deformation
 
 
@@ -2960,7 +2980,7 @@ contains
          allocate(f_cb_Ip(NDIM, nf), f_cb_rot(NDIM, nf), f_cb_rotphase(nf), f_cb_L0(NDIM, nf), f_cb_dL(NDIM, nf), f_cb_dLmag(nf))
       end if
       if (param%lrigid_rotation) allocate(f_cb_att(4, nf))
-      if (param%lfigure_response) allocate(f_cb_def(6 * (param%nfigure_mode + 1), nf))
+      if (param%lfigure_response) allocate(f_cb_def(figure_deformation_size(param%nfigure_mode), nf))
       if (param%lfigure_core) allocate(f_cb_core(NDIM, nf))
       if (param%lenergy) then
          allocate(f_ke_orb(nf), f_ke_rot(nf), f_pe(nf), f_be(nf), f_te(nf), f_peext(nf), f_denum(nf), f_demod(nf))
@@ -2987,7 +3007,7 @@ contains
          end if
          if (param%lrotation) allocate(p_Ip(NDIM, tot_pl), p_rot(NDIM, tot_pl))
          if (param%lrigid_rotation) allocate(p_att(4, tot_pl))
-         if (param%lfigure_response) allocate(p_def(6 * (param%nfigure_mode + 1), tot_pl))
+         if (param%lfigure_response) allocate(p_def(figure_deformation_size(param%nfigure_mode), tot_pl))
          if (param%lfigure_core) allocate(p_core(NDIM, tot_pl))
          if (ltherm) allocate(p_therm(THERMAL_U - 1 + param%yarkovsky_nlayer, tot_pl))
       end if
@@ -5154,7 +5174,7 @@ contains
          if (npl > 0) then
             pl_path = join_path(dataset_dir, "pl_states.arrows")
             if (param%lfigure_response) then
-               allocate(deform_buf(6 * (param%nfigure_mode + 1), npl), core_buf(NDIM, npl))
+               allocate(deform_buf(figure_deformation_size(param%nfigure_mode), npl), core_buf(NDIM, npl))
                call read_pl_slice(pl_path, pl_off, npl, pl, param, lpseudo_pl, deform_buf, core_buf)
                ! The saved deformations of the figures, which a restart continues
                call swiftest_figure_index_build(self)

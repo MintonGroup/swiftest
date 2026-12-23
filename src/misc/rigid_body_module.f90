@@ -32,7 +32,9 @@ module rigid_body
    public :: rigid_body_free_flow, rigid_body_core_friction, rigid_body_quat_to_matrix, rigid_body_matrix_to_quat, rigid_body_quat_mul, &
              rigid_body_axis_quat, rigid_body_momentum_energy, rigid_body_has_attitude, rigid_body_inertia, &
              rigid_body_figure_field, rigid_body_figure_potential, rigid_body_principal_matrix, rigid_body_free_flow_framed, &
-             rigid_body_stokes_inertia, rigid_body_inertia_stokes, rigid_body_principal_axes
+             rigid_body_stokes_inertia, rigid_body_inertia_stokes, rigid_body_principal_axes, rigid_body_free_flow_momentum, &
+             rigid_body_spin_moment, &
+             rigid_body_tensor_pull
 
 contains
 
@@ -151,6 +153,105 @@ contains
 
       return
    end subroutine rigid_body_free_flow_framed
+
+
+   pure subroutine rigid_body_free_flow_momentum(Ip, pq, q, L, dt, mu, kspin)
+      !! author: David A. Minton
+      !!
+      !! The torque-free flow (rigid_body_free_flow_framed) of a body with the angular momentum L, in the moments Ip, whose
+      !! principal frame has the attitude pq in the body frame, plus the moment m = mu + kspin w^2 in every direction. L is
+      !! kept, and the angular velocity w is that of L in those moments, so a body can turn in moments other than those of
+      !! its whole figure (swiftest_figure_drift_frame). The moment m is that of a part that follows the spin w, so it is
+      !! found from L, the solution of m = mu + kspin |w|^2 with w_i = L_i / (Ip_i + m) by Newton's method.
+      implicit none
+      ! Arguments
+      real(DP), dimension(3), intent(in)    :: Ip    !! Principal moments of inertia, per $m R^2$
+      real(DP), dimension(4), intent(in)    :: pq    !! Quaternion of the principal frame in the body frame, or zero
+      real(DP), dimension(4), intent(inout) :: q     !! Attitude quaternion of the body frame
+      real(DP), dimension(3), intent(in)    :: L     !! Angular momentum per $m R^2$, inertial frame
+      real(DP),               intent(in)    :: dt    !! Time step
+      real(DP),               intent(in)    :: mu    !! The part of the added moment that does not follow the spin
+      real(DP),               intent(in)    :: kspin !! The added moment per square of the spin
+      ! Internals
+      real(DP), dimension(3,3) :: a
+      real(DP), dimension(3)   :: w, lp, im
+
+      a = rigid_body_principal_matrix(q, pq)
+      lp(:) = matmul(L, a)
+      im(:) = Ip(:) + rigid_body_spin_moment(Ip, lp, mu, kspin)
+      w(:) = lp(:) / im(:)
+      call rigid_body_free_flow_framed(im, pq, q, w, dt)
+
+      return
+   end subroutine rigid_body_free_flow_momentum
+
+
+   pure real(DP) function rigid_body_spin_moment(Ip, lp, mu, kspin) result(m)
+      !! author: David A. Minton
+      !!
+      !! The moment m = mu + kspin w^2, added in every direction to the principal moments Ip, of a part that follows the
+      !! spin w of a body whose angular momentum is lp in the principal frame: the solution of m = mu + kspin |w|^2 with
+      !! w_i = lp_i / (Ip_i + m), by Newton's method (rigid_body_free_flow_momentum)
+      implicit none
+      real(DP), dimension(3), intent(in) :: Ip    !! Principal moments of inertia, per $m R^2$
+      real(DP), dimension(3), intent(in) :: lp    !! Angular momentum per $m R^2$, principal frame
+      real(DP),               intent(in) :: mu    !! The part of the moment that does not follow the spin
+      real(DP),               intent(in) :: kspin !! The moment per square of the spin
+      integer(I4B), parameter :: MAXITER = 20
+         !! Most Newton steps
+      real(DP), parameter :: TOL = 4 * epsilon(1.0_DP)
+         !! Change of the moment, relative to the moments, that ends the iteration
+      real(DP), dimension(3) :: im
+      real(DP)               :: dm
+      integer(I4B)           :: iter
+
+      m = mu + kspin * sum((lp(:) / (Ip(:) + mu))**2)
+      if (kspin == 0.0_DP) return
+      do iter = 1, MAXITER
+         im(:) = Ip(:) + m
+         dm = (m - mu - kspin * sum((lp(:) / im(:))**2)) / (1 + 2 * kspin * sum(lp(:)**2 / im(:)**3))
+         m = m - dm
+         if (abs(dm) <= TOL * maxval(Ip)) exit
+      end do
+   end function rigid_body_spin_moment
+
+
+   pure subroutine rigid_body_tensor_pull(gmr2, inertia, d, wt, acc, torque, mask)
+      !! author: David A. Minton
+      !!
+      !! The pull of the degree-2 field of an inertia tensor (rigid_body_figure_field) on point masses at d relative to the
+      !! body, and their torque on it, $-\sum_k w_k \, \mathbf{d}_k \times \mathbf{a}_k$. The field is linear in the
+      !! tensor, so this also gives the change of the pull and the torque with a change of the tensor. With the weights the
+      !! masses of the points, the torque is that on the body; with them per $m R^2$, it is per $m R^2$.
+      implicit none
+      ! Arguments
+      real(DP),                 intent(in)  :: gmr2    !! $G m R^2$ of the body
+      real(DP), dimension(3,3), intent(in)  :: inertia !! Inertia tensor per $m R^2$, inertial frame
+      real(DP), dimension(:,:), intent(in)  :: d       !! Positions of the points relative to the body
+      real(DP), dimension(:),   intent(in)  :: wt      !! Their weights in the torque
+      real(DP), dimension(:,:), intent(out) :: acc     !! Accelerations of the points (zero for those not in mask)
+      real(DP), dimension(3),   intent(out) :: torque  !! Torque on the body
+      logical,  dimension(:),   intent(in), optional :: mask !! Points that pull (default all)
+      ! Internals
+      integer(I4B) :: k
+      real(DP), dimension(3) :: dk, f
+
+      torque(:) = 0.0_DP
+      do k = 1, size(d, 2)
+         acc(:, k) = 0.0_DP
+         if (present(mask)) then
+            if (.not. mask(k)) cycle
+         end if
+         dk(:) = d(:, k)
+         f(:) = rigid_body_figure_field(inertia, dk)
+         acc(:, k) = gmr2 * f(:)
+         torque(1) = torque(1) - wt(k) * (d(2, k) * acc(3, k) - d(3, k) * acc(2, k))
+         torque(2) = torque(2) - wt(k) * (d(3, k) * acc(1, k) - d(1, k) * acc(3, k))
+         torque(3) = torque(3) - wt(k) * (d(1, k) * acc(2, k) - d(2, k) * acc(1, k))
+      end do
+
+      return
+   end subroutine rigid_body_tensor_pull
 
 
    pure function rigid_body_stokes_inertia(c2) result(inertia)

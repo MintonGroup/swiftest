@@ -163,7 +163,9 @@ contains
       !! Free rigid-body rotation over dt of the massive bodies that have an attitude (pl%attitude nonzero): the exact torque-free
       !! flow (rigid_body_free_flow), the drift of the Lie-Poisson splitting whose kicks are the torques. pl%rot is the
       !! angular velocity in the inertial frame, which the flow takes into the principal frame and back. Bodies without an
-      !! attitude are untouched.
+      !! attitude are untouched. A figure with an instantaneous part turns in its drift frame instead
+      !! (swiftest_figure_drift_frame), with its angular momentum, and its angular velocity is then that of the angular
+      !! momentum in its whole figure.
       implicit none
       ! Internals
       integer(I4B)              :: i, k
@@ -179,7 +181,7 @@ contains
             if (.not. rigid_body_has_attitude(pl%attitude(:, i), pl%Ip(:, i))) cycle
             k = self%figure_index(pl%id(i))
             if (k > 0) then
-               if (self%figures(k)%core_inertia > 0.0_DP) then
+               if ((self%figures(k)%core_inertia > 0.0_DP) .or. self%figures(k)%ldrift) then
                   call drift_with_core(i, self%figures(k))
                   cycle
                end if
@@ -198,10 +200,11 @@ contains
    contains
 
       subroutine drift_with_core(i, fig)
-         !! The drift of a body with a fluid core: the friction at the core-mantle boundary over half the step
-         !! (rigid_body_core_friction), the free rotation of the mantle, whose moments are those of the body less the
+         !! The drift of a body with a figure: with a fluid core, the friction at the core-mantle boundary over half the
+         !! step (rigid_body_core_friction), the free rotation of the mantle, whose moments are those of the body less the
          !! core's, while the core keeps its angular velocity, and the friction over the other half. The energy the
-         !! friction takes is booked to the tides.
+         !! friction takes is booked to the tides. The mantle turns in the drift frame of a figure with an instantaneous
+         !! part (mantle_flow).
          implicit none
          integer(I4B),          intent(in)    :: i   !! Index of the massive body
          type(swiftest_figure), intent(inout) :: fig !! Its figure
@@ -215,10 +218,16 @@ contains
             a = rigid_body_principal_matrix(pl%attitude(:, i), fig%principal)
             w = matmul(pl%rot(:, i), a) * DEG2RAD
             wc = matmul(fig%core_rot(:), a) * DEG2RAD
+            if (fig%core_inertia <= 0.0_DP) then
+               call mantle_flow(i, fig, Im, w)
+               a = rigid_body_principal_matrix(pl%attitude(:, i), fig%principal)
+               pl%rot(:, i) = matmul(a, w) * RAD2DEG
+               return
+            end if
             ke0 = dot_product(w, Im * w) + fig%core_inertia * dot_product(wc, wc)
             call rigid_body_core_friction(Im, fig%core_inertia, fig%core_friction, w, wc, dt / 2)
             fig%core_rot(:) = matmul(a, wc) * RAD2DEG
-            call rigid_body_free_flow_framed(Im, fig%principal, pl%attitude(:, i), w, dt)
+            call mantle_flow(i, fig, Im, w)
             a = rigid_body_principal_matrix(pl%attitude(:, i), fig%principal)
             wc = matmul(fig%core_rot(:), a) * DEG2RAD
             call rigid_body_core_friction(Im, fig%core_inertia, fig%core_friction, w, wc, dt / 2)
@@ -230,6 +239,34 @@ contains
             if (id_tides > 0) call self%book_ledger(id_tides, dE=0.5_DP * pl%mass(i) * pl%radius(i)**2 * (ke1 - ke0))
          end associate
       end subroutine drift_with_core
+
+
+      subroutine mantle_flow(i, fig, Im, w)
+         !! The free rotation over dt of the mantle of body i, with the moments Im and the angular velocity w in the
+         !! principal frame of its figure, which it leaves in the principal frame at the new attitude: in that frame, or with
+         !! its angular momentum in the drift frame of a figure with an instantaneous part (swiftest_figure_drift_frame)
+         implicit none
+         integer(I4B),              intent(in)    :: i   !! Index of the massive body
+         type(swiftest_figure),     intent(in)    :: fig !! Its figure
+         real(DP), dimension(NDIM), intent(in)    :: Im  !! Moments of its mantle
+         real(DP), dimension(NDIM), intent(inout) :: w   !! Angular velocity of its mantle, principal frame
+         real(DP), dimension(NDIM) :: L
+         real(DP), dimension(3,3)  :: a
+
+         associate(pl => self%pl)
+            if (.not. fig%ldrift) then
+               call rigid_body_free_flow_framed(Im, fig%principal, pl%attitude(:, i), w, dt)
+               return
+            end if
+            a = rigid_body_principal_matrix(pl%attitude(:, i), fig%principal)
+            L(:) = Im * w
+            L(:) = matmul(a, L)
+            call rigid_body_free_flow_momentum(fig%lag_moments - fig%core_inertia, fig%drift_principal, &
+                                               pl%attitude(:, i), L, dt, fig%drift_mu, fig%drift_kspin)
+            a = rigid_body_principal_matrix(pl%attitude(:, i), fig%principal)
+            w(:) = matmul(L, a) / Im(:)
+         end associate
+      end subroutine mantle_flow
 
    end procedure swiftest_spin_rigid_drift
 

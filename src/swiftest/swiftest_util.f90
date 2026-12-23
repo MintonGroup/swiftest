@@ -1466,7 +1466,15 @@ contains
                ! turned, so its whole spin energy is here and none is left out (see swiftest_nbody_system%ke_rot_cb0)
                nbody_system%ke_rot_cb0 = 0.0_DP
                rigid_a = rigid_body_principal_matrix(cb%attitude, cb%principal)
-               rigid_w = matmul(transpose(rigid_a), cb%rot(:)) * DEG2RAD
+               if (cb%ldrift) then
+                  ! A figure with an instantaneous part spins with the angular velocity whose instantaneous part follows it
+                  ! (swiftest_obl_set_cb_rot), but its energy is that of its tensor as it is, whose changes the tides book
+                  ! (swiftest_figure_deform_cb): the angular velocity of its angular momentum in that tensor
+                  rigid_w = (cb%L0(:) + cb%dL(:)) / (cb%mass * cb%radius**2) - cb%core_inertia * cb%core_rot(:) * DEG2RAD
+                  rigid_w = matmul(rigid_w, rigid_a) / (cb%Ip(:) - cb%core_inertia)
+               else
+                  rigid_w = matmul(transpose(rigid_a), cb%rot(:)) * DEG2RAD
+               end if
                ! A fluid core turns on its own, as in the massive bodies below
                call rigid_body_momentum_energy(rigid_a, cb%Ip - cb%core_inertia, rigid_w, Lcbrot, kerotcb)
                if (cb%core_inertia > 0.0_DP) then
@@ -3970,6 +3978,8 @@ contains
             snapshot%figures(i)%core_inertia = nbody_system%figures(i)%core_inertia
             snapshot%figures(i)%core_rot(:) = nbody_system%figures(i)%core_rot(:)
             snapshot%figures(i)%equilibrium(:,:) = nbody_system%figures(i)%equilibrium(:,:)
+            snapshot%figures(i)%spin_eq(:) = nbody_system%figures(i)%spin_eq(:)
+            snapshot%figures(i)%lspin_eq = nbody_system%figures(i)%lspin_eq
          end do
       end if
       if (allocated(nbody_system%figure_of_id)) allocate(snapshot%figure_of_id, source=nbody_system%figure_of_id)

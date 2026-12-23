@@ -867,7 +867,7 @@ def test_the_output_gives_back_the_figures(tmp_path):
     np.testing.assert_allclose(frozen, frozen.T, rtol=0, atol=0)
     assert np.isnan(data.frozen_inertia.sel(name="Primary").values).all()
     deformation = moon.deformation.values
-    assert deformation.shape == (moon.sizes["time"], 12)
+    assert deformation.shape == (moon.sizes["time"], 15)
     assert np.isfinite(deformation).all()
     assert np.isnan(data.deformation.sel(name="Primary").values).all()
 
@@ -945,10 +945,10 @@ def test_figures_with_different_numbers_of_modes_are_saved_and_restart_exactly(t
     np.testing.assert_array_equal(data.k2_mode.sel(name="Moon").values, [1.5, np.nan, np.nan])
     assert data.k2_fluid.sel(name="Primary").item() == pytest.approx(1.52, rel=1e-15)
     deformation = data.deformation
-    assert deformation.sizes["deformation_component"] == 24
+    assert deformation.sizes["deformation_component"] == 27
     assert np.isfinite(deformation.sel(name="Primary").values).all()
     moon = deformation.sel(name="Moon").values
-    assert np.isfinite(moon[:, :12]).all() and np.isnan(moon[:, 12:]).all()
+    assert np.isfinite(moon[:, :12]).all() and np.isnan(moon[:, 12:24]).all() and np.isfinite(moon[:, 24:]).all()
     restart = swiftest.Simulation(simdir=tmp_path, read_data=True, verbose=False)
     restart.run(restart_from=5)
     b = restart.to_xarray("data")

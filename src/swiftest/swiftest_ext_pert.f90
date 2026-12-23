@@ -520,7 +520,9 @@ contains
       !! (nbody_system%lext_pert_spin_in_orbits) the spin steps leave it out.
       !!
       !! The torque depends on the spin's axis, so the turn is the implicit midpoint rule, L1 = L0 + dt torque(S_mid) with
-      !! S_mid the spin of (L0 + L1) / 2, which the same turn with -dt undoes exactly (see swiftest_obl_kick_cb_spin).
+      !! S_mid the spin of (L0 + L1) / 2, which the same turn with -dt undoes exactly (see swiftest_obl_kick_cb_spin). The
+      !! figure of a central body with an attitude turns with it, so only an instantaneous part of its response, which follows
+      !! the spin, makes the torque depend on it (swiftest_figure_cb_kick_midpoint).
       implicit none
       ! Arguments
       class(swiftest_nbody_system), target, intent(inout) :: nbody_system
@@ -539,7 +541,8 @@ contains
       integer(I4B) :: iter
       real(DP) :: lscale
       real(DP), dimension(NDIM) :: torque, dL0, dLmid, dLnew
-      logical :: lactive, lrigid
+      real(DP), dimension(3,3) :: dtensor
+      logical :: lactive, lrigid, lchange
       real(DP), dimension(:,:), allocatable :: rp
 
       if (.not. allocated(nbody_system%ext_pert)) return
@@ -561,6 +564,10 @@ contains
                                           lactive, rp)
          if (.not. lactive) return
          if (lrigid) then
+            ! The instantaneous part of a figure that responds follows the spin, so the torque is that at the spin in the
+            ! middle of the turn (swiftest_figure_cb_kick_midpoint)
+            dLnew(:) = 0.0_DP
+            call swiftest_figure_cb_kick_midpoint(nbody_system, param, dt, .false., rp, dLnew, torque, dtensor, lchange)
             call swiftest_ext_pert_apply_torque_cb(nbody_system, param, torque, dt)
             return
          end if

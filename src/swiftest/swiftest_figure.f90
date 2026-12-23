@@ -20,9 +20,10 @@ submodule (swiftest) s_swiftest_figure
    real(DP), dimension(:,:), allocatable, save :: figure_acc_sum, figure_rel, figure_acc, figure_sh, figure_rel_tp, figure_acc_tp, &
                                                   figure_sh_tp, figure_acc_tp_sum, figure_torque, figure_torque_ext
    logical,  dimension(:),   allocatable, save :: figure_mask
+   real(DP), dimension(:),   allocatable, save :: figure_wt
    ! Work arrays of the perturbers and the bodies that raise tides on a figure, kept between calls for the same reason
-   real(DP), dimension(:,:), allocatable, save :: work_rpert, work_vpert, work_d, work_v
-   real(DP), dimension(:),   allocatable, save :: work_gsrc
+   real(DP), dimension(:,:), allocatable, save :: work_rpert, work_vpert, work_d, work_v, work_acc
+   real(DP), dimension(:),   allocatable, save :: work_gsrc, work_wt
 
    type :: spinning_target
       !! The target of the relaxation modes of a figure that spins uniformly over a step (spinning_target_of)
@@ -42,6 +43,8 @@ contains
       !! total angular momentum, orbital and spin, exactly: it is a kick of the Lie-Poisson splitting whose drift is the free
       !! rotation, and its potential (swiftest_figure_potential) is part of the energy. The external perturbers torque the
       !! figures too, but the figures do not pull them, so the changes of the spins they make are booked to them.
+      !! The instantaneous part of a figure that responds follows the spin, so its torque is that at the spin in the middle
+      !! of the kick (figure_kick_midpoints), which the same kick with -dt undoes.
       !! The operator works on the heliocentric state that every integrator holds between steps.
       implicit none
       ! Arguments
@@ -63,6 +66,7 @@ contains
       ! the figure of a planet they pass close to
       call figure_forces(self, self%t, param%integrator /= INT_RMVS, lany)
       if (.not. lany) return
+      if (param%lfigure_response) call figure_kick_midpoints(self, dt, param%integrator /= INT_RMVS)
 
       id_ext = 0
       if (param%lenergy .and. allocated(self%ext_pert)) then
@@ -83,8 +87,11 @@ contains
             Im(:) = pl%Ip(:, i)
             if (ifig > 0) Im(:) = Im(:) - self%figures(ifig)%core_inertia
             w0(:) = matmul(pl%rot(:, i), a) * DEG2RAD ! A^T rot, in the principal frame
-            w1(:) = w0(:) + matmul(figure_torque(:, i) * dt, a) / Im(:)
-            w2(:) = w1(:) + matmul(figure_torque_ext(:, i) * dt, a) / Im(:)
+            ! Fixed-size copies, as matmul of a section of an allocatable makes a temporary on the heap
+            L1(:) = figure_torque(:, i) * dt
+            w1(:) = w0(:) + matmul(L1, a) / Im(:)
+            L1(:) = figure_torque_ext(:, i) * dt
+            w2(:) = w1(:) + matmul(L1, a) / Im(:)
             pl%rot(:, i) = matmul(a, w2) * RAD2DEG
             if ((id_ext > 0) .and. any(figure_torque_ext(:, i) /= 0.0_DP)) then
                mr2 = pl%mass(i) * pl%radius(i)**2
@@ -125,10 +132,8 @@ contains
       logical,                      intent(in)  :: ltp  !! The test particles feel the figures
       logical,                      intent(out) :: lany !! Some figure acts
       ! Internals
-      integer(I4B)                          :: i, j, k, npl, ntp, ifig
+      integer(I4B)                          :: i, j, npl, ntp, ifig
       real(DP), dimension(3,3)              :: a, inertia
-      real(DP), dimension(NDIM)             :: d
-      real(DP)                              :: gmr2
       logical                               :: ltpi
 
       lany = .false.
@@ -151,13 +156,13 @@ contains
          if (allocated(figure_acc_sum)) then
             if ((ubound(figure_acc_sum, 2) < npl) .or. (size(figure_acc_tp, 2) < ntp)) &
                deallocate(figure_acc_sum, figure_rel, figure_acc, figure_sh, figure_rel_tp, figure_acc_tp, figure_sh_tp, &
-                          figure_mask, figure_acc_tp_sum, figure_torque, figure_torque_ext)
+                          figure_mask, figure_acc_tp_sum, figure_torque, figure_torque_ext, figure_wt)
          end if
          if (.not. allocated(figure_acc_sum)) then
             allocate(figure_acc_sum(NDIM, 0:2 * npl), figure_rel(NDIM, 0:2 * npl), figure_acc(NDIM, 0:2 * npl), &
                      figure_sh(NDIM, 0:2 * npl), figure_mask(0:2 * npl), figure_rel_tp(NDIM, 2 * ntp), &
                      figure_acc_tp(NDIM, 2 * ntp), figure_sh_tp(NDIM, 2 * ntp), figure_acc_tp_sum(NDIM, 2 * ntp), &
-                     figure_torque(NDIM, 2 * npl), figure_torque_ext(NDIM, 2 * npl))
+                     figure_torque(NDIM, 2 * npl), figure_torque_ext(NDIM, 2 * npl), figure_wt(0:2 * npl))
          end if
          figure_acc_sum(:, 0:npl) = 0.0_DP
          figure_acc_tp_sum(:, 1:ntp) = 0.0_DP
@@ -177,54 +182,424 @@ contains
                a = rigid_body_quat_to_matrix(pl%attitude(:, i))
             end if
             inertia = rigid_body_inertia(a, pl%Ip(:, i))
-            gmr2 = pl%Gmass(i) * pl%radius(i)**2
-
-            ! The accelerations of the central body (at the origin), the other massive bodies and the test particles in the
-            ! field of the figure
-            figure_rel(:, 0) = -pl%rh(:, i)
-            do j = 1, npl
-               figure_rel(:, j) = pl%rh(:, j) - pl%rh(:, i)
-            end do
-            figure_mask(i) = .false.
-            call figure_field(self, i, inertia, pl%attitude(:, i), figure_rel(:, 0:npl), figure_mask(0:npl), &
-                              figure_acc(:, 0:npl), figure_sh(:, 0:npl))
-            if (ltpi) then
-               do j = 1, ntp
-                  figure_rel_tp(:, j) = tp%rh(:, j) - pl%rh(:, i)
-               end do
-               call figure_field(self, i, inertia, pl%attitude(:, i), figure_rel_tp(:, 1:ntp), &
-                                 tp%status(1:ntp) == ACTIVE, figure_acc_tp(:, 1:ntp), figure_sh_tp(:, 1:ntp))
-               do j = 1, ntp
-                  if (tp%status(j) == ACTIVE) figure_acc_tp_sum(:, j) = figure_acc_tp_sum(:, j) + figure_acc_tp(:, j)
-               end do
-            end if
-
-            ! The reaction of the massive bodies on the body and their torque on its figure
-            do j = 0, npl
-               if (.not. figure_mask(j)) cycle
-               figure_acc_sum(:, j) = figure_acc_sum(:, j) + figure_acc(:, j)
-               if (j == 0) then
-                  figure_acc_sum(:, i) = figure_acc_sum(:, i) - (cb%Gmass / pl%Gmass(i)) * figure_acc(:, j)
-                  figure_torque(:, i) = figure_torque(:, i) - (cb%Gmass / gmr2) * (figure_rel(:, j) .cross. figure_acc(:, j))
-               else
-                  figure_acc_sum(:, i) = figure_acc_sum(:, i) - (pl%Gmass(j) / pl%Gmass(i)) * figure_acc(:, j)
-                  figure_torque(:, i) = figure_torque(:, i) &
-                                        - (pl%Gmass(j) / gmr2) * (figure_rel(:, j) .cross. figure_acc(:, j))
-               end if
-            end do
-            figure_mask(i) = pulls(self, i)
-
-            ! The external perturbers torque the degree-2 figure
-            do k = 1, size(work_rpert, 2)
-               d(:) = work_rpert(:, k) - pl%rh(:, i)
-               figure_torque_ext(:, i) = figure_torque_ext(:, i) &
-                                         - self%ext_pert%Gmass(k) * (d .cross. rigid_body_figure_field(inertia, d))
-            end do
+            call figure_body_pull(self, i, inertia, ltpi, .true.)
          end do
       end associate
 
       return
    end subroutine figure_forces
+
+
+   subroutine figure_body_pull(self, i, inertia, ltp, lhigh)
+      !! author: David A. Minton
+      !!
+      !! Adds to the sums of figure_forces the pull of the figure of massive body i, with the inertia tensor inertia, on the
+      !! central body, the other massive bodies and, with ltp, the test particles, the reaction of the massive ones on it,
+      !! and the torques of the massive bodies and the perturbers on its figure. With lhigh the field has its terms of
+      !! degree 3 and up; without, it is that of the tensor alone, which is linear in it, so a change of the tensor adds the
+      !! change of the pull and the torques (figure_kick_midpoints).
+      implicit none
+      ! Arguments
+      class(swiftest_nbody_system), intent(in) :: self    !! Swiftest nbody system object
+      integer(I4B),                 intent(in) :: i       !! Index of the massive body
+      real(DP), dimension(3,3),     intent(in) :: inertia !! Its inertia tensor, or the change of it, per m R^2, inertial frame
+      logical,                      intent(in) :: ltp     !! The test particles feel the figure
+      logical,                      intent(in) :: lhigh   !! The field has its terms of degree 3 and up
+      ! Internals
+      integer(I4B)              :: j, k, npl, ntp
+      real(DP), dimension(NDIM) :: d
+      real(DP)                  :: gmr2
+
+      associate(cb => self%cb, pl => self%pl, tp => self%tp)
+         npl = pl%nbody
+         ntp = tp%nbody
+         gmr2 = pl%Gmass(i) * pl%radius(i)**2
+
+         ! The accelerations of the central body (at the origin), the other massive bodies and the test particles in the
+         ! field of the figure
+         figure_rel(:, 0) = -pl%rh(:, i)
+         do j = 1, npl
+            figure_rel(:, j) = pl%rh(:, j) - pl%rh(:, i)
+         end do
+         figure_mask(i) = .false.
+         call figure_field(self, i, inertia, pl%attitude(:, i), figure_rel(:, 0:npl), figure_mask(0:npl), &
+                           figure_acc(:, 0:npl), figure_sh(:, 0:npl), lhigh)
+         if (ltp .and. (ntp > 0)) then
+            do j = 1, ntp
+               figure_rel_tp(:, j) = tp%rh(:, j) - pl%rh(:, i)
+            end do
+            call figure_field(self, i, inertia, pl%attitude(:, i), figure_rel_tp(:, 1:ntp), &
+                              tp%status(1:ntp) == ACTIVE, figure_acc_tp(:, 1:ntp), figure_sh_tp(:, 1:ntp), lhigh)
+            do j = 1, ntp
+               if (tp%status(j) == ACTIVE) figure_acc_tp_sum(:, j) = figure_acc_tp_sum(:, j) + figure_acc_tp(:, j)
+            end do
+         end if
+
+         ! The reaction of the massive bodies on the body and their torque on its figure
+         do j = 0, npl
+            if (.not. figure_mask(j)) cycle
+            figure_acc_sum(:, j) = figure_acc_sum(:, j) + figure_acc(:, j)
+            if (j == 0) then
+               figure_acc_sum(:, i) = figure_acc_sum(:, i) - (cb%Gmass / pl%Gmass(i)) * figure_acc(:, j)
+               figure_torque(:, i) = figure_torque(:, i) - (cb%Gmass / gmr2) * (figure_rel(:, j) .cross. figure_acc(:, j))
+            else
+               figure_acc_sum(:, i) = figure_acc_sum(:, i) - (pl%Gmass(j) / pl%Gmass(i)) * figure_acc(:, j)
+               figure_torque(:, i) = figure_torque(:, i) &
+                                     - (pl%Gmass(j) / gmr2) * (figure_rel(:, j) .cross. figure_acc(:, j))
+            end if
+         end do
+         figure_mask(i) = pulls(self, i)
+
+         ! The external perturbers torque the degree-2 figure
+         do k = 1, size(work_rpert, 2)
+            d(:) = work_rpert(:, k) - pl%rh(:, i)
+            figure_torque_ext(:, i) = figure_torque_ext(:, i) &
+                                      - self%ext_pert%Gmass(k) * (d .cross. rigid_body_figure_field(inertia, d))
+         end do
+      end associate
+
+      return
+   end subroutine figure_body_pull
+
+
+   subroutine figure_kick_midpoints(self, dt, ltp)
+      !! author: David A. Minton
+      !!
+      !! The forces and torques of the figures with an instantaneous part (figure_drift_frame) at the spin in the middle of
+      !! a kick of length dt, added to those that figure_forces found with each figure as it is. That part follows the spin,
+      !! so its torque depends on the spin, and the kick is the implicit midpoint rule w1 = w0 + dt torque(w_mid) / I, with
+      !! w_mid = (w0 + w1) / 2, as for the spin axis of a central body without an attitude (swiftest_obl_kick_cb_spin): the
+      !! same kick with -dt undoes it, so the step stays symmetric in time. The change of the figure at w_mid
+      !! (figure_spin_change) is of degree 2, so its pull and torques are those of the change of the tensor
+      !! (figure_body_pull), found by iteration: the spin turns little in one kick, and it converges in a few passes.
+      implicit none
+      ! Arguments
+      class(swiftest_nbody_system), intent(in) :: self !! Swiftest nbody system object
+      real(DP),                     intent(in) :: dt   !! Length of the kick
+      logical,                      intent(in) :: ltp  !! The test particles feel the figures
+      ! Internals
+      integer(I4B), parameter :: MAXITER = 20
+         !! Most passes of the iteration
+      real(DP), parameter :: TOL = 4 * epsilon(1.0_DP)
+         !! Change in the middle spin, relative to the spin, that ends the iteration
+      integer(I4B)              :: i, k, iter
+      real(DP), dimension(3,3)  :: a, ab, dtensor, dbody
+      real(DP), dimension(NDIM) :: w0, w, wnew, wb, Im, torque0, dtorque, dtorque_ext
+
+      associate(pl => self%pl)
+         do i = 1, pl%nbody
+            if (.not. figure_acts(self, i)) cycle
+            k = self%figure_index(pl%id(i))
+            if (k == 0) cycle
+            associate(fig => self%figures(k))
+               if (.not. (fig%lresponse .and. fig%ldrift)) cycle
+               a = rigid_body_principal_matrix(pl%attitude(:, i), fig%principal)
+               ab = rigid_body_quat_to_matrix(pl%attitude(:, i))
+               Im(:) = pl%Ip(:, i) - fig%core_inertia
+               w0(:) = matmul(pl%rot(:, i), a) * DEG2RAD
+               torque0(:) = figure_torque(:, i) + figure_torque_ext(:, i)
+               dtorque(:) = 0.0_DP
+               dtorque_ext(:) = 0.0_DP
+               dtensor = 0.0_DP
+               w(:) = w0(:)
+               do iter = 1, MAXITER
+                  wnew(:) = torque0(:) + dtorque(:) + dtorque_ext(:)
+                  wnew(:) = w0(:) + 0.5_DP * dt * matmul(wnew, a) / Im(:)
+                  if ((iter > 1) .and. (maxval(abs(wnew(:) - w(:))) <= TOL * maxval(abs(wnew(:))))) exit
+                  w(:) = wnew(:)
+                  wb(:) = matmul(a, w)
+                  wb(:) = matmul(wb, ab)
+                  dbody = figure_spin_change(fig, pl%Gmass(i), pl%radius(i), wb)
+                  dtensor = matmul(ab, matmul(dbody, transpose(ab)))
+                  call tensor_torques(i, dtensor, dtorque, dtorque_ext)
+               end do
+               call figure_body_pull(self, i, dtensor, ltp, .false.)
+            end associate
+         end do
+      end associate
+
+      return
+
+   contains
+
+      subroutine tensor_torques(i, tensor, torque, torque_ext)
+         !! The torques per m R^2 of the massive bodies and of the perturbers on a tensor of body i, as figure_body_pull
+         !! finds them
+         implicit none
+         integer(I4B),              intent(in)  :: i          !! Index of the massive body
+         real(DP), dimension(3,3),  intent(in)  :: tensor     !! The tensor, per m R^2, inertial frame
+         real(DP), dimension(NDIM), intent(out) :: torque     !! Torque of the massive bodies
+         real(DP), dimension(NDIM), intent(out) :: torque_ext !! Torque of the perturbers
+         integer(I4B)              :: j, k, npl
+         real(DP), dimension(NDIM) :: d
+         real(DP)                  :: gmr2
+
+         associate(cb => self%cb, pl => self%pl)
+            npl = pl%nbody
+            gmr2 = pl%Gmass(i) * pl%radius(i)**2
+            figure_rel(:, 0) = -pl%rh(:, i)
+            figure_wt(0) = cb%Gmass / gmr2
+            do j = 1, npl
+               figure_rel(:, j) = pl%rh(:, j) - pl%rh(:, i)
+               figure_wt(j) = pl%Gmass(j) / gmr2
+            end do
+            figure_mask(i) = .false.
+            call rigid_body_tensor_pull(gmr2, tensor, figure_rel(:, 0:npl), figure_wt(0:npl), figure_acc(:, 0:npl), torque, &
+                                        figure_mask(0:npl))
+            figure_mask(i) = pulls(self, i)
+            torque_ext(:) = 0.0_DP
+            do k = 1, size(work_rpert, 2)
+               d(:) = work_rpert(:, k) - pl%rh(:, i)
+               torque_ext(:) = torque_ext(:) - self%ext_pert%Gmass(k) * (d .cross. rigid_body_figure_field(tensor, d))
+            end do
+         end associate
+      end subroutine tensor_torques
+
+   end subroutine figure_kick_midpoints
+
+
+   pure real(DP) function instant_love(fig) result(k)
+      !! author: David A. Minton
+      !!
+      !! The Love number of the part of a figure's response that follows the equilibrium at once: the elastic one and those
+      !! of the modes with no relaxation time that do not slip by friction (as rot_ode_respond takes them)
+      implicit none
+      type(swiftest_figure), intent(in) :: fig !! The figure
+      integer(I4B) :: i
+
+      k = fig%k2_elastic
+      do i = 1, size(fig%mode_love)
+         if ((fig%mode_time(i) <= 0.0_DP) .and. (fig%mode_yield(i) <= 0.0_DP)) k = k + fig%mode_love(i)
+      end do
+   end function instant_love
+
+
+   pure function lag_part(fig) result(tensor)
+      !! author: David A. Minton
+      !!
+      !! The part of a figure's tensor that does not follow the equilibrium at once (instant_love): the frozen part and the
+      !! modes that relax or slip, per M R^2, body frame
+      implicit none
+      type(swiftest_figure), intent(in) :: fig !! The figure
+      real(DP), dimension(3,3)          :: tensor
+      integer(I4B) :: i
+
+      tensor = fig%frozen
+      do i = 1, size(fig%mode_love)
+         if ((fig%mode_time(i) <= 0.0_DP) .and. (fig%mode_yield(i) <= 0.0_DP)) cycle
+         tensor = tensor + fig%viscous(:, :, i)
+      end do
+   end function lag_part
+
+
+   subroutine figure_drift_frame(fig, gr3)
+      !! author: David A. Minton
+      !!
+      !! The frame in which a body whose figure has an instantaneous part (instant_love) turns freely between its kicks
+      !! (swiftest_obl_cb_attitude_at, swiftest_spin_rigid_drift). The lagging part (lag_part) is carried by the body; the
+      !! instantaneous part is not, as it follows the spin and the tides, which do not turn with the body. Carried with the
+      !! figure of the start of the drift, it would make the drift depend on the state it starts from, and the step would be
+      !! of first order. The part that follows the spin, k_s (w w - w^2 / 3), has w as an axis, with the moment 2 k_s w^2 / 3
+      !! about it; with that moment added in every direction, the body turns with w = (L - k_s w^2 w) / I_lag as the
+      !! figure that follows its spin turns it, so the spin's response lengthens the free precession (the Chandler wobble)
+      !! as it should. That moment is of the spin the drift starts with, which a kick has changed since the equilibrium was
+      !! taken, so the drift finds it from the angular momentum (rigid_body_free_flow_momentum); taken at spin_eq, it would
+      !! make the step of first order again. The moment about the spin of the tidal part is added the same way; the rest of
+      !! it, which does not turn with the body, is left out. The frame is the principal frame of the lagging part, found
+      !! again only when that part has changed.
+      implicit none
+      type(swiftest_figure), intent(inout) :: fig !! The figure
+      real(DP),              intent(in)    :: gr3 !! R^3 / (3 G M) of the body
+      real(DP), dimension(3,3)  :: lag
+      real(DP), dimension(NDIM) :: s
+      real(DP)                  :: ki, mu, spin
+
+      ki = instant_love(fig)
+      fig%ldrift = fig%lresponse
+      if (.not. fig%ldrift) return
+      lag = lag_part(fig)
+      if (any(lag /= fig%lag_tensor) .or. all(fig%lag_moments(:) == 0.0_DP)) then
+         fig%lag_tensor = lag
+         call rigid_body_principal_axes(lag, fig%lag_moments, fig%drift_principal)
+      end if
+      fig%drift_kspin = 2 * ki * gr3 / 3
+      mu = 0.0_DP
+      spin = norm2(fig%spin_eq)
+      if (spin > 0.0_DP) then
+         s(:) = fig%spin_eq(:) / spin
+         mu = (ki / fig%k2_fluid) * dot_product(s, matmul(fig%equilibrium, s))
+      end if
+      fig%drift_mu = mu - fig%drift_kspin * spin**2
+   end subroutine figure_drift_frame
+
+
+   subroutine cb_take_drift_frame(cb, fig, lorbits)
+      !! author: David A. Minton
+      !!
+      !! The central body turns freely in the drift frame of its figure (figure_drift_frame), unless the integrator follows
+      !! its rotation with the orbits (IAS15), whose equations of motion follow the instantaneous part at every sub-step
+      implicit none
+      class(swiftest_cb),    intent(inout) :: cb      !! Swiftest central body object
+      type(swiftest_figure), intent(in)    :: fig     !! Its figure
+      logical,               intent(in)    :: lorbits !! The rotation is integrated with the orbits
+
+      cb%ldrift = fig%ldrift .and. (.not. lorbits)
+      cb%drift_Ip(:) = fig%lag_moments(:)
+      cb%drift_principal(:) = fig%drift_principal(:)
+      cb%drift_mu = fig%drift_mu
+      cb%drift_kspin = fig%drift_kspin
+      cb%drift_spin_eq(:) = fig%spin_eq(:)
+   end subroutine cb_take_drift_frame
+
+
+   pure function figure_spin_change(fig, gm, radius, w) result(dtensor)
+      !! author: David A. Minton
+      !!
+      !! The change of a figure's tensor, per M R^2 in the body frame, when its instantaneous part (instant_love) follows its
+      !! spin from spin_eq, at which its equilibrium was taken, to w: k R^3 (s(w) - s(spin_eq)) / (3 G M), with
+      !! s(w) = w w - w^2 / 3 (equilibrium_tensor)
+      implicit none
+      type(swiftest_figure),     intent(in) :: fig    !! The figure
+      real(DP),                  intent(in) :: gm     !! G M of the body
+      real(DP),                  intent(in) :: radius !! Its radius
+      real(DP), dimension(NDIM), intent(in) :: w      !! Angular velocity of the mantle (rad / TU, body frame)
+      real(DP), dimension(3,3)              :: dtensor
+
+      dtensor = 0.0_DP
+      if (.not. fig%lspin_eq) return
+      dtensor = (instant_love(fig) * radius**3 / (3 * gm)) * (spin_part(w) - spin_part(fig%spin_eq))
+   end function figure_spin_change
+
+
+   module subroutine swiftest_figure_cb_kick_midpoint(self, param, dt, lbodies, rpert, torque, torque_ext, dtensor, lchange)
+      !! author: David A. Minton
+      !!
+      !! The torques on the figure of a central body with an instantaneous part (figure_drift_frame) at the spin in the
+      !! middle of a kick of length dt, from those at its figure as it is. That part follows the spin, so its torque depends
+      !! on the spin, and the kick is the implicit midpoint rule L1 = L0 + dt torque(S_mid), S_mid the spin of
+      !! (L0 + L1) / 2, which the same kick with -dt undoes (as swiftest_obl_kick_cb_spin turns the axis of a central body
+      !! without an attitude). The change of the figure at S_mid (figure_spin_change) is of degree 2, so the
+      !! change of the torques is that of the change of the tensor (rigid_body_tensor_pull), found by iteration. Gives the
+      !! change of the tensor at S_mid, whose pull on the bodies swiftest_figure_cb_kick_pull adds, and leaves the spin as
+      !! it was.
+      implicit none
+      ! Arguments
+      class(swiftest_nbody_system), intent(inout) :: self       !! Swiftest nbody system object
+      class(swiftest_parameters),   intent(in)    :: param      !! Current run configuration parameters
+      real(DP),                     intent(in)    :: dt         !! Length of the kick
+      logical,                      intent(in)    :: lbodies    !! The massive bodies' torque turns the spin in this kick
+      real(DP), dimension(:,:),     intent(in)    :: rpert      !! Positions of the perturbers that torque it (size 0: none)
+      real(DP), dimension(NDIM),    intent(inout) :: torque     !! The massive bodies' torque
+      real(DP), dimension(NDIM),    intent(inout) :: torque_ext !! The perturbers' torque
+      real(DP), dimension(3,3),     intent(out)   :: dtensor    !! Change of the tensor, per M R^2, inertial frame
+      logical,                      intent(out)   :: lchange    !! The figure has an instantaneous part
+      ! Internals
+      integer(I4B), parameter :: MAXITER = 20
+         !! Most passes of the iteration
+      real(DP), parameter :: TOL = 4 * epsilon(1.0_DP)
+         !! Change in the middle spin, relative to the spin, that ends the iteration
+      integer(I4B)              :: iter, k, npl, np
+      real(DP), dimension(3,3)  :: ab, dbody
+      real(DP), dimension(NDIM) :: torque0, torque_ext0, dL0, dLmid, dLnew, dtorque, wb
+      real(DP)                  :: gmr2, lscale
+
+      dtensor = 0.0_DP
+      lchange = .false.
+      if (self%figure_cb == 0) return
+      np = size(rpert, 2)
+      if ((.not. lbodies) .and. (np == 0)) return
+      associate(cb => self%cb, pl => self%pl, fig => self%figures(self%figure_cb))
+         if (.not. (fig%lresponse .and. cb%ldrift)) return
+         lchange = .true.
+         npl = pl%nbody
+         call work_size(work_acc, max(npl, np), work_wt)
+         ab = rigid_body_quat_to_matrix(cb%attitude)
+         gmr2 = cb%Gmass * cb%radius**2
+         torque0(:) = torque(:)
+         torque_ext0(:) = torque_ext(:)
+         dL0(:) = cb%dL(:)
+         dLmid(:) = dL0(:)
+         lscale = norm2(cb%L0(:) + dL0(:))
+         do iter = 1, MAXITER
+            dLnew(:) = dL0(:) + 0.5_DP * dt * (torque(:) + torque_ext(:))
+            if ((iter > 1) .and. (maxval(abs(dLnew(:) - dLmid(:))) <= TOL * lscale)) exit
+            dLmid(:) = dLnew(:)
+            cb%dL(:) = dLmid(:)
+            call swiftest_obl_set_cb_rot(cb)
+            wb(:) = matmul(cb%rot(:), ab) * DEG2RAD
+            dbody = figure_spin_change(fig, cb%Gmass, cb%radius, wb)
+            dtensor = matmul(ab, matmul(dbody, transpose(ab)))
+            if (lbodies .and. (npl > 0)) then
+               call rigid_body_tensor_pull(gmr2, dtensor, pl%rh(:, 1:npl), pl%mass(1:npl), work_acc(:, 1:npl), dtorque, &
+                                           pl%lmask(1:npl))
+               torque(:) = torque0(:) + dtorque(:)
+            end if
+            if (np > 0) then
+               do k = 1, np
+                  work_wt(k) = self%ext_pert%Gmass(k) / param%GU
+               end do
+               call rigid_body_tensor_pull(gmr2, dtensor, rpert, work_wt(1:np), work_acc(:, 1:np), dtorque)
+               torque_ext(:) = torque_ext0(:) + dtorque(:)
+            end if
+         end do
+         ! Back to the spin at the start, which the torques of the middle turn
+         cb%dL(:) = dL0(:)
+         call swiftest_obl_set_cb_rot(cb)
+      end associate
+
+      return
+   end subroutine swiftest_figure_cb_kick_midpoint
+
+
+   module subroutine swiftest_figure_cb_kick_pull(self, dtensor, lreflex, ltp)
+      !! author: David A. Minton
+      !!
+      !! Adds the pull of a change of the central body's tensor (swiftest_figure_cb_kick_midpoint) to the field accelerations
+      !! of the massive bodies and, with ltp, of the test particles, and its reflex to the central body's, as
+      !! swiftest_non_spherical_cb_acc_pl and swiftest_non_spherical_cb_acc_tp add them
+      implicit none
+      ! Arguments
+      class(swiftest_nbody_system), intent(inout) :: self    !! Swiftest nbody system object
+      real(DP), dimension(3,3),     intent(in)    :: dtensor !! Change of the tensor, per M R^2, inertial frame
+      logical,                      intent(in)    :: lreflex !! The accelerations are relative to the central body
+      logical,                      intent(in)    :: ltp     !! The test particles' accelerations change too
+      ! Internals
+      integer(I4B)              :: j, npl, ntp
+      real(DP), dimension(NDIM) :: dacb, dummy
+      real(DP)                  :: gmr2, refl
+
+      associate(cb => self%cb, pl => self%pl, tp => self%tp)
+         npl = pl%nbody
+         ntp = tp%nbody
+         if (npl == 0) return
+         refl = merge(1.0_DP, 0.0_DP, lreflex)
+         gmr2 = cb%Gmass * cb%radius**2
+         call work_size(work_acc, max(npl, ntp), work_wt)
+         work_wt(:) = 0.0_DP
+         call rigid_body_tensor_pull(gmr2, dtensor, pl%rh(:, 1:npl), work_wt(1:npl), work_acc(:, 1:npl), dummy, &
+                                     pl%lmask(1:npl))
+         dacb(:) = 0.0_DP
+         do j = 1, npl
+            if (pl%lmask(j)) dacb(:) = dacb(:) - (pl%Gmass(j) / cb%Gmass) * work_acc(:, j)
+         end do
+         do j = 1, npl
+            if (.not. pl%lmask(j)) cycle
+            pl%aobl(:, j) = pl%aobl(:, j) + work_acc(:, j)
+            pl%ah(:, j) = pl%ah(:, j) + work_acc(:, j) - refl * dacb(:)
+         end do
+         cb%aobl(:) = cb%aobl(:) + dacb(:)
+         if ((.not. ltp) .or. (ntp == 0)) return
+         call rigid_body_tensor_pull(gmr2, dtensor, tp%rh(:, 1:ntp), work_wt(1:ntp), work_acc(:, 1:ntp), dummy, &
+                                     tp%lmask(1:ntp))
+         do j = 1, ntp
+            if (.not. tp%lmask(j)) cycle
+            tp%aobl(:, j) = tp%aobl(:, j) + work_acc(:, j)
+            tp%ah(:, j) = tp%ah(:, j) + work_acc(:, j) - refl * dacb(:)
+         end do
+      end associate
+
+      return
+   end subroutine swiftest_figure_cb_kick_pull
 
 
    module subroutine swiftest_figure_cb_core_friction(self, t, h)
@@ -622,6 +997,8 @@ contains
       end do
       fig%equilibrium = eq
       fig%t_response = t
+      fig%spin_eq(:) = w(:)
+      fig%lspin_eq = .true.
       rot(:) = matmul(a, w) * RAD2DEG
 
    contains
@@ -758,7 +1135,8 @@ contains
                end do
                if (b == 0) then
                   call cb_raisers(self, work_rpert, work_d, work_gsrc, work_vpert, work_v)
-                  nh = count(pl%lmask(1:pl%nbody))
+                  ! All of its raisers are part of the energy, the external perturbers too (swiftest_ext_pert_potential)
+                  nh = size(work_gsrc)
                   rates(1) = rates(1) + rot_ode_tide_power(fig, xdot, a, w, torque, c, cb%Gmass, cb%mass, cb%radius, &
                                                            work_d, work_v, work_gsrc, nh)
                else
@@ -782,8 +1160,9 @@ contains
       !! The rate at which the deformation of a figure that responds changes the energy, booked to the tides. The energy
       !! depends on the figure I (per M R^2, body frame) through the spin energy, at a fixed angular momentum, and through
       !! the potential energy of the figure in the field of the central body and the massive bodies, whose sum has the
-      !! gradient -(3 G M^2 / (2 k_f R)) E_H, with E_H the equilibrium of the spin and the tides of those bodies (the
-      !! external perturbers' are not part of the energy; see work_on_figure). The power is that gradient contracted
+      !! gradient -(3 G M^2 / (2 k_f R)) E_H, with E_H the equilibrium of the spin and the tides of the raisers that are
+      !! part of the energy: the first nh, which leave out the external perturbers for a massive body, whose potential
+      !! in its field is not part of it, but not for the central body (swiftest_ext_pert_potential). The power is that gradient contracted
       !! with dI/dt = sum of dX_i/dt + r dE/dt, and the rates of the modes that slip by friction (play_rate). The rate of
       !! the equilibrium follows from the motion of the bodies in the body frame and from the rate of the angular velocity,
       !! dw/dt = (I - c)^-1 (dL/dt - dI/dt w) in the body frame, which depends on dE/dt in turn, so the two are found
@@ -966,12 +1345,12 @@ contains
    end function figure_acts
 
 
-   subroutine figure_field(self, i, inertia, q, rel, mask, acc, sh)
+   subroutine figure_field(self, i, inertia, q, rel, mask, acc, sh, lhigh)
       !! author: David A. Minton
       !!
       !! The accelerations at the points rel, relative to massive body i, in the field of its figure with the inertia tensor
       !! inertia (per m R^2, in the inertial frame) and the attitude q: the degree-2 part from the tensor
-      !! (rigid_body_figure_field) and the rest from its spherical harmonics. Only the points in mask are set.
+      !! (rigid_body_figure_field) and, with lhigh, the rest from its spherical harmonics. Only the points in mask are set.
       implicit none
       ! Arguments
       class(swiftest_nbody_system), intent(in)    :: self    !! Swiftest nbody system object
@@ -982,6 +1361,7 @@ contains
       logical,  dimension(:),       intent(in)    :: mask    !! Points to set
       real(DP), dimension(:,:),     intent(inout) :: acc     !! Accelerations at the points
       real(DP), dimension(:,:),     intent(inout) :: sh      !! Work space of the shape of acc
+      logical,                      intent(in)    :: lhigh   !! Add the terms of degree 3 and up
       ! Internals
       integer(I4B) :: j, ifig
       real(DP)     :: gmr2, phase
@@ -992,6 +1372,7 @@ contains
          do j = 1, size(rel, 2)
             if (mask(j)) acc(:, j) = gmr2 * rigid_body_figure_field(inertia, rel(:, j))
          end do
+         if (.not. lhigh) return
          ifig = self%figure_index(pl%id(i))
          if (ifig <= 0) return
          if (.not. allocated(self%figures(ifig)%c_lm_high)) return
@@ -1052,7 +1433,7 @@ contains
             do j = 1, n
                rel(:, j) = r(:, j) - rpl(:, i)
             end do
-            call figure_field(self, i, rigid_body_inertia(a, pl%Ip(:, i)), q, rel, lmask(1:n), af, sh)
+            call figure_field(self, i, rigid_body_inertia(a, pl%Ip(:, i)), q, rel, lmask(1:n), af, sh, .true.)
             do j = 1, n
                if (lmask(j)) acc(:, j) = acc(:, j) + af(:, j)
             end do
@@ -1246,9 +1627,11 @@ contains
                call warn_inside_roche(param, 0, cb%Gmass, cb%radius, d, gsrc)
                a = rigid_body_quat_to_matrix(cb%attitude)
                associate(fig => self%figures(self%figure_cb))
-                  call start_response(fig, cb_equilibrium(self, rpert), &
+                  call start_response(fig, cb_equilibrium(self, rpert), matmul(cb%rot(:), a) * DEG2RAD, &
+                                      cb%radius**3 / (3 * cb%Gmass), &
                                       steady_modes(fig, a, cb%rot(:) * DEG2RAD, cb%Gmass, cb%radius, d, v, gsrc), self%t, &
                                       cb%Ip, cb%principal, tensor)
+                  call cb_take_drift_frame(cb, fig, self%lrotation_in_orbits)
                end associate
                call set_degree_two(cb%c_lm, rigid_body_inertia_stokes(tensor))
             end if
@@ -1291,7 +1674,8 @@ contains
                call warn_inside_roche(param, pl%id(i), pl%Gmass(i), pl%radius(i), d, gsrc)
                a = rigid_body_quat_to_matrix(pl%attitude(:, i))
                associate(fig => self%figures(k))
-                  call start_response(fig, swiftest_figure_equilibrium(self, i, rpert), &
+                  call start_response(fig, swiftest_figure_equilibrium(self, i, rpert), matmul(pl%rot(:, i), a) * DEG2RAD, &
+                                      pl%radius(i)**3 / (3 * pl%Gmass(i)), &
                                       steady_modes(fig, a, pl%rot(:, i) * DEG2RAD, pl%Gmass(i), pl%radius(i), d, v, gsrc), &
                                       self%t, pl%Ip(:, i), fig%principal, tensor)
                   ! A fluid core starts turning with the mantle unless its spin was given
@@ -1358,7 +1742,7 @@ contains
    end subroutine principal_from_field
 
 
-   subroutine start_response(fig, eq, steady, t, Ip, pq, tensor)
+   subroutine start_response(fig, eq, wb, gr3, steady, t, Ip, pq, tensor)
       !! Start the response of a figure at time t, from its equilibrium eq and the steady state of its relaxation modes
       !! (steady_modes), unless a restart saved them, and give the principal moments and frame of the tensor it makes.
       !! A mode that slips by friction is moved from its steady state to within its yield of its share of eq (play).
@@ -1367,6 +1751,8 @@ contains
       implicit none
       type(swiftest_figure),      intent(inout) :: fig    !! The figure
       real(DP), dimension(3,3),   intent(in)    :: eq     !! Its equilibrium response now
+      real(DP), dimension(NDIM),  intent(in)    :: wb     !! The angular velocity it is taken at (rad / TU, body frame)
+      real(DP),                   intent(in)    :: gr3    !! R^3 / (3 G M) of the body
       real(DP), dimension(:,:,:), intent(in)    :: steady !! Steady state of each of its relaxation modes now
       real(DP),                   intent(in)    :: t      !! Time now
       real(DP), dimension(NDIM),  intent(inout) :: Ip     !! Principal moments
@@ -1395,7 +1781,13 @@ contains
          fig%equilibrium = eq
          fig%lequilibrium = .true.
       end if
+      ! The spin of the saved equilibrium, unless the frames it was read from did not keep it
+      if (.not. fig%lspin_eq) then
+         fig%spin_eq(:) = wb(:)
+         fig%lspin_eq = .true.
+      end if
       fig%t_response = t
+      call figure_drift_frame(fig, gr3)
       tensor = figure_tensor(fig, fig%equilibrium)
       call rigid_body_principal_axes(tensor, Ip, pq)
    end subroutine start_response
@@ -1460,10 +1852,10 @@ contains
       class(swiftest_nbody_system), intent(inout) :: self  !! Swiftest nbody system object
       class(swiftest_parameters),   intent(inout) :: param !! Current run configuration parameters
       ! Internals
-      integer(I4B)                          :: i, j, k, id_tides
-      real(DP), dimension(3,3)              :: eq, eq0, a, inertia0, inertia1, tensor, tensor0
-      real(DP), dimension(NDIM)             :: L, w0, w1, d, om0, wb
-      real(DP)                              :: dE, mr2, work
+      integer(I4B)                          :: i, k, id_tides, nh
+      real(DP), dimension(3,3)              :: eq, eq0, a, tensor, tensor0, eout
+      real(DP), dimension(NDIM)             :: L, w0, w1, wb
+      real(DP)                              :: dE, work
 
       if (.not. param%lfigure_response) return
       if (.not. allocated(self%figures)) return
@@ -1487,36 +1879,33 @@ contains
                eq0 = fig%equilibrium
                eq = swiftest_figure_equilibrium(self, i, work_rpert)
                wb(:) = matmul(pl%rot(:, i), rigid_body_quat_to_matrix(pl%attitude(:, i))) * DEG2RAD
-               call respond(fig, eq, self%t, wb, tensor0, tensor, work)
+               call respond(fig, eq, self%t, wb, pl%radius(i)**3 / (3 * pl%Gmass(i)), tensor0, tensor, work)
 
                ! The new tensor at the same attitude and spin angular momentum of the mantle (the whole body unless it has a
                ! fluid core, which keeps its own)
-               om0(:) = pl%rot(:, i) * DEG2RAD
                a = rigid_body_principal_matrix(pl%attitude(:, i), fig%principal)
-               inertia0 = rigid_body_inertia(a, pl%Ip(:, i))
                w0(:) = matmul(pl%rot(:, i), a) * DEG2RAD
                L(:) = matmul(a, (pl%Ip(:, i) - fig%core_inertia) * w0(:))
                call rigid_body_principal_axes(tensor, pl%Ip(:, i), fig%principal)
                a = rigid_body_principal_matrix(pl%attitude(:, i), fig%principal)
-               inertia1 = rigid_body_inertia(a, pl%Ip(:, i))
                w1(:) = matmul(L, a) / (pl%Ip(:, i) - fig%core_inertia)
                pl%rot(:, i) = matmul(a, w1) * RAD2DEG
 
                if (id_tides > 0) then
-                  ! The change of the spin energy, and of the potential energy of the figure in the field of the others
-                  mr2 = pl%mass(i) * pl%radius(i)**2
-                  dE = 0.5_DP * mr2 * dot_product(L, matmul(a, w1) - om0)
-                  d(:) = -pl%rh(:, i)
-                  dE = dE + pl%Gmass(i) * pl%radius(i)**2 * cb%mass * (rigid_body_figure_potential(inertia1, d) &
-                                                                       - rigid_body_figure_potential(inertia0, d))
-                  do j = 1, pl%nbody
-                     if ((j == i) .or. (.not. pl%lmask(j))) cycle
-                     d(:) = pl%rh(:, j) - pl%rh(:, i)
-                     dE = dE + pl%Gmass(i) * pl%radius(i)**2 * pl%mass(j) * (rigid_body_figure_potential(inertia1, d) &
-                                                                             - rigid_body_figure_potential(inertia0, d))
-                  end do
-                  dE = dE + work_on_figure(pl%Gmass(i), pl%mass(i), pl%radius(i), fig%k2_fluid, fig%k2_elastic, eq0, eq, &
-                                            work, tensor0, tensor)
+                  ! The work done on it. Its potential in the field of the external perturbers is not part of the
+                  ! energy (swiftest_ext_pert_potential), so their share of its equilibrium, the last of its raisers
+                  ! (pl_raisers, as swiftest_figure_equilibrium left them), is taken out
+                  nh = size(work_gsrc) - size(work_rpert, 2)
+                  if (nh < size(work_gsrc)) then
+                     eout = equilibrium_tensor(rigid_body_quat_to_matrix(pl%attitude(:, i)), [0.0_DP, 0.0_DP, 0.0_DP], &
+                                               pl%Gmass(i), pl%radius(i), fig%k2_fluid, work_d(:, nh + 1:), &
+                                               work_gsrc(nh + 1:))
+                     dE = work_on_figure(pl%Gmass(i), pl%mass(i), pl%radius(i), fig%k2_fluid, fig%k2_elastic, eq0, eq, &
+                                         work, eout, tensor - tensor0)
+                  else
+                     dE = work_on_figure(pl%Gmass(i), pl%mass(i), pl%radius(i), fig%k2_fluid, fig%k2_elastic, eq0, eq, &
+                                         work)
+                  end if
                   call self%book_ledger(id_tides, dE=dE)
                end if
             end associate
@@ -1535,16 +1924,16 @@ contains
       !! it deforms where the field's accelerations are found: at the end of a step that is before the kick that ends it,
       !! so each kick sees the figure of the state at its time, without a lag. It first rotates freely to t with the
       !! figure it had, then takes the new one at that attitude and spin angular momentum, and its degree-2 terms follow
-      !! the new tensor. The change of the energy is booked to the tides.
+      !! the new tensor. The work done on its interior is booked to the tides (work_on_figure).
       implicit none
       ! Arguments
       class(swiftest_nbody_system), intent(inout) :: self !! Swiftest nbody system object
       real(DP),                     intent(in)    :: t    !! Time of the accelerations
       ! Internals
-      integer(I4B)              :: j
-      real(DP), dimension(3,3)  :: eq, eq0, inertia0, inertia1, tensor, tensor0
-      real(DP), dimension(NDIM) :: L, om0
-      real(DP)                  :: dE, work
+      real(DP), dimension(3,3)  :: eq, eq0, tensor, tensor0, ab
+      real(DP), dimension(NDIM) :: wdrift, wb
+      real(DP)                  :: work, h
+      logical                   :: lturn
 
       if (self%figure_cb == 0) return
       if (self%lrotation_in_orbits) return
@@ -1554,33 +1943,41 @@ contains
          ! the next, at the same time, and the equilibrium must follow, or the figure would lag by a fraction of a step.
          ! With no time passed, the relaxing part stays as it was, and only the elastic part follows.
          call cb%drift_attitude(t)
+         ! The angular velocity it drifted with to now, in the drift frame of the figure it had (see below)
+         lturn = cb%ldrift
+         if (lturn) wdrift(:) = swiftest_obl_cb_drift_rot(cb)
+         h = t - fig%t_response
          eq0 = fig%equilibrium
          call figure_perturbers(self, t, work_rpert)
          eq = cb_equilibrium(self, work_rpert)
-         call respond(fig, eq, t, matmul(cb%rot, rigid_body_quat_to_matrix(cb%attitude)) * DEG2RAD, tensor0, tensor, &
-                      work)
+         ab = rigid_body_quat_to_matrix(cb%attitude)
+         wb(:) = matmul(cb%rot, ab) * DEG2RAD
+         call respond(fig, eq, t, wb, cb%radius**3 / (3 * cb%Gmass), tensor0, tensor, work)
+         call cb_take_drift_frame(cb, fig, self%lrotation_in_orbits)
 
-         om0(:) = cb%rot(:) * DEG2RAD
-         inertia0 = rigid_body_inertia(rigid_body_principal_matrix(cb%attitude, cb%principal), cb%Ip)
          call rigid_body_principal_axes(tensor, cb%Ip, cb%principal)
          call set_degree_two(cb%c_lm, rigid_body_inertia_stokes(tensor))
          call swiftest_obl_set_cb_rot(cb)
 
          if (self%ledger_id_tides == 0) self%ledger_id_tides = self%get_ledger_id("tides")
-         if (self%ledger_id_tides > 0) then
-            ! The change of the spin energy, and of the potential energy of the massive bodies in the field. The angular
-            ! momentum of the mantle is kept (the whole body's unless it has a fluid core, which keeps its own)
-            L(:) = cb%L0(:) + cb%dL(:) - cb%mass * cb%radius**2 * cb%core_inertia * cb%core_rot(:) * DEG2RAD
-            dE = 0.5_DP * dot_product(L, cb%rot(:) * DEG2RAD - om0)
-            inertia1 = rigid_body_inertia(rigid_body_principal_matrix(cb%attitude, cb%principal), cb%Ip)
-            do j = 1, pl%nbody
-               if (.not. pl%lmask(j)) cycle
-               dE = dE + cb%Gmass * cb%radius**2 * pl%mass(j) * (rigid_body_figure_potential(inertia1, pl%rh(:, j)) &
-                                                                - rigid_body_figure_potential(inertia0, pl%rh(:, j)))
-            end do
-            dE = dE + work_on_figure(cb%Gmass, cb%mass, cb%radius, fig%k2_fluid, fig%k2_elastic, eq0, eq, work, &
-                                         tensor0, tensor)
-            call self%book_ledger(self%ledger_id_tides, dE=dE)
+         ! The work done on it, all of whose tides are part of the energy, the external perturbers' too
+         ! (swiftest_ext_pert_potential)
+         if (self%ledger_id_tides > 0) call self%book_ledger(self%ledger_id_tides, &
+            dE=work_on_figure(cb%Gmass, cb%mass, cb%radius, fig%k2_fluid, fig%k2_elastic, eq0, eq, work))
+
+         ! The drift since the last deformation took the angular velocity of the figure it had then all along. The
+         ! trapezoidal rule takes the mean of that at its two ends, so the body turns by half the change of that angular
+         ! velocity here, which the new drift frame makes, times the time since (swiftest_obl_cb_drift_rot). The kicks at
+         ! either end of a drift turn it by the rest of its angular velocity, which its drift leaves out
+         ! (swiftest_obl_kick_cb_spin).
+         if (lturn .and. cb%ldrift .and. (h /= 0.0_DP)) then
+            call swiftest_obl_cb_turn(cb, swiftest_obl_cb_drift_rot(cb) - wdrift(:), 0.5_DP * h)
+         end if
+         ! At the end of a step, the turn that its drift leaves out, at the tides now, for as long as the kick that started
+         ! the step turned it, before its field for the kick that ends the step is found (swiftest_obl_kick_cb_spin)
+         if ((cb%turn_dt /= 0.0_DP) .and. (h /= 0.0_DP)) then
+            if (cb%ldrift) call swiftest_obl_cb_turn(cb, swiftest_obl_cb_instant_rot(cb), cb%turn_dt)
+            cb%turn_dt = 0.0_DP
          end if
       end associate
 
@@ -1588,7 +1985,7 @@ contains
    end subroutine swiftest_figure_deform_cb
 
 
-   subroutine respond(fig, eq, t, wb, tensor0, tensor, work)
+   subroutine respond(fig, eq, t, wb, gr3, tensor0, tensor, work)
       !! author: David A. Minton
       !!
       !! Advance the response of a figure to time t, where its equilibrium is eq, and give the work W = int E : dX done on
@@ -1604,6 +2001,7 @@ contains
       real(DP), dimension(3,3),  intent(in)    :: eq      !! Its equilibrium response at t
       real(DP),                  intent(in)    :: t       !! Time now
       real(DP), dimension(NDIM), intent(in)    :: wb      !! Its angular velocity in its body frame (rad / TU)
+      real(DP),                  intent(in)    :: gr3     !! R^3 / (3 G M) of the body
       real(DP), dimension(3,3),  intent(out)   :: tensor0 !! The tensor before
       real(DP), dimension(3,3),  intent(out)   :: tensor  !! The tensor after
       real(DP),                  intent(out)   :: work    !! Work done on the relaxation modes, per M R^2 (E : X)
@@ -1637,6 +2035,9 @@ contains
       end do
       fig%equilibrium = eq
       fig%t_response = t
+      fig%spin_eq(:) = wb(:)
+      fig%lspin_eq = .true.
+      call figure_drift_frame(fig, gr3)
       tensor = figure_tensor(fig, eq)
    end subroutine respond
 
@@ -1833,25 +2234,31 @@ contains
    end function figure_tensor
 
 
-   pure function work_on_figure(gm, mass, radius, k2_fluid, k2_elastic, eq0, eq, work, tensor0, tensor) result(dE)
+   pure function work_on_figure(gm, mass, radius, k2_fluid, k2_elastic, eq0, eq, work, eout, dtensor) result(dE)
       !! author: David A. Minton
       !!
-      !! The correction that takes the work done on a figure in a deformation from the change of the energy at the state
-      !! now to the work over the interval. The change of the energy is the work at the end of the interval, with
-      !! dH/dI = -C E, C = 3 G M M / (2 k_f R) per M R^2 for a change that keeps the trace, while the work over it is
-      !! -C int E : dI. With I = F + (k_e / k_f) E + sum of X_i, int E : dI = (k_e / k_f) (E : E - E0 : E0) / 2 + W, where
-      !! W = int E : dX is the work on the relaxation modes that respond gives; with W by the trapezoidal rule this is the
-      !! trapezoidal rule for the whole tensor.
+      !! The change of the energy by the deformation of a figure since its last one, booked to the tides: the work
+      !! -C int E : dI, with dH/dI = -C E, C = 3 G M M / (2 k_f R) per M R^2, for a change that keeps the trace. With
+      !! I = F + (k_e / k_f) E + sum of X_i, int E : dI = (k_e / k_f) (E : E - E0 : E0) / 2 + W, where W = int E : dX is
+      !! the work on the relaxation modes that respond gives by the trapezoidal rule, so this is the trapezoidal rule for
+      !! the whole tensor, second order in the time between deformations as the orbits are. The change of the energy at
+      !! the state now, from the tensor before to the one after, is not it: that takes E at the end of the interval, and
+      !! its spin part is not linear in I, so it is wrong at first order. When a part eout of E is raised by bodies whose
+      !! potential in the figure's field is not part of the energy, they do the work of their share, which is taken out
+      !! with eout at the end of the interval and the change dtensor of the tensor.
       implicit none
-      real(DP),                 intent(in) :: gm, mass, radius      !! G M, M and R of the body
-      real(DP),                 intent(in) :: k2_fluid, k2_elastic  !! Its k_f and k_e
-      real(DP), dimension(3,3), intent(in) :: eq0, eq               !! Equilibrium at the last deformation and now
-      real(DP),                 intent(in) :: work                  !! Work on the relaxation modes, int E : dX
-      real(DP), dimension(3,3), intent(in) :: tensor0, tensor       !! Tensor before and after, per M R^2
-      real(DP)                             :: dE
+      real(DP),                 intent(in)           :: gm, mass, radius     !! G M, M and R of the body
+      real(DP),                 intent(in)           :: k2_fluid, k2_elastic !! Its k_f and k_e
+      real(DP), dimension(3,3), intent(in)           :: eq0, eq              !! Equilibrium at the last deformation and now
+      real(DP),                 intent(in)           :: work                 !! Work on the relaxation modes, int E : dX
+      real(DP), dimension(3,3), intent(in), optional :: eout                 !! The part of eq outside the energy
+      real(DP), dimension(3,3), intent(in), optional :: dtensor              !! Change of the tensor, per M R^2
+      real(DP)                                       :: dE
+      real(DP) :: w
 
-      dE = -3 * gm * mass / (2 * k2_fluid * radius) * ((k2_elastic / k2_fluid) * (sum(eq * eq) - sum(eq0 * eq0)) / 2 &
-                                                       + work - sum(eq * (tensor - tensor0)))
+      w = (k2_elastic / k2_fluid) * (sum(eq * eq) - sum(eq0 * eq0)) / 2 + work
+      if (present(eout) .and. present(dtensor)) w = w - sum(eout * dtensor)
+      dE = -3 * gm * mass / (2 * k2_fluid * radius) * w
    end function work_on_figure
 
 
