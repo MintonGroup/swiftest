@@ -91,7 +91,8 @@ def test_tu4_converges_to_whm_with_j2_spin_and_perturbers(tmp_path):
     order to the orbits of WHM at a short step, and the central body's spin, turned by the moons' and the perturbers'
     torques, follows WHM's.
     """
-    ref = _mars(tmp_path / "whm", "whm", 0.0005).to_xarray("data").isel(time=-1)
+    # PEFRL reaches ~1e-6 accuracy at dt=0.001, comparable to WHM's splitting error at dt=0.0005, so use dt=0.0001.
+    ref = _mars(tmp_path / "whm", "whm", 0.0001).to_xarray("data").isel(time=-1)
     errors = {}
     for dt in (0.002, 0.001):
         ds = _mars(tmp_path / f"tu4_{dt}", "tu4", dt).to_xarray("data").isel(time=-1)

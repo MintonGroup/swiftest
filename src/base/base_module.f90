@@ -37,6 +37,15 @@ module base
          !! Integration stop time
       real(DP) :: dt = -1.0_DP
          !! Time step
+      real(DP) :: tgrid = 0.0_DP
+         !! Origin of the grid of steps: step iloop ends at tgrid + iloop * dt. It is T0, unless a restart changed the
+         !! step, which starts the grid afresh at the restart time (swiftest_arrow_read_step_grid)
+      real(DP) :: tgrid_prev = 0.0_DP
+         !! On a restart, the origin of the grid of steps of the run it continues
+      real(DP) :: dt_prev = 0.0_DP
+         !! On a restart, the step of the run it continues
+      logical :: lregrid = .false.
+         !! A restart that changed the step, so that its grid of steps starts at its restart time
       integer(I8B) :: iloop = 0_I8B
          !! Main loop counter
       integer(I8B) :: nloops = 0_I8B
@@ -195,6 +204,8 @@ module base
          !! The velocities the integrator carries are the pseudovelocities of Saha & Tremaine (1994), as they are for the
          !! integrators that fold general relativity into their Kepler drift. Set from lgr and the integrator when the
          !! parameters are read. The output, restart files and the user see true velocities either way.
+      character(STRMAX) :: composition = ""
+         !! T+U composition. An omitted selection uses PEFRL.
       real(DP) :: ias15_epsilon = 1.0e-9_DP
          !! Accuracy of the IAS15 integrator's adaptive sub-steps (Pham, Rein & Spiegel 2024). Zero takes fixed sub-steps the
          !! length of the step, dt
@@ -863,7 +874,8 @@ module base
          character(*), parameter :: BAR = '("-----------------------------------------------------")'
          character(*), parameter :: SUCCESS_MSG = '(/, "Normal termination of Swiftest (version ", A, ")")'
          character(*), parameter :: FAIL_MSG    = '(/, "Terminating Swiftest (version ", A, ") due to error!")'
-         character(*), parameter :: USAGE_MSG = '("Usage: swiftest <whm|helio|rmvs|symba|ringmoons|ringmoons-symba|tu4|ias15> ' // &
+         character(*), parameter :: USAGE_MSG = '("Usage: swiftest <param.yaml> [style]", /, "or: swiftest ' // &
+                                                '<whm|helio|rmvs|symba|ringmoons|ringmoons-symba|tu|tu4|ias15> ' // &
                                                 '<paramfile> [{progress}|classic|quiet]")'
          character(*), parameter :: HELP_MSG  = USAGE_MSG
          integer(I4B) :: iu

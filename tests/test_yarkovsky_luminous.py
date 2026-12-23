@@ -264,3 +264,66 @@ def test_heat_capacity_quantity_in_si_units(tmp_path: Path) -> None:
     assert float(cp.sel(name="A")) == float(cp.sel(name="B"))
     with pytest.raises(ValueError, match="heat_capacity must be finite and nonnegative"):
         sim.modify_body(name="A", heat_capacity=-1.0)
+
+
+@pytest.mark.parametrize("model", ["VOKROUHLICKY", "VERAS"])
+def test_shadow_blocks_yarkovsky(tmp_path: Path, model: str) -> None:
+    """
+    A grain behind a planet (umbra) feels no Yarkovsky recoil; one on its day side feels the full force, and one at
+    the horizon of the planet's shadow cone (penumbra, theta ~ alpha_occ -> ~50% lit) feels a partial force. Both
+    VOKROUHLICKY and VERAS share the common eclipse/shadow kernel.
+    """
+    shift = {}
+    for label, z_off, side in (("day", 0.0, -1.0), ("penumbra", 1.0, 1.0), ("night", 0.0, 1.0)):
+        rh = []
+        for yarkovsky in (False, True):
+            sim = swiftest.Simulation(
+                simdir=tmp_path / f"{model}_{label}_{yarkovsky}",
+                integrator="whm",
+                DU="AU",
+                TU="d",
+                MU="Msun",
+                tstop=0.05,
+                dt=1e-3,
+                tstep_out=0.05,
+                dump_cadence=0,
+                yarkovsky=yarkovsky,
+                yarkovsky_model=model,
+                radiation=False,
+                general_relativity=False,
+                clean=True,
+                verbose=False,
+            )
+            sim.add_solar_system_body("Sun")
+            a_p = 0.2
+            m_p = 1e-4
+            r_p = 0.002
+            v_p = np.sqrt(sim.GU * (1.0 + m_p) / a_p)
+            sim.add_body(
+                name="Planet",
+                mass=m_p,
+                radius=r_p,
+                Ip=[0.33, 0.33, 0.33],
+                rot=[0.0, 0.0, 0.0],
+                rh=[a_p, 0.0, 0.0],
+                vh=[0.0, v_p, 0.0],
+                **DARK,
+            )
+            dx = side * 2.0 * r_p
+            dz = z_off * r_p
+            props = _thermal(sim) | {"radius": 0.01 / sim.DU2M}
+            sim.add_body(
+                name="grain",
+                rh=[a_p + dx, 0.0, dz],
+                vh=[0.0, v_p, 0.0],
+                density=DENSITY_SI * sim.DU2M**3 / sim.MU2KG,
+                **props,
+            )
+            sim.run()
+            r = sim.frames["tp"]["rh"][-1]
+            rh.append(np.array([float(r.x[0]), float(r.y[0]), float(r.z[0])]))
+        shift[label] = float(np.linalg.norm(rh[1] - rh[0]))
+
+    assert shift["day"] > 1e-13
+    assert shift["night"] < 1e-6 * shift["day"]
+    assert 0.1 * shift["day"] < shift["penumbra"] < 0.9 * shift["day"]

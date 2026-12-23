@@ -304,6 +304,8 @@ def fortran_integrator_name(name: str) -> str | None:
     ext = get_extension(name)
     if ext is not None:
         return ext.fortran_name.lower()
+    if name == "tu":
+        name = "tu4"
     for fortran, python in INTEGRATOR_FORTRAN_NAMES.items():
         if python == name:
             return fortran
@@ -316,6 +318,8 @@ def normalize_integrator_name(value: str) -> str:
     registered integrator replaced by its Python name. The result is not checked against the valid names.
     """
     norm = _normalize(value)
+    if norm == "tu":
+        return "tu4"
     if norm in INTEGRATOR_NAMES or norm in _REGISTRY:
         return norm
     for ext in _REGISTRY.values():
