@@ -36,7 +36,7 @@ module swiftest_arrow_store
    public :: swiftest_arrow_join_path, swiftest_arrow_float_types, swiftest_arrow_init_empty_stream
    public :: swiftest_arrow_find_time_row, swiftest_arrow_truncate_by_frame_id, swiftest_arrow_truncate_by_time
    public :: swiftest_arrow_time_tol
-   public :: swiftest_arrow_read_run_state
+   public :: swiftest_arrow_read_run_state, swiftest_arrow_read_step_grid
    public :: swiftest_arrow_last_frame_time, swiftest_arrow_has_frame
 
    real(DP), parameter :: TIME_REL_TOL = 1.0e-11_DP
@@ -455,23 +455,31 @@ contains
    end subroutine build_ledger_schema
 
 
-   subroutine build_run_state_schema(schema)
+   subroutine build_run_state_schema(schema, lgrid)
       !! author: David A. Minton
       !!
       !! Schema of run_state.arrows: one row per output frame with what a run needs, besides the frame itself, to restart
       !! from that frame exactly: whether the next step starts with a full kick, whether the conservation values have yet
-      !! to be computed, and the state of the random number generator (its size followed by its values, as the SEED
-      !! parameter is written). The time is always double precision, to find the frame exactly.
+      !! to be computed, the state of the random number generator (its size followed by its values, as the SEED
+      !! parameter is written), and the step and the origin of the grid of steps it was taken on. The time is always
+      !! double precision, to find the frame exactly. Output written before the step was recorded lacks the last two
+      !! (lgrid false), and a run that continues it goes on without them.
       implicit none
       type(arrow_schema), intent(inout) :: schema
          !! Schema to build
+      logical,            intent(in)    :: lgrid
+         !! Whether to include the step and the origin of its grid
 
-      call schema%init(5_I4B, "build_run_state_schema")
+      call schema%init(merge(7_I4B, 5_I4B, lgrid), "build_run_state_schema")
       call schema%set_col(1, "frame_id",    ARROW_INT64)
       call schema%set_col(2, "time",        ARROW_FLOAT64)
       call schema%set_col(3, "firstkick",   ARROW_INT32)
       call schema%set_col(4, "firstenergy", ARROW_INT32)
       call schema%set_col(5, "rng_state",   ARROW_UTF8)
+      if (lgrid) then
+         call schema%set_col(6, "dt",    ARROW_FLOAT64)
+         call schema%set_col(7, "tgrid", ARROW_FLOAT64)
+      end if
    end subroutine build_run_state_schema
 
 
@@ -2046,7 +2054,7 @@ contains
             call build_frames_schema(schema, param, addon_cols, addon_bits, lenergy_cols=.false., ldensity=.true., &
                                      ldlmag=.true.)
             call init_empty_stream(frames_path, schema, "init frames.arrows")
-            call build_run_state_schema(schema)
+            call build_run_state_schema(schema, lgrid=.true.)
             call init_empty_stream(join_path(outdir, "run_state.arrows"), schema, "init run_state.arrows")
             if (param%lext_pert) then
                call build_ext_pert_schema(schema, param)
@@ -2447,7 +2455,7 @@ contains
       real(DP), dimension(:), allocatable :: l_time, l_E, l_GM
       real(DP), dimension(:,:), allocatable :: l_L
       character(len=NAMELEN), dimension(:), allocatable :: l_name
-      logical :: lc_exists
+      logical :: lc_exists, lgrid
       ! Run state rows (one per frame)
       integer(I4B), dimension(:), allocatable :: rs_kick, rs_energy
       character(len=STRMAX), dimension(:), allocatable :: rs_rng
@@ -2939,7 +2947,10 @@ contains
          ! The run state of each frame, for restarting from it
          rpath = join_path(outdir, "run_state.arrows")
          inquire(file=rpath, exist=lc_exists)
-         call build_run_state_schema(schema)
+         ! Output written before the step was recorded goes on without it
+         lgrid = .true.
+         if (lc_exists) lgrid = stream_has_column(rpath, "tgrid", "dump run_state.arrows")
+         call build_run_state_schema(schema, lgrid)
          call writer%open(rpath, schema, lappend=lc_exists, call_identifier="dump run_state.arrows")
          call writer%begin_batch(int(nf, I8B), "dump run_state.arrows")
          call writer%set_col(1, f_id,      "dump run_state.arrows")
@@ -2947,6 +2958,11 @@ contains
          call writer%set_col(3, rs_kick,   "dump run_state.arrows")
          call writer%set_col(4, rs_energy, "dump run_state.arrows")
          call writer%set_col(5, rs_rng,    "dump run_state.arrows")
+         if (lgrid) then
+            ! Every frame of a run is on its one grid of steps
+            call writer%set_col(6, spread(param%dt, 1, nf),    "dump run_state.arrows")
+            call writer%set_col(7, spread(param%tgrid, 1, nf), "dump run_state.arrows")
+         end if
          call writer%write_batch("dump run_state.arrows")
          call writer%close("dump run_state.arrows")
 
@@ -5026,5 +5042,56 @@ contains
          end if
       end if
    end subroutine swiftest_arrow_read_run_state
+
+
+   subroutine swiftest_arrow_read_step_grid(dataset_dir, param)
+      !! author: David A. Minton
+      !!
+      !! Sets the grid of steps of a restart from the frame at param%tstart: the step of the run it continues and the
+      !! origin of that run's grid (param%dt_prev and param%tgrid_prev) as run_state.arrows records them with the frame.
+      !! A restart with the same step goes on on the same grid, so it repeats the run. One with another step starts its
+      !! grid afresh at the restart time (param%lregrid), as the frame is generally not on the grid of the new step. A new
+      !! run, or output written before the step was recorded, has its grid start at T0.
+      implicit none
+      character(len=*),           intent(in)    :: dataset_dir
+         !! Arrow dataset directory
+      class(swiftest_parameters), intent(inout) :: param
+         !! Current run configuration parameters
+      type(arrow_reader) :: reader
+      character(len=:), allocatable :: fpath
+      integer(I8B) :: nbatches, nrows, b, r
+      integer(I4B) :: ncols
+      real(DP) :: tfound
+      logical :: lfound
+      real(DP), dimension(:), allocatable :: dt, tgrid
+
+      param%tgrid = param%t0
+      param%tgrid_prev = param%t0
+      param%dt_prev = param%dt
+      param%lregrid = .false.
+      if (.not. param%lrestart) return
+      fpath = join_path(dataset_dir, "run_state.arrows")
+      if (.not. stream_has_column(fpath, "tgrid", "read_step_grid")) return
+      call reader%open(fpath, nbatches, ncols, "read_step_grid")
+      call find_time_row(reader, param%tstart, param%dt, b, r, tfound, .true., lfound)
+      if (.not. lfound .or. abs(tfound - param%tstart) > time_tol(param%tstart, param%dt)) then
+         call reader%close()
+         return
+      end if
+      call reader%read_batch(b, nrows, "read_step_grid")
+      allocate(dt(nrows), tgrid(nrows))
+      call reader%get_col("dt",    dt,    "read_step_grid")
+      call reader%get_col("tgrid", tgrid, "read_step_grid")
+      call reader%close()
+
+      param%dt_prev = dt(r)
+      param%tgrid_prev = tgrid(r)
+      param%lregrid = abs(param%dt - param%dt_prev) > 1e-12_DP * abs(param%dt)
+      if (param%lregrid) then
+         param%tgrid = param%tstart
+      else
+         param%tgrid = param%tgrid_prev
+      end if
+   end subroutine swiftest_arrow_read_step_grid
 
 end module swiftest_arrow_store

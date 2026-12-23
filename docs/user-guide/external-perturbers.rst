@@ -190,6 +190,11 @@ step, and a restart from that frame takes the child's step again from there. A f
 the child take a frame there. Because these extra frames are chosen from the main simulation's output times alone, the
 files do not depend on when the frames are written (``dump_cadence``).
 
+A restart may change the step, ``dt``. The child's step stays ``step_multiplier`` times the new one, and both grids of
+steps start afresh at the restart time: the child takes one shorter step, from the start of its step that holds the
+restart time to the restart time, and goes on from there. Such a run is not the same as one that kept the old step,
+but a later restart with the new step repeats it bit for bit.
+
 Parameters
 ----------
 

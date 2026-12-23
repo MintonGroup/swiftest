@@ -739,7 +739,8 @@ class Simulation:
         restart_from : int, optional
             Restart the run from this frame of its output (a negative index counts from the end, so -1 continues from
             the last frame), discarding the frames after it. The run continues exactly as it went from there, random
-            draws included, unless parameters changed; raise ``tstop`` to take it further. Afterwards the simulation
+            draws included, unless parameters changed; raise ``tstop`` to take it further. A new ``dt`` starts the grid
+            of steps afresh at the restart time, in the external perturber simulation too. Afterwards the simulation
             stays a restart (``restart=True``), so a later ``run()`` continues from the last frame. A run with external
             perturbers restarts only from its last frame.
         **kwargs : Any
@@ -1270,7 +1271,9 @@ class Simulation:
     def _write_external_perturbers(self, verbose: bool = False, clean: bool = True) -> Simulation | None:
         """
         Write the child's initial conditions and parameters, after adding this system to it as the host. Before a run
-        the child's old output is removed first (``clean``); :meth:`save` keeps it.
+        the child's old output is removed first (``clean``); :meth:`save` keeps it. A restart keeps the child's
+        output and initial conditions, and writes only its parameters, so that its step follows this simulation's
+        (the solver takes the child from its old step to a new one when a restart changes the step).
         """
         if not self.param.get("EXT_PERT_DIR"):
             return None
@@ -1278,6 +1281,8 @@ class Simulation:
         if child is None:
             raise FileNotFoundError(f"No external perturber simulation in {self.simdir / self.param['EXT_PERT_DIR']}")
         if self.restart:
+            self._sync_external_perturbers()
+            child.write_param(verbose=False)
             return child
         self._add_external_perturber_host(verbose=verbose)
         self._sync_external_perturbers()

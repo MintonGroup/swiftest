@@ -37,6 +37,15 @@ module base
          !! Integration stop time
       real(DP) :: dt = -1.0_DP
          !! Time step
+      real(DP) :: tgrid = 0.0_DP
+         !! Origin of the grid of steps: step iloop ends at tgrid + iloop * dt. It is T0, unless a restart changed the
+         !! step, which starts the grid afresh at the restart time (swiftest_arrow_read_step_grid)
+      real(DP) :: tgrid_prev = 0.0_DP
+         !! On a restart, the origin of the grid of steps of the run it continues
+      real(DP) :: dt_prev = 0.0_DP
+         !! On a restart, the step of the run it continues
+      logical :: lregrid = .false.
+         !! A restart that changed the step, so that its grid of steps starts at its restart time
       integer(I8B) :: iloop = 0_I8B
          !! Main loop counter
       integer(I8B) :: nloops = 0_I8B

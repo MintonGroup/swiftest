@@ -37,7 +37,7 @@ Each dataset directory is self-contained and consists of self-framing Arrow IPC 
    * - ``ledger.arrows``
      - Written when ``ENERGY = T``. Long format, one row per output frame per non-conservative process (for example ``yarkovsky``, ``user_force`` or ``discards``): ``frame_id``, ``time``, ``name``, and the cumulative energy ``E``, angular momentum ``L`` and mass ``GM`` that process has added to the system.
    * - ``run_state.arrows``
-     - One row per output frame, keyed by ``frame_id``: what a restart from that frame needs beyond the bodies' state, namely ``firstkick``, ``firstenergy`` and the state of the random number generator (``rng_state``, so a restarted Fraggle run draws the same fragments).
+     - One row per output frame, keyed by ``frame_id``: what a restart from that frame needs beyond the bodies' state, namely ``firstkick``, ``firstenergy``, the state of the random number generator (``rng_state``, so a restarted Fraggle run draws the same fragments), and the step ``dt`` and the origin ``tgrid`` of the grid of steps it was on (step *n* ends at ``tgrid + n dt``). A restart with the same step goes on on that grid; one with another step starts its grid at the restart time. Output written before ``dt`` and ``tgrid`` were recorded lacks them, and its grid starts at ``T0``.
    * - ``param.resolved.in``
      - The parameters the latest run segment was made with, every default filled in, as the solver read them. A record of the run, not an input.
    * - ``bodies.arrows``
