@@ -387,16 +387,21 @@ contains
       ! Result
       real(DP), dimension(NDIM)      :: w  !! Angular velocity in the principal frame (rad / TU)
       ! Internals
-      real(DP) :: mr2
+      real(DP)                  :: mr2
+      real(DP), dimension(3,3)  :: pm
+      real(DP), dimension(NDIM) :: L
 
       w(:) = 0.0_DP
       mr2 = cb%mass * cb%radius**2
       if (mr2 <= 0.0_DP .or. any(cb%Ip(:) <= 0.0_DP)) return
+      ! Local arrays rather than expressions in matmul, which gfortran would put in temporaries on the heap
+      pm = rigid_body_principal_matrix(cb%attitude, cb%principal)
+      L(:) = cb%L0(:) + cb%dL(:)
       if (cb%core_inertia > 0.0_DP) then
-         w(:) = matmul((cb%L0(:) + cb%dL(:)) / mr2 - cb%core_inertia * cb%core_rot(:) * DEG2RAD, &
-                       rigid_body_principal_matrix(cb%attitude, cb%principal)) / (cb%Ip(:) - cb%core_inertia)
+         L(:) = L(:) / mr2 - cb%core_inertia * cb%core_rot(:) * DEG2RAD
+         w(:) = matmul(L, pm) / (cb%Ip(:) - cb%core_inertia)
       else
-         w(:) = matmul(cb%L0(:) + cb%dL(:), rigid_body_principal_matrix(cb%attitude, cb%principal)) / (mr2 * cb%Ip(:))
+         w(:) = matmul(L, pm) / (mr2 * cb%Ip(:))
       end if
 
       return
@@ -489,12 +494,17 @@ contains
       class(swiftest_cb), intent(inout) :: cb
          !! Swiftest central body object
       ! Internals
-      real(DP) :: Icb
+      real(DP)                  :: Icb
+      real(DP), dimension(3,3)  :: pm
+      real(DP), dimension(NDIM) :: w
 
       ! A central body with an attitude has its full inertia tensor. The attitude is tested here rather than through
-      ! is_rigid, as this runs in every kick of the small-system fast path, where a call costs
+      ! is_rigid, as this runs in every kick of the small-system fast path, where a call costs. The function results go
+      ! to local arrays first: passed to matmul directly, gfortran puts them in temporaries on the heap.
       if (any(cb%attitude(:) /= 0.0_DP)) then
-         cb%rot(:) = matmul(rigid_body_principal_matrix(cb%attitude, cb%principal), cb_body_spin(cb)) * RAD2DEG
+         pm = rigid_body_principal_matrix(cb%attitude, cb%principal)
+         w = cb_body_spin(cb)
+         cb%rot(:) = matmul(pm, w) * RAD2DEG
          return
       end if
       Icb = cb%Ip(3) * cb%mass * cb%radius**2

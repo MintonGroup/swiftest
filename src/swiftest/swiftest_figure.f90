@@ -20,6 +20,18 @@ submodule (swiftest) s_swiftest_figure
    real(DP), dimension(:,:), allocatable, save :: figure_acc_sum, figure_rel, figure_acc, figure_sh, figure_rel_tp, figure_acc_tp, &
                                                   figure_sh_tp, figure_acc_tp_sum, figure_torque, figure_torque_ext
    logical,  dimension(:),   allocatable, save :: figure_mask
+   ! Work arrays of the perturbers and the bodies that raise tides on a figure, kept between calls for the same reason
+   real(DP), dimension(:,:), allocatable, save :: work_rpert, work_vpert, work_d, work_v
+   real(DP), dimension(:),   allocatable, save :: work_gsrc
+
+   type :: spinning_target
+      !! The target of the relaxation modes of a figure that spins uniformly over a step (spinning_target_of)
+      real(DP), dimension(3,3) :: basis          !! Basis with the spin axis third, body frame
+      real(DP), dimension(3,3) :: axial0, axial1 !! The part m = 0 of the target at the start and the end, in the basis
+      real(DP),    dimension(2) :: nu            !! Rate m * spin at which the part m turns in the body frame
+      complex(DP), dimension(2) :: turn          !! e^(-i nu h)
+      complex(DP), dimension(2) :: a, b          !! The part m is (a + b t) e^(-i nu t) in the body frame
+   end type spinning_target
 contains
 
    module subroutine swiftest_figure_kick_system(self, param, dt)
@@ -117,7 +129,6 @@ contains
       real(DP), dimension(3,3)              :: a, inertia
       real(DP), dimension(NDIM)             :: d
       real(DP)                              :: gmr2
-      real(DP), dimension(:,:), allocatable :: rpert
       logical                               :: ltpi
 
       lany = .false.
@@ -133,12 +144,7 @@ contains
          end do
          if (.not. lany) return
 
-         if (allocated(self%ext_pert)) then
-            if (self%ext_pert%npert > 0) then
-               allocate(rpert(NDIM, self%ext_pert%npert))
-               call swiftest_ext_pert_positions_cb(self%ext_pert, t, cb%Gmass, npl, pl%Gmass, pl%rh, rpert)
-            end if
-         end if
+         call figure_perturbers(self, t, work_rpert)
 
          ntp = tp%nbody
          ltpi = ltp .and. (ntp > 0)
@@ -209,13 +215,11 @@ contains
             figure_mask(i) = pulls(self, i)
 
             ! The external perturbers torque the degree-2 figure
-            if (allocated(rpert)) then
-               do k = 1, self%ext_pert%npert
-                  d(:) = rpert(:, k) - pl%rh(:, i)
-                  figure_torque_ext(:, i) = figure_torque_ext(:, i) &
-                                            - self%ext_pert%Gmass(k) * (d .cross. rigid_body_figure_field(inertia, d))
-               end do
-            end if
+            do k = 1, size(work_rpert, 2)
+               d(:) = work_rpert(:, k) - pl%rh(:, i)
+               figure_torque_ext(:, i) = figure_torque_ext(:, i) &
+                                         - self%ext_pert%Gmass(k) * (d .cross. rigid_body_figure_field(inertia, d))
+            end do
          end do
       end associate
 
@@ -484,11 +488,9 @@ contains
       real(DP), dimension(3,3)              :: a, tensor
       real(DP), dimension(NDIM)             :: L, Im, w
       real(DP)                              :: c
-      real(DP), dimension(:,:), allocatable :: rpert, d
-      real(DP), dimension(:),   allocatable :: gsrc
 
       if (self%rot_ode_n == 0) return
-      rpert = swiftest_figure_perturbers(self, t)
+      call figure_perturbers(self, t, work_rpert)
       associate(pl => self%pl, cb => self%cb)
          do b = 0, pl%nbody
             o = self%rot_ode_offset(b)
@@ -509,8 +511,8 @@ contains
                   o = o + 3
                end if
                if (rot_ode_responds(self, param, k)) then
-                  call cb_raisers(self, rpert, d, gsrc)
-                  call rot_ode_respond(self%figures(k), y(o + 1:), q, L, c, cb%Gmass, cb%radius, d, gsrc, t, &
+                  call cb_raisers(self, work_rpert, work_d, work_gsrc)
+                  call rot_ode_respond(self%figures(k), y(o + 1:), q, L, c, cb%Gmass, cb%radius, work_d, work_gsrc, t, &
                                        cb%rot, tensor)
                   call rigid_body_principal_axes(tensor, cb%Ip, cb%principal)
                   call set_degree_two(cb%c_lm, rigid_body_inertia_stokes(tensor))
@@ -529,8 +531,8 @@ contains
                o = o + 3
             end if
             if (rot_ode_responds(self, param, k)) then
-               call pl_raisers(self, b, rpert, d, gsrc)
-               call rot_ode_respond(self%figures(k), y(o + 1:), q, L, c, pl%Gmass(b), pl%radius(b), d, gsrc, t, &
+               call pl_raisers(self, b, work_rpert, work_d, work_gsrc)
+               call rot_ode_respond(self%figures(k), y(o + 1:), q, L, c, pl%Gmass(b), pl%radius(b), work_d, work_gsrc, t, &
                                     pl%rot(:, b), tensor)
                call rigid_body_principal_axes(tensor, pl%Ip(:, b), self%figures(k)%principal)
             else
@@ -671,8 +673,7 @@ contains
       real(DP), dimension(NDIM)             :: w, wc, torque, text, tf, axis
       real(DP), dimension(4)                :: q
       real(DP)                              :: c, mr2, phase
-      real(DP), dimension(:,:), allocatable :: rpert, vpert, d, v, xdot
-      real(DP), dimension(:),   allocatable :: gsrc
+      real(DP), dimension(:,:), allocatable :: xdot
       logical                               :: lany, lactive
 
       rates(:) = 0.0_DP
@@ -688,8 +689,8 @@ contains
                if (tp%status(j) == ACTIVE) tp%ah(:, j) = tp%ah(:, j) + figure_acc_tp_sum(:, j) - figure_acc_sum(:, 0)
             end do
          end if
-         rpert = swiftest_figure_perturbers(self, t)
-         vpert = perturber_velocities(self, t)
+         call figure_perturbers(self, t, work_rpert)
+         call perturber_velocities(self, t, work_vpert)
 
          do b = 0, pl%nbody
             o = self%rot_ode_offset(b)
@@ -756,15 +757,15 @@ contains
                   o = o + 6
                end do
                if (b == 0) then
-                  call cb_raisers(self, rpert, d, gsrc, vpert, v)
+                  call cb_raisers(self, work_rpert, work_d, work_gsrc, work_vpert, work_v)
                   nh = count(pl%lmask(1:pl%nbody))
                   rates(1) = rates(1) + rot_ode_tide_power(fig, xdot, a, w, torque, c, cb%Gmass, cb%mass, cb%radius, &
-                                                           d, v, gsrc, nh)
+                                                           work_d, work_v, work_gsrc, nh)
                else
-                  call pl_raisers(self, b, rpert, d, gsrc, vpert, v)
-                  nh = size(gsrc) - size(rpert, 2)
+                  call pl_raisers(self, b, work_rpert, work_d, work_gsrc, work_vpert, work_v)
+                  nh = size(work_gsrc) - size(work_rpert, 2)
                   rates(1) = rates(1) + rot_ode_tide_power(fig, xdot, a, w, torque, c, pl%Gmass(b), pl%mass(b), &
-                                                           pl%radius(b), d, v, gsrc, nh)
+                                                           pl%radius(b), work_d, work_v, work_gsrc, nh)
                end if
                deallocate(xdot)
             end associate
@@ -1229,8 +1230,8 @@ contains
       real(DP), dimension(:),   allocatable :: gsrc
 
       if (.not. param%lrigid_rotation) return
-      rpert = swiftest_figure_perturbers(self, self%t)
-      vpert = perturber_velocities(self, self%t)
+      call figure_perturbers(self, self%t, rpert)
+      call perturber_velocities(self, self%t, vpert)
       associate(cb => self%cb, pl => self%pl)
          if (cb%is_rigid() .and. (allocated(cb%c_lm) .or. (cb%j2rp2 /= 0.0_DP)) .and. (cb%radius > 0.0_DP)) then
             if (allocated(cb%c_lm)) then
@@ -1400,22 +1401,43 @@ contains
    end subroutine start_response
 
 
-   function swiftest_figure_perturbers(self, t) result(rpert)
+   subroutine figure_perturbers(self, t, rpert)
       !! author: David A. Minton
       !!
       !! The positions of the external perturbers relative to the central body at time t (none without them)
       implicit none
-      class(swiftest_nbody_system), intent(in) :: self !! Swiftest nbody system object
-      real(DP),                     intent(in) :: t    !! Time
-      real(DP), dimension(:,:), allocatable    :: rpert
+      class(swiftest_nbody_system),          intent(in)    :: self  !! Swiftest nbody system object
+      real(DP),                              intent(in)    :: t     !! Time
+      real(DP), dimension(:,:), allocatable, intent(inout) :: rpert !! The positions, reallocated if their number changed
+      integer(I4B) :: npert
 
-      allocate(rpert(NDIM, 0))
-      if (.not. allocated(self%ext_pert)) return
-      if (self%ext_pert%npert == 0) return
-      deallocate(rpert)
-      allocate(rpert(NDIM, self%ext_pert%npert))
+      npert = 0
+      if (allocated(self%ext_pert)) npert = self%ext_pert%npert
+      call work_size(rpert, npert)
+      if (npert == 0) return
       call swiftest_ext_pert_positions_cb(self%ext_pert, t, self%cb%Gmass, self%pl%nbody, self%pl%Gmass, self%pl%rh, rpert)
-   end function swiftest_figure_perturbers
+   end subroutine figure_perturbers
+
+
+   pure subroutine work_size(a, n, gsrc)
+      !! author: David A. Minton
+      !!
+      !! Give a work array (NDIM, n), and optionally a second one (n), reallocating only if its size is not that
+      implicit none
+      real(DP), dimension(:,:), allocatable, intent(inout)           :: a    !! The array (NDIM, n)
+      integer(I4B),                          intent(in)              :: n    !! Its number of columns
+      real(DP), dimension(:),   allocatable, intent(inout), optional :: gsrc !! The array (n)
+
+      if (allocated(a)) then
+         if (size(a, 2) /= n) deallocate(a)
+      end if
+      if (.not. allocated(a)) allocate(a(NDIM, n))
+      if (.not. present(gsrc)) return
+      if (allocated(gsrc)) then
+         if (size(gsrc) /= n) deallocate(gsrc)
+      end if
+      if (.not. allocated(gsrc)) allocate(gsrc(n))
+   end subroutine work_size
 
 
    module subroutine swiftest_figure_deform(self, param)
@@ -1440,9 +1462,8 @@ contains
       ! Internals
       integer(I4B)                          :: i, j, k, id_tides
       real(DP), dimension(3,3)              :: eq, eq0, a, inertia0, inertia1, tensor, tensor0
-      real(DP), dimension(NDIM)             :: L, w0, w1, d, om0
-      real(DP)                              :: dE, mr2
-      real(DP), dimension(:,:), allocatable :: rpert
+      real(DP), dimension(NDIM)             :: L, w0, w1, d, om0, wb
+      real(DP)                              :: dE, mr2, work
 
       if (.not. param%lfigure_response) return
       if (.not. allocated(self%figures)) return
@@ -1453,7 +1474,7 @@ contains
          if (self%ledger_id_tides == 0) self%ledger_id_tides = self%get_ledger_id("tides")
          id_tides = self%ledger_id_tides
       end if
-      rpert = swiftest_figure_perturbers(self, self%t)
+      call figure_perturbers(self, self%t, work_rpert)
 
       associate(cb => self%cb, pl => self%pl)
          do i = 1, pl%nbody
@@ -1464,8 +1485,9 @@ contains
                if (.not. fig%lresponse) cycle
                if (fig%t_response == self%t) cycle
                eq0 = fig%equilibrium
-               eq = swiftest_figure_equilibrium(self, i, rpert)
-               call respond(fig, eq, self%t, tensor0, tensor)
+               eq = swiftest_figure_equilibrium(self, i, work_rpert)
+               wb(:) = matmul(pl%rot(:, i), rigid_body_quat_to_matrix(pl%attitude(:, i))) * DEG2RAD
+               call respond(fig, eq, self%t, wb, tensor0, tensor, work)
 
                ! The new tensor at the same attitude and spin angular momentum of the mantle (the whole body unless it has a
                ! fluid core, which keeps its own)
@@ -1493,7 +1515,8 @@ contains
                      dE = dE + pl%Gmass(i) * pl%radius(i)**2 * pl%mass(j) * (rigid_body_figure_potential(inertia1, d) &
                                                                              - rigid_body_figure_potential(inertia0, d))
                   end do
-                  dE = dE + work_on_figure(pl%Gmass(i), pl%mass(i), pl%radius(i), fig%k2_fluid, eq0, eq, tensor0, tensor)
+                  dE = dE + work_on_figure(pl%Gmass(i), pl%mass(i), pl%radius(i), fig%k2_fluid, fig%k2_elastic, eq0, eq, &
+                                            work, tensor0, tensor)
                   call self%book_ledger(id_tides, dE=dE)
                end if
             end associate
@@ -1521,7 +1544,7 @@ contains
       integer(I4B)              :: j
       real(DP), dimension(3,3)  :: eq, eq0, inertia0, inertia1, tensor, tensor0
       real(DP), dimension(NDIM) :: L, om0
-      real(DP)                  :: dE
+      real(DP)                  :: dE, work
 
       if (self%figure_cb == 0) return
       if (self%lrotation_in_orbits) return
@@ -1532,8 +1555,10 @@ contains
          ! With no time passed, the relaxing part stays as it was, and only the elastic part follows.
          call cb%drift_attitude(t)
          eq0 = fig%equilibrium
-         eq = cb_equilibrium(self, swiftest_figure_perturbers(self, t))
-         call respond(fig, eq, t, tensor0, tensor)
+         call figure_perturbers(self, t, work_rpert)
+         eq = cb_equilibrium(self, work_rpert)
+         call respond(fig, eq, t, matmul(cb%rot, rigid_body_quat_to_matrix(cb%attitude)) * DEG2RAD, tensor0, tensor, &
+                      work)
 
          om0(:) = cb%rot(:) * DEG2RAD
          inertia0 = rigid_body_inertia(rigid_body_principal_matrix(cb%attitude, cb%principal), cb%Ip)
@@ -1553,7 +1578,8 @@ contains
                dE = dE + cb%Gmass * cb%radius**2 * pl%mass(j) * (rigid_body_figure_potential(inertia1, pl%rh(:, j)) &
                                                                 - rigid_body_figure_potential(inertia0, pl%rh(:, j)))
             end do
-            dE = dE + work_on_figure(cb%Gmass, cb%mass, cb%radius, fig%k2_fluid, eq0, eq, tensor0, tensor)
+            dE = dE + work_on_figure(cb%Gmass, cb%mass, cb%radius, fig%k2_fluid, fig%k2_elastic, eq0, eq, work, &
+                                         tensor0, tensor)
             call self%book_ledger(self%ledger_id_tides, dE=dE)
          end if
       end associate
@@ -1562,36 +1588,236 @@ contains
    end subroutine swiftest_figure_deform_cb
 
 
-   subroutine respond(fig, eq, t, tensor0, tensor)
+   subroutine respond(fig, eq, t, wb, tensor0, tensor, work)
       !! author: David A. Minton
       !!
-      !! Advance the response of a figure to time t, where its equilibrium is eq: each mode X_i is advanced exactly over the
-      !! time since the last deformation for a target that varies linearly between its values then and now (relax), and a
-      !! mode that slips by friction follows its share of eq as far as its yield lets it (play). Gives the inertia tensor
-      !! before and after, per M R^2 in the body frame.
+      !! Advance the response of a figure to time t, where its equilibrium is eq, and give the work W = int E : dX done on
+      !! its relaxation modes since the last deformation (work_on_figure). Each mode X_i is advanced exactly over that time:
+      !! a mode that slips by friction follows its share of eq as far as its yield lets it (play), and a mode that relaxes
+      !! does so toward a target that varies linearly between its values then and now (relax), with the work by the
+      !! trapezoidal rule. When the body turns by more than SPIN_RESOLVED radians in that time, the target of a relaxing
+      !! mode varies linearly in the frame that keeps the body's spin axis and does not turn with it, and the mode is
+      !! advanced exactly for a body that spins uniformly (relax_spinning), so the step need not resolve the spin of a
+      !! fast rotator such as the young Earth. Gives the inertia tensor before and after, per M R^2 in the body frame.
       implicit none
-      type(swiftest_figure),    intent(inout) :: fig     !! The figure
-      real(DP), dimension(3,3), intent(in)    :: eq      !! Its equilibrium response at t
-      real(DP),                 intent(in)    :: t       !! Time now
-      real(DP), dimension(3,3), intent(out)   :: tensor0 !! The tensor before
-      real(DP), dimension(3,3), intent(out)   :: tensor  !! The tensor after
+      type(swiftest_figure),     intent(inout) :: fig     !! The figure
+      real(DP), dimension(3,3),  intent(in)    :: eq      !! Its equilibrium response at t
+      real(DP),                  intent(in)    :: t       !! Time now
+      real(DP), dimension(NDIM), intent(in)    :: wb      !! Its angular velocity in its body frame (rad / TU)
+      real(DP), dimension(3,3),  intent(out)   :: tensor0 !! The tensor before
+      real(DP), dimension(3,3),  intent(out)   :: tensor  !! The tensor after
+      real(DP),                  intent(out)   :: work    !! Work done on the relaxation modes, per M R^2 (E : X)
+      real(DP), parameter :: SPIN_RESOLVED = 1e-2_DP
+         !! Turn of the body over the interval below which the target varies linearly in the body frame
+      real(DP), dimension(3,3) :: x0
+      type(spinning_target)    :: target
       integer(I4B) :: i
-      real(DP)     :: weight
+      real(DP)     :: weight, h, spin, wk
+      logical      :: lspinning
 
       tensor0 = figure_tensor(fig, fig%equilibrium)
+      h = t - fig%t_response
+      spin = norm2(wb)
+      lspinning = spin * abs(h) > SPIN_RESOLVED
+      if (lspinning) target = spinning_target_of(fig%equilibrium, eq, wb / spin, spin, h)
+      work = 0.0_DP
       do i = 1, size(fig%mode_love)
          weight = fig%mode_love(i) / fig%k2_fluid
+         x0 = fig%viscous(:, :, i)
          if (fig%mode_yield(i) > 0.0_DP) then
-            fig%viscous(:, :, i) = play(fig%viscous(:, :, i), weight * eq, fig%mode_yield(i))
+            fig%viscous(:, :, i) = play(x0, weight * eq, fig%mode_yield(i))
+            work = work + sum((fig%equilibrium + eq) * (fig%viscous(:, :, i) - x0)) / 2
+         else if (lspinning) then
+            call relax_spinning(x0, target, weight, h, fig%mode_time(i), fig%viscous(:, :, i), wk)
+            work = work + wk
          else
-            fig%viscous(:, :, i) = relax(fig%viscous(:, :, i), weight * fig%equilibrium, weight * eq, t - fig%t_response, &
-                                         fig%mode_time(i))
+            fig%viscous(:, :, i) = relax(x0, weight * fig%equilibrium, weight * eq, h, fig%mode_time(i))
+            work = work + sum((fig%equilibrium + eq) * (fig%viscous(:, :, i) - x0)) / 2
          end if
       end do
       fig%equilibrium = eq
       fig%t_response = t
       tensor = figure_tensor(fig, eq)
    end subroutine respond
+
+
+   pure function spin_basis(s) result(p)
+      !! author: David A. Minton
+      !!
+      !! An orthonormal basis whose third vector is the unit vector s, as the columns of p
+      implicit none
+      real(DP), dimension(NDIM), intent(in) :: s !! Unit vector
+      real(DP), dimension(3,3)              :: p
+      real(DP), dimension(NDIM) :: e
+
+      e = 0.0_DP
+      e(minloc(abs(s), dim=1)) = 1.0_DP
+      e = e - dot_product(e, s) * s
+      p(:, 1) = e / norm2(e)
+      p(:, 2) = s .cross. p(:, 1)
+      p(:, 3) = s
+   end function spin_basis
+
+
+   pure function spinning_target_of(g0, g1, s, spin, h) result(target)
+      !! author: David A. Minton
+      !!
+      !! The target of the relaxation modes of a figure over a time h in which it spins uniformly at the rate spin about
+      !! the unit vector s of its body frame (relax_spinning), from the equilibrium g0 at the start and g1 at the end. In a
+      !! basis with s third, a symmetric tensor has parts of order m = 0, 1 and 2 about the spin axis: the real T11 + T22
+      !! and T33, and the complex c1 = T13 + i T23 and c2 = (T11 - T22) / 2 + i T12, which a turn of the frame by an
+      !! angle phi takes to c_m e^(-i m phi). The target varies linearly between g0 and g1 in the frame that keeps the
+      !! spin axis but does not turn with the body, so in the body frame its part m is (a + b t) e^(-i m spin t).
+      implicit none
+      real(DP), dimension(3,3),  intent(in) :: g0, g1 !! Equilibrium at the start and the end, body frame
+      real(DP), dimension(NDIM), intent(in) :: s      !! Spin axis, body frame
+      real(DP),                  intent(in) :: spin   !! Spin rate (rad / TU)
+      real(DP),                  intent(in) :: h      !! Time step
+      type(spinning_target)                 :: target
+      real(DP), dimension(3,3) :: gs0, gs1
+      integer(I4B) :: m
+
+      target%basis = spin_basis(s)
+      gs0 = matmul(transpose(target%basis), matmul(g0, target%basis))
+      gs1 = matmul(transpose(target%basis), matmul(g1, target%basis))
+      target%axial0 = axial_part(gs0)
+      target%axial1 = axial_part(gs1)
+      do m = 1, 2
+         target%nu(m) = m * spin
+         target%turn(m) = exp(cmplx(0.0_DP, -target%nu(m) * h, kind=DP))
+         target%a(m) = harmonic(gs0, m)
+         target%b(m) = (harmonic(gs1, m) / target%turn(m) - target%a(m)) / h
+      end do
+   end function spinning_target_of
+
+
+   pure function axial_part(t) result(a)
+      !! author: David A. Minton
+      !!
+      !! The part m = 0 about the third basis vector of a symmetric tensor written in that basis (spinning_target_of)
+      implicit none
+      real(DP), dimension(3,3), intent(in) :: t
+      real(DP), dimension(3,3)             :: a
+
+      a = 0.0_DP
+      a(1, 1) = (t(1, 1) + t(2, 2)) / 2
+      a(2, 2) = a(1, 1)
+      a(3, 3) = t(3, 3)
+   end function axial_part
+
+
+   pure complex(DP) function harmonic(t, m) result(c)
+      !! author: David A. Minton
+      !!
+      !! The part m (1 or 2) about the third basis vector of a symmetric tensor written in that basis (spinning_target_of)
+      implicit none
+      real(DP), dimension(3,3), intent(in) :: t
+      integer(I4B),             intent(in) :: m
+
+      if (m == 1) then
+         c = cmplx(t(1, 3), t(2, 3), kind=DP)
+      else
+         c = cmplx((t(1, 1) - t(2, 2)) / 2, t(1, 2), kind=DP)
+      end if
+   end function harmonic
+
+
+   pure subroutine relax_spinning(x, target, weight, h, tau, x1, work)
+      !! author: David A. Minton
+      !!
+      !! Relax a mode, dX/dt = (w G(t) - X) / tau in the body frame, toward the target of a figure that spins uniformly
+      !! over the time h (spinning_target_of), and give the work int G : dX. The part m = 0 relaxes as in relax, with the
+      !! work by the trapezoidal rule, and each of the parts 1 and 2 exactly (spin_mode). The work is
+      !! G : X = (1/2)(G11 + G22)(X11 + X22) + G33 X33 + 2 Re(sum of c_m(G) conj(c_m(X))).
+      implicit none
+      real(DP), dimension(3,3), intent(in)  :: x         !! The mode at the start, body frame
+      type(spinning_target),    intent(in)  :: target    !! The target
+      real(DP),                 intent(in)  :: weight    !! Share w of the equilibrium the mode relaxes to
+      real(DP),                 intent(in)  :: h, tau    !! Time step and relaxation time
+      real(DP), dimension(3,3), intent(out) :: x1        !! The mode at the end, body frame
+      real(DP),                 intent(out) :: work      !! The work int G : dX
+      real(DP), dimension(3,3) :: xs, x0m
+      complex(DP) :: y1, wk
+      real(DP) :: decay
+      integer(I4B) :: m
+
+      xs = matmul(transpose(target%basis), matmul(x, target%basis))
+      x0m = axial_part(xs)
+      x1 = relax(x0m, weight * target%axial0, weight * target%axial1, h, tau)
+      work = sum((target%axial0 + target%axial1) * (x1 - x0m)) / 2
+      decay = 0.0_DP
+      if (tau > 0.0_DP) decay = exp(-h / tau)
+      do m = 1, 2
+         call spin_mode(harmonic(xs, m), target%a(m), target%b(m), weight, target%nu(m), h, tau, decay, &
+                        target%turn(m), y1, wk)
+         work = work + 2 * real(wk, kind=DP)
+         if (m == 1) then
+            x1(1, 3) = real(y1, kind=DP)
+            x1(2, 3) = aimag(y1)
+            x1(3, 1) = x1(1, 3)
+            x1(3, 2) = x1(2, 3)
+         else
+            x1(1, 1) = x1(1, 1) + real(y1, kind=DP)
+            x1(2, 2) = x1(2, 2) - real(y1, kind=DP)
+            x1(1, 2) = aimag(y1)
+            x1(2, 1) = x1(1, 2)
+         end if
+      end do
+      x1 = matmul(target%basis, matmul(x1, transpose(target%basis)))
+   end subroutine relax_spinning
+
+
+   pure subroutine spin_mode(y0, a, b, weight, nu, h, tau, decay, turn, y1, work)
+      !! author: David A. Minton
+      !!
+      !! The exact solution at time h of dy/dt = (w g(t) - y) / tau, with g(t) = (a + b t) e^(-i nu t), and the work
+      !! int g conj(dy/dt) dt. With kappa = 1/tau - i nu, the solution is
+      !! \( y(h) = e^{-h/\tau} y_0 + \frac{w}{\tau}\left[a I_1 + b I_2\right] \), where
+      !! \( I_1 = (e^{-i\nu h} - e^{-h/\tau}) / \kappa \) and \( I_2 = (h e^{-i\nu h} - I_1) / \kappa \). For the work,
+      !! y = alpha e^(-t/tau) + (p + q t) e^(-i nu t), with q = w b / (tau kappa), p = (w a / tau - q) / kappa and
+      !! alpha = y0 - p, so that the exponentials cancel in all but one term, integrated with mu = 1/tau + i nu. The
+      !! caller takes nu h above the turn where the target is linear in the body frame, so that kappa h is not small.
+      !! With no relaxation time, y follows w g.
+      implicit none
+      complex(DP), intent(in)  :: y0, a, b !! The state at the start, and the target's value and rate there
+      real(DP),    intent(in)  :: weight   !! Share w of the target
+      real(DP),    intent(in)  :: nu, h    !! Rate at which the target turns, and the time step
+      real(DP),    intent(in)  :: tau      !! Relaxation time
+      real(DP),    intent(in)  :: decay    !! e^(-h / tau)
+      complex(DP), intent(in)  :: turn     !! e^(-i nu h)
+      complex(DP), intent(out) :: y1       !! The state at the end
+      complex(DP), intent(out) :: work     !! int g conj(dy/dt) dt
+      complex(DP), parameter :: I = (0.0_DP, 1.0_DP)
+      complex(DP) :: kappa, mu, i1, i2, p, q, alpha, z, m0, m1, c0, c1, g1, ez
+
+      if (tau <= 0.0_DP) then
+         g1 = (a + b * h) * turn
+         y1 = weight * g1
+         work = weight * (abs(g1)**2 - abs(a)**2) / 2
+         return
+      end if
+      kappa = cmplx(1 / tau, -nu, kind=DP)
+      mu = conjg(kappa)
+      i1 = (turn - decay) / kappa
+      i2 = (h * turn - i1) / kappa
+      y1 = decay * y0 + (weight / tau) * (a * i1 + b * i2)
+
+      q = weight * b / (tau * kappa)
+      p = (weight * a / tau - q) / kappa
+      alpha = y0 - p
+      z = mu * h
+      if (abs(z) < 1e-3_DP) then
+         m0 = h * (1 - z / 2 * (1 - z / 3 * (1 - z / 4)))
+         m1 = h**2 * (0.5_DP - z / 3 + z**2 / 8 - z**3 / 30)
+      else
+         ez = decay * turn  ! e^(-z)
+         m0 = (1 - ez) / mu
+         m1 = (1 - ez * (1 + z)) / mu**2
+      end if
+      c0 = conjg(q) + I * nu * conjg(p)
+      c1 = I * nu * conjg(q)
+      work = -conjg(alpha) / tau * (a * m0 + b * m1) + a * c0 * h + (a * c1 + b * c0) * h**2 / 2 + b * c1 * h**3 / 3
+   end subroutine spin_mode
 
 
    pure function figure_tensor(fig, eq) result(tensor)
@@ -1607,20 +1833,25 @@ contains
    end function figure_tensor
 
 
-   pure function work_on_figure(gm, mass, radius, k2_fluid, eq0, eq, tensor0, tensor) result(dE)
+   pure function work_on_figure(gm, mass, radius, k2_fluid, k2_elastic, eq0, eq, work, tensor0, tensor) result(dE)
       !! author: David A. Minton
       !!
-      !! The correction that takes the work done on a figure in a deformation to second order. The change of the energy
-      !! at the state now is the work at the end of the interval, while the work over it is the integral of (dH/dI) : dI,
-      !! and dH/dI = -(3 G M / (2 k_f R^3)) M R^2 E for a change that keeps the trace, so the trapezoidal rule takes it to
-      !! second order with the equilibrium of the last deformation.
+      !! The correction that takes the work done on a figure in a deformation from the change of the energy at the state
+      !! now to the work over the interval. The change of the energy is the work at the end of the interval, with
+      !! dH/dI = -C E, C = 3 G M M / (2 k_f R) per M R^2 for a change that keeps the trace, while the work over it is
+      !! -C int E : dI. With I = F + (k_e / k_f) E + sum of X_i, int E : dI = (k_e / k_f) (E : E - E0 : E0) / 2 + W, where
+      !! W = int E : dX is the work on the relaxation modes that respond gives; with W by the trapezoidal rule this is the
+      !! trapezoidal rule for the whole tensor.
       implicit none
-      real(DP),                 intent(in) :: gm, mass, radius, k2_fluid !! G M, M and R of the body, and its k_f
-      real(DP), dimension(3,3), intent(in) :: eq0, eq                    !! Equilibrium at the last deformation and now
-      real(DP), dimension(3,3), intent(in) :: tensor0, tensor            !! Tensor before and after, per M R^2
+      real(DP),                 intent(in) :: gm, mass, radius      !! G M, M and R of the body
+      real(DP),                 intent(in) :: k2_fluid, k2_elastic  !! Its k_f and k_e
+      real(DP), dimension(3,3), intent(in) :: eq0, eq               !! Equilibrium at the last deformation and now
+      real(DP),                 intent(in) :: work                  !! Work on the relaxation modes, int E : dX
+      real(DP), dimension(3,3), intent(in) :: tensor0, tensor       !! Tensor before and after, per M R^2
       real(DP)                             :: dE
 
-      dE = 3 * gm * mass / (4 * k2_fluid * radius) * sum((eq - eq0) * (tensor - tensor0))
+      dE = -3 * gm * mass / (2 * k2_fluid * radius) * ((k2_elastic / k2_fluid) * (sum(eq * eq) - sum(eq0 * eq0)) / 2 &
+                                                       + work - sum(eq * (tensor - tensor0)))
    end function work_on_figure
 
 
@@ -1634,13 +1865,11 @@ contains
       integer(I4B),                 intent(in) :: i     !! Index of the massive body
       real(DP), dimension(:,:),     intent(in) :: rpert !! Positions of the external perturbers relative to the central body
       real(DP), dimension(NDIM, NDIM)          :: eq
-      real(DP), dimension(:,:), allocatable :: d
-      real(DP), dimension(:),   allocatable :: gsrc
 
-      call pl_raisers(self, i, rpert, d, gsrc)
+      call pl_raisers(self, i, rpert, work_d, work_gsrc)
       associate(pl => self%pl, fig => self%figures(self%figure_index(self%pl%id(i))))
          eq = equilibrium_tensor(rigid_body_quat_to_matrix(pl%attitude(:, i)), pl%rot(:, i) * DEG2RAD, pl%Gmass(i), &
-                                 pl%radius(i), fig%k2_fluid, d, gsrc)
+                                 pl%radius(i), fig%k2_fluid, work_d, work_gsrc)
       end associate
    end function swiftest_figure_equilibrium
 
@@ -1654,13 +1883,11 @@ contains
       class(swiftest_nbody_system), intent(in) :: self  !! Swiftest nbody system object
       real(DP), dimension(:,:),     intent(in) :: rpert !! Positions of the external perturbers relative to the central body
       real(DP), dimension(NDIM, NDIM)          :: eq
-      real(DP), dimension(:,:), allocatable :: d
-      real(DP), dimension(:),   allocatable :: gsrc
 
-      call cb_raisers(self, rpert, d, gsrc)
+      call cb_raisers(self, rpert, work_d, work_gsrc)
       associate(cb => self%cb)
          eq = equilibrium_tensor(rigid_body_quat_to_matrix(cb%attitude), cb%rot(:) * DEG2RAD, cb%Gmass, &
-                                 cb%radius, self%figures(self%figure_cb)%k2_fluid, d, gsrc)
+                                 cb%radius, self%figures(self%figure_cb)%k2_fluid, work_d, work_gsrc)
       end associate
    end function cb_equilibrium
 
@@ -1675,16 +1902,16 @@ contains
       class(swiftest_nbody_system),       intent(in)  :: self  !! Swiftest nbody system object
       integer(I4B),                       intent(in)  :: i     !! Index of the massive body
       real(DP), dimension(:,:),           intent(in)  :: rpert !! Positions of the external perturbers, central body frame
-      real(DP), dimension(:,:), allocatable, intent(out) :: d  !! Positions of the raisers relative to body i
-      real(DP), dimension(:),   allocatable, intent(out) :: gsrc !! Their G m
+      real(DP), dimension(:,:), allocatable, intent(inout) :: d  !! Positions of the raisers relative to body i
+      real(DP), dimension(:),   allocatable, intent(inout) :: gsrc !! Their G m
       real(DP), dimension(:,:), optional, intent(in)  :: vpert !! Velocities of the external perturbers, central body frame
-      real(DP), dimension(:,:), allocatable, optional, intent(out) :: v !! Velocities of the raisers relative to body i
+      real(DP), dimension(:,:), allocatable, optional, intent(inout) :: v !! Velocities of the raisers relative to body i
       integer(I4B) :: j, k, n
 
       associate(pl => self%pl)
          n = 1 + count(pl%lmask(1:pl%nbody)) - merge(1, 0, pl%lmask(i)) + size(rpert, 2)
-         allocate(d(NDIM, n), gsrc(n))
-         if (present(v)) allocate(v(NDIM, n))
+         call work_size(d, n, gsrc)
+         if (present(v)) call work_size(v, n)
          n = 1
          d(:, 1) = -pl%rh(:, i)
          gsrc(1) = self%cb%Gmass
@@ -1713,16 +1940,16 @@ contains
       implicit none
       class(swiftest_nbody_system),       intent(in)  :: self  !! Swiftest nbody system object
       real(DP), dimension(:,:),           intent(in)  :: rpert !! Positions of the external perturbers, central body frame
-      real(DP), dimension(:,:), allocatable, intent(out) :: d  !! Positions of the raisers relative to the central body
-      real(DP), dimension(:),   allocatable, intent(out) :: gsrc !! Their G m
+      real(DP), dimension(:,:), allocatable, intent(inout) :: d  !! Positions of the raisers relative to the central body
+      real(DP), dimension(:),   allocatable, intent(inout) :: gsrc !! Their G m
       real(DP), dimension(:,:), optional, intent(in)  :: vpert !! Velocities of the external perturbers, central body frame
-      real(DP), dimension(:,:), allocatable, optional, intent(out) :: v !! Velocities of the raisers
+      real(DP), dimension(:,:), allocatable, optional, intent(inout) :: v !! Velocities of the raisers
       integer(I4B) :: j, k, n
 
       associate(pl => self%pl)
          n = count(pl%lmask(1:pl%nbody)) + size(rpert, 2)
-         allocate(d(NDIM, n), gsrc(n))
-         if (present(v)) allocate(v(NDIM, n))
+         call work_size(d, n, gsrc)
+         if (present(v)) call work_size(v, n)
          n = 0
          do j = 1, pl%nbody
             if (.not. pl%lmask(j)) cycle
@@ -1741,7 +1968,7 @@ contains
    end subroutine cb_raisers
 
 
-   function perturber_velocities(self, t) result(vpert)
+   subroutine perturber_velocities(self, t, vpert)
       !! author: David A. Minton
       !!
       !! The velocities of the external perturbers relative to the central body at time t (none without them), as
@@ -1749,15 +1976,14 @@ contains
       implicit none
       class(swiftest_nbody_system), intent(in) :: self !! Swiftest nbody system object
       real(DP),                     intent(in) :: t    !! Time
-      real(DP), dimension(:,:), allocatable    :: vpert
+      real(DP), dimension(:,:), allocatable, intent(inout) :: vpert !! The velocities, reallocated if their number changed
       real(DP), dimension(NDIM) :: offset
       integer(I4B) :: k
 
-      allocate(vpert(NDIM, 0))
-      if (.not. allocated(self%ext_pert)) return
-      if (self%ext_pert%npert == 0) return
-      deallocate(vpert)
-      allocate(vpert(NDIM, self%ext_pert%npert))
+      k = 0
+      if (allocated(self%ext_pert)) k = self%ext_pert%npert
+      call work_size(vpert, k)
+      if (k == 0) return
       call swiftest_ext_pert_velocity(self%ext_pert, t, vpert)
       associate(pl => self%pl, npl => self%pl%nbody)
          offset(:) = matmul(pl%vh(:, 1:npl), pl%Gmass(1:npl)) / (self%cb%Gmass + sum(pl%Gmass(1:npl)))
@@ -1765,7 +1991,7 @@ contains
       do k = 1, self%ext_pert%npert
          vpert(:, k) = vpert(:, k) + offset(:)
       end do
-   end function perturber_velocities
+   end subroutine perturber_velocities
 
 
    pure function equilibrium_tensor(a, w, gm, radius, k2_fluid, d, gsrc) result(eq)

@@ -360,8 +360,11 @@ contains
       !! Acceleration from the spherical harmonic terms (degree 1 and up) of the central body's field at a set of points.
       !! The frame and the rotation phase are set up once for all of the points, and the recurrence tables once for every
       !! field of the same or a lower degree. The points are taken NLANE at a time, one per SIMD lane, and the batches are
-      !! spread over the OpenMP threads when there are enough of them.
+      !! spread over the OpenMP threads when there are enough of them. With one thread, as for the few points of a small
+      !! system, it enters no parallel region, whose team costs as much as the field at a point or two, and it keeps its
+      !! work space between calls unless it is called from within a parallel region.
       use omp_tuning, only: omp_tuning_nthreads
+      !$ use omp_lib, only: omp_in_parallel
       implicit none
       real(DP), intent(in) :: GMcb, r_0
          !! G * mass and radius of the central body
@@ -378,25 +381,34 @@ contains
       logical, dimension(:), intent(in), optional :: lmask
          !! The points to compute (default: all)
       ! Internals
-      integer(I4B) :: i, j, n, na, nbatch, ib, nb, l_max, nlm, nth
+      integer(I4B) :: j, n, na, nbatch, l_max, nlm, nth
       real(DP) :: cpc, spc
       real(DP), dimension(NDIM, NDIM) :: E
-      real(DP), dimension(NLANE, NDIM) :: rl, g
       integer(I4B), dimension(:), allocatable :: idx
       real(DP), dimension(:,:), allocatable :: p, pd, cm, sm
       type(shgrav_table), pointer :: tab
+      ! The work space of the serial path, kept between calls
+      integer(I4B), dimension(:), allocatable, save :: idx_saved
+      real(DP), dimension(:,:), allocatable, save :: p_saved, pd_saved, cm_saved, sm_saved
+      logical :: lsaved
 
       n = size(r, 2)
       if (n == 0) return
-      if (present(lmask)) then
-         idx = pack([(j, j = 1, n)], lmask(1:n))
-      else
-         idx = [(j, j = 1, n)]
-      end if
-      na = size(idx)
-      if (na == 0) return
       l_max = size(c_lm, 2) - 1
       nlm = (l_max + 1) * (l_max + 2) / 2
+      lsaved = .true.
+      !$ lsaved = .not. omp_in_parallel()
+      if (lsaved) then
+         if (allocated(idx_saved)) then
+            if (size(idx_saved) < n) deallocate(idx_saved)
+         end if
+         if (.not. allocated(idx_saved)) allocate(idx_saved(n))
+         call index_points(idx_saved, na)
+      else
+         allocate(idx(n))
+         call index_points(idx, na)
+      end if
+      if (na == 0) return
       tab => shgrav_table_for(l_max)
       cpc = cos(phase)
       spc = sin(phase)
@@ -405,30 +417,71 @@ contains
 
       nth = 1
       !$ nth = omp_tuning_nthreads(int(na, I8B) * int(nlm, I8B))
-      !$omp parallel num_threads(nth) default(private) if(nth > 1) &
-      !$omp shared(na, nbatch, idx, r, acc, E, GMcb, r_0, cpc, spc, c_lm, l_max, nlm, tab)
-      ! Work space for each thread, set up once
-      allocate(p(NLANE, nlm), pd(NLANE, nlm), cm(NLANE, 0:l_max), sm(NLANE, 0:l_max))
-      !$omp do schedule(static)
-      do ib = 1, nbatch
-         nb = min(NLANE, na - (ib - 1) * NLANE)
-         do i = 1, nb
-            j = idx((ib - 1) * NLANE + i)
-            rl(i, :) = E(:, 1) * r(1, j) + E(:, 2) * r(2, j) + E(:, 3) * r(3, j)
-         end do
-         call shgrav_g_batch(nb, GMcb, r_0, cpc, spc, rl, c_lm, l_max, nlm, tab%f1, tab%f2, tab%sqr, tab%rn, p, pd, cm, &
-                             sm, g)
-         do i = 1, nb
-            j = idx((ib - 1) * NLANE + i)
-            ! Back to the reference frame with the transpose of E
-            acc(1:NDIM, j) = E(1, :) * g(i, 1) + E(2, :) * g(i, 2) + E(3, :) * g(i, 3)
-         end do
-      end do
-      !$omp end do
-      deallocate(p, pd, cm, sm)
-      !$omp end parallel
+      if (nth > 1) then
+         ! nth > 1 only outside a parallel region, so the index is the saved one
+         !$omp parallel num_threads(nth) default(shared) private(p, pd, cm, sm)
+         ! Work space for each thread, set up once
+         allocate(p(NLANE, nlm), pd(NLANE, nlm), cm(NLANE, 0:l_max), sm(NLANE, 0:l_max))
+         call batches(idx_saved, p, pd, cm, sm)
+         deallocate(p, pd, cm, sm)
+         !$omp end parallel
+      else if (lsaved) then
+         if (allocated(p_saved)) then
+            if (size(p_saved, 2) /= nlm) deallocate(p_saved, pd_saved, cm_saved, sm_saved)
+         end if
+         if (.not. allocated(p_saved)) allocate(p_saved(NLANE, nlm), pd_saved(NLANE, nlm), cm_saved(NLANE, 0:l_max), &
+                                                sm_saved(NLANE, 0:l_max))
+         call batches(idx_saved, p_saved, pd_saved, cm_saved, sm_saved)
+      else
+         allocate(p(NLANE, nlm), pd(NLANE, nlm), cm(NLANE, 0:l_max), sm(NLANE, 0:l_max))
+         call batches(idx, p, pd, cm, sm)
+      end if
 
       return
+
+   contains
+
+      subroutine index_points(ix, nx)
+         !! The indices of the points to compute
+         integer(I4B), dimension(:), intent(out) :: ix !! Their indices, in the first nx elements
+         integer(I4B),               intent(out) :: nx !! Their number
+
+         nx = 0
+         do j = 1, n
+            if (present(lmask)) then
+               if (.not. lmask(j)) cycle
+            end if
+            nx = nx + 1
+            ix(nx) = j
+         end do
+      end subroutine index_points
+
+      subroutine batches(ix, pw, pdw, cmw, smw)
+         !! The field at the points, NLANE at a time, the batches spread over the threads of an enclosing parallel region
+         integer(I4B), dimension(:),               intent(in)    :: ix  !! Indices of the points
+         real(DP),     dimension(NLANE, nlm),      intent(inout) :: pw, pdw !! Work space for the Legendre functions
+         real(DP),     dimension(NLANE, 0:l_max),  intent(inout) :: cmw, smw !! Work space for the longitude terms
+         integer(I4B) :: i, k, ib, nb
+         real(DP), dimension(NLANE, NDIM) :: rl, g
+
+         !$omp do schedule(static)
+         do ib = 1, nbatch
+            nb = min(NLANE, na - (ib - 1) * NLANE)
+            do i = 1, nb
+               k = ix((ib - 1) * NLANE + i)
+               rl(i, :) = E(:, 1) * r(1, k) + E(:, 2) * r(2, k) + E(:, 3) * r(3, k)
+            end do
+            call shgrav_g_batch(nb, GMcb, r_0, cpc, spc, rl, c_lm, l_max, nlm, tab%f1, tab%f2, tab%sqr, tab%rn, pw, pdw, &
+                                cmw, smw, g)
+            do i = 1, nb
+               k = ix((ib - 1) * NLANE + i)
+               ! Back to the reference frame with the transpose of E
+               acc(1:NDIM, k) = E(1, :) * g(i, 1) + E(2, :) * g(i, 2) + E(3, :) * g(i, 3)
+            end do
+         end do
+         !$omp end do
+      end subroutine batches
+
    end subroutine shgrav_acc_points
 
 

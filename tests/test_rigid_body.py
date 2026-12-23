@@ -1132,11 +1132,11 @@ def test_only_a_body_whose_figure_responds_has_a_core(tmp_path):
 
 
 def _responding_primary_sim(simdir, integrator="whm", dt=0.0025, tstop=2.0, radius=0.1, sat_mass=0.5,
-                            relaxation_time=None, frozen=True, **primary):  # fmt: skip
+                            relaxation_time=None, frozen=True, spin_ratio=2.0, **primary):  # fmt: skip
     """
-    A central body spinning at twice the mean motion of a massive satellite in a circular orbit in its equator, with the
-    fluid Love number of a uniform body. Its relaxation time defaults to the one that maximizes the tidal torque, and its
-    frozen figure to a sphere.
+    A central body spinning at spin_ratio times the mean motion of a massive satellite in a circular orbit in its
+    equator, with the fluid Love number of a uniform body. Its relaxation time defaults to the one that maximizes the
+    tidal torque, and its frozen figure to a sphere.
     """
     sim = swiftest.Simulation(
         simdir=simdir, integrator=integrator, DU="AU", TU="y", MU="Msun", tstop=tstop, dt=dt, tstep_out=0.1,
@@ -1145,11 +1145,11 @@ def _responding_primary_sim(simdir, integrator="whm", dt=0.0025, tstop=2.0, radi
     )  # fmt: skip
     n = np.sqrt(sim.GU * (1 + sat_mass))
     if relaxation_time is None:
-        relaxation_time = 1 / (2 * n)
+        relaxation_time = 1 / (2 * (spin_ratio - 1) * n)
     if frozen:
         primary["frozen_inertia"] = 0.4 * np.eye(3)
     sim.add_body(
-        name="Primary", mass=1.0, radius=radius, rh=[0.0, 0.0, 0.0], vh=[0.0, 0.0, 0.0], rot=[0.0, 0.0, np.degrees(2 * n)],
+        name="Primary", mass=1.0, radius=radius, rh=[0.0, 0.0, 0.0], vh=[0.0, 0.0, 0.0], rot=[0.0, 0.0, np.degrees(spin_ratio * n)],
         Ip=[0.4, 0.4, 0.4], attitude=[1.0, 0.0, 0.0, 0.0], k2_fluid=1.5, relaxation_time=relaxation_time, **primary,
     )  # fmt: skip
     sim.add_body(name="Satellite", mass=sat_mass, radius=1e-3, rh=[1.0, 0.0, 0.0], vh=[0.0, n, 0.0])
@@ -1215,6 +1215,53 @@ def test_tidal_despinning_of_a_maxwell_central_body(tmp_path, integrator):
     torque = -1.5 * 3 * sim.GU * sat_mass**2 * radius**3 / (2 * d**6) * tau * w / (1 + (tau * w) ** 2)  # per M R^2
     dpolar = 4 / 3 * 1.5 * radius**3 * spin[late].mean() / (3 * sim.GU)
     assert rate == pytest.approx(torque / (polar + spin[late].mean() * dpolar), rel=1e-3)
+
+
+def _despin_rate(sim, tau, late_from=0.5, sat_mass=0.5, radius=0.1):
+    """
+    The despinning rate of the central body of _responding_primary_sim, with relaxation time tau, and the rate of the
+    secular torque of Correia et al. (2014, Eq. 41)
+    """
+    data = sim.to_xarray("data")
+    primary = data.sel(name="Primary")
+    sat = data.sel(name="Satellite").rh.values
+    t = primary.time.values
+    spin = np.radians(primary.rot.values[:, 2])
+    late = t >= late_from
+    rate = np.polyfit(t[late], spin[late], 1)[0]
+    n = np.polyfit(t[late], np.unwrap(np.arctan2(sat[:, 1], sat[:, 0]))[late], 1)[0]
+    d = np.linalg.norm(sat[late], axis=1).mean()
+    w = 2 * (spin[late].mean() - n)
+    polar = primary.Ip.values[late, 2].mean()
+    torque = -1.5 * 3 * sim.GU * sat_mass**2 * radius**3 / (2 * d**6) * tau * w / (1 + (tau * w) ** 2)  # per M R^2
+    dpolar = 4 / 3 * 1.5 * radius**3 * spin[late].mean() / (3 * sim.GU)
+    return rate, torque / (polar + spin[late].mean() * dpolar)
+
+
+@pytest.mark.parametrize("integrator", ["whm", "helio"])
+def test_a_fast_rotator_responds_with_steps_longer_than_its_spin(tmp_path, integrator):
+    """
+    A central body that spins 40 times per orbit of its satellite, stepped at one spin period and at half of one,
+    despins at the secular rate of Correia et al. (2014, Eq. 41): each step relaxes its figure exactly for a uniform
+    spin (relax_spinning), so the step need not resolve the spin. With WHM its work is booked to the tides to second
+    order; the energy of HELIO at these steps is dominated by its own error in the orbit. Its radius keeps its
+    flattening small at this spin, and the satellite is light enough for the democratic splitting.
+    """
+    spin_ratio, radius, sat_mass = 40.0, 0.01, 0.05
+    n = 2 * np.pi * np.sqrt(1 + sat_mass)  # AU, y, Msun
+    tau = 1 / (2 * (spin_ratio - 1) * n)
+    left = []
+    for steps in (40, 80):
+        sim = _responding_primary_sim(tmp_path / f"s{steps}", integrator, dt=2 * np.pi / n / steps, radius=radius,
+                                      sat_mass=sat_mass, spin_ratio=spin_ratio)  # fmt: skip
+        rate, expected = _despin_rate(sim, tau, radius=radius, sat_mass=sat_mass)
+        assert rate == pytest.approx(expected, rel=2e-2)
+        led = sim.ledger
+        tides = np.asarray(led[led.name == "tides"].E)
+        left.append(abs(np.asarray(sim.conservation["dE_numerical"])[-1]) / abs(tides[-1]))
+    if integrator == "whm":
+        assert left[0] < 2e-2
+        assert 3.0 < left[0] / left[1] < 6.0
 
 
 @pytest.mark.parametrize("integrator", ["whm", "rmvs", "helio", "ias15"])

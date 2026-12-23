@@ -27,7 +27,12 @@ submodule(swiftest) s_swiftest_ext_pert
    !! tidal acceleration about the planet they encounter (rmvs_kick_getacch_tp).
    use shgrav
    use swiftest_arrow_store, only: swiftest_arrow_has_frame
+   !$ use omp_lib, only: omp_in_parallel
    implicit none
+
+   real(DP), dimension(:,:), allocatable, save :: acc_work
+      !! Work space of swiftest_ext_pert_acc, kept between calls, which gfortran would otherwise put on the heap at every
+      !! call; it is moved into the call and back, and a call within a parallel region makes its own
 
    character(*), parameter :: EXT_PERT_TITLE = "external perturbers"
       !! Name of the child simulation at the start of its status blocks on the terminal of the run that drives it
@@ -266,14 +271,15 @@ contains
          !! Acceleration of each perturber caused by the central body's figure
       ! Internals
       integer(I4B) :: n
-      logical, dimension(size(rpert, 2)) :: lall
+      logical, dimension(:), allocatable :: lall
 
       n = size(rpert, 2)
       if (n == 0) return
       if (allocated(cb%c_lm)) then
          call shgrav_acc_points(cb%Gmass, cb%radius, phase, axis, cb%c_lm, rpert, afig)
       else
-         lall(:) = .true.
+         ! Allocated here only, as this is called in every kick
+         allocate(lall(n), source=.true.)
          call swiftest_obl_acc(n, cb%Gmass, cb%j2rp2, cb%j4rp4, rpert, lall, afig, axis * DEG2RAD)
       end if
 
@@ -333,71 +339,92 @@ contains
       integer(I4B) :: i, k
       real(DP)     :: GMtot, R2, cfac, rate, phase
       real(DP), dimension(NDIM) :: abar, reflex, off, tb, axis
-      real(DP), dimension(NDIM, self%npert) :: rp, afig, fk, vp
-      real(DP), dimension(:,:), allocatable :: atide
+      real(DP), dimension(:,:), allocatable :: work
+      integer(I4B) :: np, nwork
+      logical :: lsaved
 
       if ((n == 0) .or. (self%npert == 0)) return
-
-      call swiftest_ext_pert_positions_cb(self, t, GMcb, npl, Gmpl, rpl, rp)
-
-      reflex(:) = 0.0_DP
-      if (present(cb)) then
-         call cb%field_frame(t, cb%rot, cb%rotphase_at(t), axis, phase)
-         call ext_pert_figure_acc(cb, phase * DEG2RAD, axis, rp, afig)
-         do k = 1, self%npert
-            reflex(:) = reflex(:) + (self%Gmass(k) / GMcb) * afig(:, k)
-         end do
+      ! One block of work space: the perturbers' positions, the figure's pull on them, their weighted tidal accelerations
+      ! and their velocities, then the tidal accelerations of the bodies
+      np = self%npert
+      nwork = 4 * np + max(n, npl)
+      lsaved = .true.
+      !$ lsaved = .not. omp_in_parallel()
+      if (lsaved .and. allocated(acc_work)) call move_alloc(acc_work, work)
+      if (allocated(work)) then
+         if (size(work, 2) < nwork) deallocate(work)
       end if
-
-      abar(:) = 0.0_DP
-      if (lbary .and. npl > 0) then
-         allocate(atide(NDIM, npl))
-         call ext_pert_tidal_all(self, rp, reflex, npl, rpl, atide)
-         GMtot = GMcb
-         do i = 1, npl
-            GMtot = GMtot + Gmpl(i)
-            abar(:) = abar(:) + Gmpl(i) * atide(:, i)
-         end do
-         abar(:) = abar(:) / GMtot
-         deallocate(atide)
-      end if
-
-      allocate(atide(NDIM, n))
-      if (present(dUdt)) then
-         call ext_pert_tidal_all(self, rp, reflex, n, r, atide, lmask, Gmpl, fk)
-      else
-         call ext_pert_tidal_all(self, rp, reflex, n, r, atide, lmask)
-      end if
-      do i = 1, n
-         if (.not. lmask(i)) cycle
-         acc(:, i) = acc(:, i) + atide(:, i) - abar(:)
-      end do
-
-      if (present(dUdt)) then
-         ! dU/dt = sum_k V_k . [sum_j m_j a_k(x_j) - m_k a_fig(R_k)] about the barycenter (swiftest_ext_pert_potential),
-         ! from the tidal terms just computed: the barycenter is at off relative to the central body, a_k(x) about it is
-         ! a_k about the central body less a_k(off), and the central body's own term about itself is zero
-         call swiftest_ext_pert_velocity(self, t, vp)
-         GMtot = GMcb
-         off(:) = 0.0_DP
-         do i = 1, npl
-            GMtot = GMtot + Gmpl(i)
-            off(:) = off(:) + Gmpl(i) * rpl(:, i)
-         end do
-         off(:) = off(:) / GMtot
-         rate = 0.0_DP
-         do k = 1, self%npert
-            R2 = dot_product(rp(:, k), rp(:, k))
-            cfac = -self%Gmass(k) / (R2 * sqrt(R2))
-            tb(:) = 0.0_DP
-            call ext_pert_tidal_point(cfac, R2, rp(1, k), rp(2, k), rp(3, k), off(1), off(2), off(3), tb(1), tb(2), tb(3))
-            rate = rate + dot_product(vp(:, k), fk(:, k) - GMtot * tb(:))
-            if (present(cb)) rate = rate - self%Gmass(k) * dot_product(vp(:, k), afig(:, k))
-         end do
-         dUdt = rate / GU
-      end if
+      if (.not. allocated(work)) allocate(work(NDIM, nwork))
+      call tidal_acc(work(:, 1:np), work(:, np + 1:2 * np), work(:, 2 * np + 1:3 * np), work(:, 3 * np + 1:4 * np), &
+                     work(:, 4 * np + 1:nwork))
+      if (lsaved) call move_alloc(work, acc_work)
 
       return
+
+   contains
+
+      subroutine tidal_acc(rp, afig, fk, vp, atide)
+         !! The body of swiftest_ext_pert_acc, with its work space
+         real(DP), dimension(:,:), intent(inout) :: rp, afig, fk, vp, atide
+
+
+         call swiftest_ext_pert_positions_cb(self, t, GMcb, npl, Gmpl, rpl, rp)
+
+         reflex(:) = 0.0_DP
+         if (present(cb)) then
+            call cb%field_frame(t, cb%rot, cb%rotphase_at(t), axis, phase)
+            call ext_pert_figure_acc(cb, phase * DEG2RAD, axis, rp, afig)
+            do k = 1, self%npert
+               reflex(:) = reflex(:) + (self%Gmass(k) / GMcb) * afig(:, k)
+            end do
+         end if
+
+         abar(:) = 0.0_DP
+         if (lbary .and. npl > 0) then
+            call ext_pert_tidal_all(self, rp, reflex, npl, rpl, atide)
+            GMtot = GMcb
+            do i = 1, npl
+               GMtot = GMtot + Gmpl(i)
+               abar(:) = abar(:) + Gmpl(i) * atide(:, i)
+            end do
+            abar(:) = abar(:) / GMtot
+         end if
+
+         if (present(dUdt)) then
+            call ext_pert_tidal_all(self, rp, reflex, n, r, atide, lmask, Gmpl, fk)
+         else
+            call ext_pert_tidal_all(self, rp, reflex, n, r, atide, lmask)
+         end if
+         do i = 1, n
+            if (.not. lmask(i)) cycle
+            acc(:, i) = acc(:, i) + atide(:, i) - abar(:)
+         end do
+
+         if (present(dUdt)) then
+            ! dU/dt = sum_k V_k . [sum_j m_j a_k(x_j) - m_k a_fig(R_k)] about the barycenter (swiftest_ext_pert_potential),
+            ! from the tidal terms just computed: the barycenter is at off relative to the central body, a_k(x) about it is
+            ! a_k about the central body less a_k(off), and the central body's own term about itself is zero
+            call swiftest_ext_pert_velocity(self, t, vp)
+            GMtot = GMcb
+            off(:) = 0.0_DP
+            do i = 1, npl
+               GMtot = GMtot + Gmpl(i)
+               off(:) = off(:) + Gmpl(i) * rpl(:, i)
+            end do
+            off(:) = off(:) / GMtot
+            rate = 0.0_DP
+            do k = 1, self%npert
+               R2 = dot_product(rp(:, k), rp(:, k))
+               cfac = -self%Gmass(k) / (R2 * sqrt(R2))
+               tb(:) = 0.0_DP
+               call ext_pert_tidal_point(cfac, R2, rp(1, k), rp(2, k), rp(3, k), off(1), off(2), off(3), tb(1), tb(2), tb(3))
+               rate = rate + dot_product(vp(:, k), fk(:, k) - GMtot * tb(:))
+               if (present(cb)) rate = rate - self%Gmass(k) * dot_product(vp(:, k), afig(:, k))
+            end do
+            dUdt = rate / GU
+         end if
+      end subroutine tidal_acc
+
    end subroutine swiftest_ext_pert_acc
 
 
@@ -605,30 +632,39 @@ contains
          end if
          lactive = .true.
 
-         ! Automatic arrays, as this is called in every kick
+         ! The work space of swiftest_ext_pert_acc, as this is called in every kick: the positions of the perturbers
+         ! relative to the central body (rp) and their accelerations from its figure (afig)
          block
-            real(DP), dimension(NDIM, ext_pert%npert) :: rp
-               !! Positions of the perturbers relative to the central body
-            real(DP), dimension(NDIM, ext_pert%npert) :: afig
-               !! Accelerations of the perturbers from the central body's figure
+            real(DP), dimension(:,:), allocatable :: work
             real(DP) :: gk, phase
             real(DP), dimension(NDIM) :: axis
-            if (present(rpert)) then
-               rp(:, :) = rpert(:, 1:ext_pert%npert)
-            else
-               call swiftest_ext_pert_positions_cb(ext_pert, t, cb%Gmass, npl, pl%Gmass, pl%rh, rp)
+            logical :: lsaved
+            lsaved = .true.
+            !$ lsaved = .not. omp_in_parallel()
+            if (lsaved .and. allocated(acc_work)) call move_alloc(acc_work, work)
+            if (allocated(work)) then
+               if (size(work, 2) < 2 * ext_pert%npert) deallocate(work)
             end if
-            axis(:) = cb%rot(:)
-            phase = rotphase
-            if (lrigid) call cb%field_frame(t, cb%rot, rotphase, axis, phase)
-            call ext_pert_figure_acc(cb, phase * DEG2RAD, axis, rp, afig)
-            ! The cross products written out, as the operator is a call into another module
-            do k = 1, ext_pert%npert
-               gk = ext_pert%Gmass(k) / param%GU
-               torque(1) = torque(1) - gk * (rp(2, k) * afig(3, k) - rp(3, k) * afig(2, k))
-               torque(2) = torque(2) - gk * (rp(3, k) * afig(1, k) - rp(1, k) * afig(3, k))
-               torque(3) = torque(3) - gk * (rp(1, k) * afig(2, k) - rp(2, k) * afig(1, k))
-            end do
+            if (.not. allocated(work)) allocate(work(NDIM, 2 * ext_pert%npert))
+            associate(rp => work(:, 1:ext_pert%npert), afig => work(:, ext_pert%npert + 1:2 * ext_pert%npert))
+               if (present(rpert)) then
+                  rp(:, :) = rpert(:, 1:ext_pert%npert)
+               else
+                  call swiftest_ext_pert_positions_cb(ext_pert, t, cb%Gmass, npl, pl%Gmass, pl%rh, rp)
+               end if
+               axis(:) = cb%rot(:)
+               phase = rotphase
+               if (lrigid) call cb%field_frame(t, cb%rot, rotphase, axis, phase)
+               call ext_pert_figure_acc(cb, phase * DEG2RAD, axis, rp, afig)
+               ! The cross products written out, as the operator is a call into another module
+               do k = 1, ext_pert%npert
+                  gk = ext_pert%Gmass(k) / param%GU
+                  torque(1) = torque(1) - gk * (rp(2, k) * afig(3, k) - rp(3, k) * afig(2, k))
+                  torque(2) = torque(2) - gk * (rp(3, k) * afig(1, k) - rp(1, k) * afig(3, k))
+                  torque(3) = torque(3) - gk * (rp(1, k) * afig(2, k) - rp(2, k) * afig(1, k))
+               end do
+            end associate
+            if (lsaved) call move_alloc(work, acc_work)
          end block
       end associate
 

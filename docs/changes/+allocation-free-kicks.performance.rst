@@ -1,0 +1,1 @@
+The kicks of a central body with an attitude, of the external perturbers and of the figures that respond no longer allocate memory at every step, and the spherical harmonic field of the central body enters no OpenMP parallel region when it runs on one thread, whose setup cost as much as the field at a few points. This is part of :issue:`291`.
