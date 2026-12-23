@@ -32,8 +32,8 @@ contains
       !!
       !! R_C(1, 1 + e) for e > -1 (DLMF 19.2.17 and 19.2.19), the only form of R_C that R_J needs.
       implicit none
-      real(DP), intent(in) :: e
-      real(DP)             :: rc
+      real(DP), intent(in) :: e  !! Offset e > -1 of the second argument from 1
+      real(DP)             :: rc !! R_C(1, 1 + e)
       real(DP) :: s
 
       if (abs(e) < 1.0e-3_DP) then
@@ -55,8 +55,8 @@ contains
       !! Carlson's symmetric integral of the first kind R_F(x, y, z) for nonnegative arguments, at most one of them zero
       !! (DLMF 19.36.1).
       implicit none
-      real(DP), intent(in) :: x, y, z
-      real(DP)             :: rf
+      real(DP), intent(in) :: x, y, z !! Arguments x, y, z >= 0, at most one of them zero
+      real(DP)             :: rf      !! R_F(x, y, z)
       real(DP) :: xm, ym, zm, am, a0, q, lam, sx, sy, sz, fac, dx, dy, dz, e2, e3
       integer(I4B) :: it
 
@@ -88,8 +88,8 @@ contains
       !! Carlson's symmetric integral of the third kind R_J(x, y, z, p) for nonnegative x, y, z (at most one zero) and
       !! p > 0 (DLMF 19.36.2 and Carlson 1995, Eqs. 2.36-2.39).
       implicit none
-      real(DP), intent(in) :: x, y, z, p
-      real(DP)             :: rj
+      real(DP), intent(in) :: x, y, z, p !! Arguments x, y, z >= 0 (at most one zero) and p > 0
+      real(DP)             :: rj         !! R_J(x, y, z, p)
       real(DP) :: xm, ym, zm, pm, am, a0, q, lam, sx, sy, sz, sp, d, e, delta, fac, total, dx, dy, dz, dpp, e2, e3, e4, e5
       integer(I4B) :: it
 
@@ -129,8 +129,8 @@ contains
       !!
       !! Complete elliptic integral of the first kind K as a function of the complementary parameter mc = 1 - k^2 > 0.
       implicit none
-      real(DP), intent(in) :: mc
-      real(DP)             :: k
+      real(DP), intent(in) :: mc !! Complementary parameter mc = 1 - m > 0
+      real(DP)             :: k  !! K(m)
 
       k = elliptic_rf(0.0_DP, mc, 1.0_DP)
    end function elliptic_k
@@ -141,8 +141,8 @@ contains
       !!
       !! Incomplete elliptic integral of the first kind F(phi | m) for |phi| <= pi/2 (DLMF 19.25.5).
       implicit none
-      real(DP), intent(in) :: phi, m, mc
-      real(DP)             :: f
+      real(DP), intent(in) :: phi, m, mc !! Amplitude phi (|phi| <= pi/2), parameter m = k^2 and its complement mc = 1 - m
+      real(DP)             :: f          !! F(phi | m)
       real(DP) :: s, c
 
       s = sin(phi); c = cos(phi)
@@ -156,8 +156,9 @@ contains
       !! Incomplete elliptic integral of the third kind Pi(phi, n | m) = int_0^phi dtheta / ((1 - n sin^2 theta)
       !! sqrt(1 - m sin^2 theta)) for |phi| <= pi/2 and n < 1 (DLMF 19.25.14).
       implicit none
-      real(DP), intent(in) :: phi, n, m, mc
-      real(DP)             :: pi3
+      real(DP), intent(in) :: phi, n, m, mc !! Amplitude phi (|phi| <= pi/2), characteristic n < 1, parameter m = k^2
+                                            !! and its complement mc = 1 - m
+      real(DP)             :: pi3           !! Pi(phi, n | m)
       real(DP) :: s, c, s2, dsq
 
       s = sin(phi); c = cos(phi)
@@ -172,8 +173,8 @@ contains
       !!
       !! Complete elliptic integral of the third kind Pi(n | m) for n < 1, as a function of mc = 1 - m > 0.
       implicit none
-      real(DP), intent(in) :: n, mc
-      real(DP)             :: pi3
+      real(DP), intent(in) :: n, mc !! Characteristic n < 1 and complementary parameter mc = 1 - m > 0
+      real(DP)             :: pi3   !! Pi(n | m)
 
       pi3 = elliptic_k(mc) + n / 3 * elliptic_rj(0.0_DP, mc, 1.0_DP, 1.0_DP - n)
    end function elliptic_pi_complete
@@ -187,9 +188,10 @@ contains
       !! (kc = K(m), passed in so that it matches the K the caller uses elsewhere), then evaluated by the descending Landen
       !! scheme (DLMF 22.20(ii)).
       implicit none
-      real(DP),     intent(in)  :: u, m, mc, kc
-      real(DP),     intent(out) :: sn, cn, dn, phir
-      integer(I4B), intent(out) :: j
+      real(DP),     intent(in)  :: u, m, mc, kc   !! Argument u, parameter m = k^2, its complement mc = 1 - m, and K(m)
+      real(DP),     intent(out) :: sn, cn, dn, phir !! sn(u | m), cn(u | m), dn(u | m), and the reduced amplitude phir,
+                                                    !! |phir| <= pi/2
+      integer(I4B), intent(out) :: j                !! Number of half turns j in am(u) = j pi + phir
       integer(I4B), parameter :: NMAX = 16
       real(DP), dimension(0:NMAX) :: a, c
       real(DP) :: r, b, an, phi, phi1

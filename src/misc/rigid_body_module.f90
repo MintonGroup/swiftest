@@ -29,7 +29,9 @@ module rigid_body
    use elliptic
    implicit none
    private
-   public :: rigid_body_free_flow, rigid_body_core_friction, rigid_body_quat_to_matrix, rigid_body_matrix_to_quat, rigid_body_quat_mul, &
+   public :: rigid_body_free_flow, rigid_body_core_friction, rigid_body_core_energy2, rigid_body_quat_to_matrix, &
+             rigid_body_tensor_six, rigid_body_tensor_nine, &
+             rigid_body_matrix_to_quat, rigid_body_quat_mul, &
              rigid_body_axis_quat, rigid_body_momentum_energy, rigid_body_has_attitude, rigid_body_inertia, &
              rigid_body_figure_field, rigid_body_figure_potential, rigid_body_principal_matrix, rigid_body_free_flow_framed, &
              rigid_body_stokes_inertia, rigid_body_inertia_stokes, rigid_body_principal_axes, rigid_body_free_flow_momentum, &
@@ -43,8 +45,8 @@ contains
       !!
       !! Quaternion product p q (Celledoni et al. 2008, Eq. 2.10).
       implicit none
-      real(DP), dimension(4), intent(in) :: p, q
-      real(DP), dimension(4)             :: r
+      real(DP), dimension(4), intent(in) :: p, q !! Left and right factors, scalar part first
+      real(DP), dimension(4)             :: r    !! Product p q
 
       r(1) = p(1) * q(1) - p(2) * q(2) - p(3) * q(3) - p(4) * q(4)
       r(2) = p(1) * q(2) + q(1) * p(2) + p(3) * q(4) - p(4) * q(3)
@@ -58,9 +60,9 @@ contains
       !!
       !! Unit quaternion of a rotation by angle (radians) about the unit vector axis.
       implicit none
-      real(DP), dimension(3), intent(in) :: axis
-      real(DP),               intent(in) :: angle
-      real(DP), dimension(4)             :: q
+      real(DP), dimension(3), intent(in) :: axis  !! Unit rotation axis
+      real(DP),               intent(in) :: angle !! Rotation angle (rad)
+      real(DP), dimension(4)             :: q     !! Unit quaternion of the rotation, scalar part first
 
       q(1) = cos(angle / 2)
       q(2:4) = axis(:) * sin(angle / 2)
@@ -73,10 +75,10 @@ contains
       !! True if a body rotates as a rigid body: it has an attitude (a nonzero quaternion) and positive principal moments
       implicit none
       ! Arguments
-      real(DP), dimension(4), intent(in) :: q  !! Attitude quaternion, zero if none
-      real(DP), dimension(3), intent(in) :: Ip !! Principal moments of inertia, per $m R^2$
+      real(DP), dimension(4), intent(in) :: q    !! Attitude quaternion, zero if none
+      real(DP), dimension(3), intent(in) :: Ip   !! Principal moments of inertia, per $m R^2$
       ! Result
-      logical                            :: lhas
+      logical                            :: lhas !! True if the body has an attitude and positive principal moments
 
       lhas = any(q(:) /= 0.0_DP) .and. all(Ip(:) > 0.0_DP)
 
@@ -90,10 +92,10 @@ contains
       !! The inertia tensor $A \, \mathrm{diag}(I_p) A^T$ in the inertial frame, per $m R^2$
       implicit none
       ! Arguments
-      real(DP), dimension(3,3), intent(in) :: a  !! Rotation matrix from the body frame to the inertial frame
-      real(DP), dimension(3),   intent(in) :: Ip !! Principal moments of inertia, per $m R^2$
+      real(DP), dimension(3,3), intent(in) :: a       !! Rotation matrix from the body frame to the inertial frame
+      real(DP), dimension(3),   intent(in) :: Ip      !! Principal moments of inertia, per $m R^2$
       ! Result
-      real(DP), dimension(3,3)             :: inertia
+      real(DP), dimension(3,3)             :: inertia !! Inertia tensor per $m R^2$, inertial frame
       ! Internals
       integer(I4B) :: k
 
@@ -115,7 +117,7 @@ contains
       real(DP), dimension(4), intent(in) :: q  !! Attitude quaternion of the body frame
       real(DP), dimension(4), intent(in) :: pq !! Quaternion of the principal frame in the body frame, zero if the same
       ! Result
-      real(DP), dimension(3,3)           :: a
+      real(DP), dimension(3,3)           :: a  !! Rotation matrix, principal frame to inertial frame
 
       if (all(pq(:) == 0.0_DP)) then
          a = rigid_body_quat_to_matrix(q)
@@ -161,7 +163,7 @@ contains
       !! The torque-free flow (rigid_body_free_flow_framed) of a body with the angular momentum L, in the moments Ip, whose
       !! principal frame has the attitude pq in the body frame, plus the moment m = mu + kspin w^2 in every direction. L is
       !! kept, and the angular velocity w is that of L in those moments, so a body can turn in moments other than those of
-      !! its whole figure (swiftest_figure_drift_frame). The moment m is that of a part that follows the spin w, so it is
+      !! its whole figure (figure_drift_frame). The moment m is that of a part that follows the spin w, so it is
       !! found from L, the solution of m = mu + kspin |w|^2 with w_i = L_i / (Ip_i + m) by Newton's method.
       implicit none
       ! Arguments
@@ -197,21 +199,17 @@ contains
       real(DP), dimension(3), intent(in) :: lp    !! Angular momentum per $m R^2$, principal frame
       real(DP),               intent(in) :: mu    !! The part of the moment that does not follow the spin
       real(DP),               intent(in) :: kspin !! The moment per square of the spin
-      integer(I4B), parameter :: MAXITER = 20
-         !! Most Newton steps
-      real(DP), parameter :: TOL = 4 * epsilon(1.0_DP)
-         !! Change of the moment, relative to the moments, that ends the iteration
       real(DP), dimension(3) :: im
       real(DP)               :: dm
       integer(I4B)           :: iter
 
       m = mu + kspin * sum((lp(:) / (Ip(:) + mu))**2)
       if (kspin == 0.0_DP) return
-      do iter = 1, MAXITER
+      do iter = 1, ROUNDOFF_MAXITER
          im(:) = Ip(:) + m
          dm = (m - mu - kspin * sum((lp(:) / im(:))**2)) / (1 + 2 * kspin * sum(lp(:)**2 / im(:)**3))
          m = m - dm
-         if (abs(dm) <= TOL * maxval(Ip)) exit
+         if (abs(dm) <= ROUNDOFF_TOL * maxval(Ip)) exit
       end do
    end function rigid_body_spin_moment
 
@@ -260,12 +258,12 @@ contains
       !! The traceless part of the inertia tensor, per $m R^2$ in the body frame, given by the unnormalized degree-2
       !! gravity coefficients (C20, C21, S21, C22, S22) with reference radius R (MacCullagh's formula, e.g. Lambeck 1980):
       !! $I_{11} = C_{20}/3 - 2 C_{22}$, $I_{22} = C_{20}/3 + 2 C_{22}$, $I_{33} = -2 C_{20}/3$, $I_{12} = -2 S_{22}$,
-      !! $I_{13} = -C_{21}$, $I_{23} = -S_{21}$. The mean moment, which the field does not fix, is added to its diagonal.
+      !! $I_{13} = -C_{21}$, $I_{23} = -S_{21}$. The mean moment, which the field does not fix, is left to the caller.
       implicit none
       ! Arguments
       real(DP), dimension(5), intent(in) :: c2      !! C20, C21, S21, C22, S22, unnormalized
       ! Result
-      real(DP), dimension(3,3)           :: inertia
+      real(DP), dimension(3,3)           :: inertia !! Traceless part of the inertia tensor per $m R^2$, body frame
 
       inertia(1, 1) = c2(1) / 3 - 2 * c2(4)
       inertia(2, 2) = c2(1) / 3 + 2 * c2(4)
@@ -329,10 +327,16 @@ contains
       scale = sqrt(sum(m**2))
       do sweep = 1, 50
          off = m(1, 2)**2 + m(1, 3)**2 + m(2, 3)**2
-         if (off <= (epsilon(1.0_DP) * scale)**2 * 1e-4_DP) exit
+         if (off <= (epsilon(1.0_DP) * scale)**2) exit
          do p = 1, 2
             do r = p + 1, 3
                if (m(p, r) == 0.0_DP) cycle
+               ! A rotation by less than the round-off of the axes would only zero the element: zero it
+               if (abs(m(p, r)) <= 0.5_DP * epsilon(1.0_DP) * abs(m(r, r) - m(p, p))) then
+                  m(p, r) = 0.0_DP
+                  m(r, p) = 0.0_DP
+                  cycle
+               end if
                theta = (m(r, r) - m(p, p)) / (2 * m(p, r))
                t = sign(1.0_DP, theta) / (abs(theta) + sqrt(theta**2 + 1))
                c = 1 / sqrt(t**2 + 1)
@@ -368,11 +372,13 @@ contains
    contains
 
       pure subroutine rotate(m, v, p, r, c, s)
+         !! author: David A. Minton
+         !!
          !! Apply the Jacobi rotation in the (p, r) plane that zeroes m(p, r), and accumulate it in v
          implicit none
-         real(DP), dimension(3,3), intent(inout) :: m, v
-         integer(I4B),             intent(in)    :: p, r
-         real(DP),                 intent(in)    :: c, s
+         real(DP), dimension(3,3), intent(inout) :: m, v !! Symmetric matrix being diagonalized, and the accumulated rotation
+         integer(I4B),             intent(in)    :: p, r !! Indices of the rotation plane
+         real(DP),                 intent(in)    :: c, s !! Cosine and sine of the rotation angle
          real(DP), dimension(3) :: mp, mr
          real(DP)               :: app, arr, apr
 
@@ -415,7 +421,7 @@ contains
       real(DP), dimension(3,3), intent(in) :: inertia !! Inertia tensor per $m R^2$, inertial frame
       real(DP), dimension(3),   intent(in) :: d       !! Position of the point relative to the body
       ! Result
-      real(DP), dimension(3)               :: f
+      real(DP), dimension(3)               :: f       !! Acceleration of the point per $G m R^2$, inertial frame
       ! Internals
       real(DP), dimension(3) :: id
       real(DP)               :: d2
@@ -442,7 +448,7 @@ contains
       real(DP), dimension(3,3), intent(in) :: inertia !! Inertia tensor per $m R^2$, inertial frame
       real(DP), dimension(3),   intent(in) :: d       !! Position of the point relative to the body
       ! Result
-      real(DP)                             :: phi
+      real(DP)                             :: phi     !! Potential per $G m R^2$ and per unit mass
       ! Internals
       real(DP) :: d2
 
@@ -507,13 +513,68 @@ contains
    end subroutine rigid_body_core_friction
 
 
+   pure function rigid_body_core_energy2(Im, c, w, wc) result(e2)
+      !! author: David A. Minton
+      !!
+      !! Twice the rotational energy, per $m R^2$, of a body with a spherical fluid core: $w \cdot I_m w + c\, w_c \cdot w_c$,
+      !! the energy that the friction at the core-mantle boundary (rigid_body_core_friction) takes
+      implicit none
+      ! Arguments
+      real(DP), dimension(3), intent(in) :: Im !! Principal moments of the mantle, per $m R^2$
+      real(DP),               intent(in) :: c  !! Moment of the core, per $m R^2$
+      real(DP), dimension(3), intent(in) :: w  !! Angular velocity of the mantle, principal frame
+      real(DP), dimension(3), intent(in) :: wc !! Angular velocity of the core, principal frame
+      ! Result
+      real(DP)                           :: e2 !! Twice the rotational energy, per $m R^2$
+
+      e2 = dot_product(w, Im * w) + c * dot_product(wc, wc)
+   end function rigid_body_core_energy2
+
+
+   pure function rigid_body_tensor_six(t) result(v)
+      !! author: David A. Minton
+      !!
+      !! The six components (xx, yy, zz, xy, xz, yz) of a symmetric tensor, as the output files and the state of IAS15
+      !! hold it
+      implicit none
+      ! Arguments
+      real(DP), dimension(3,3), intent(in) :: t !! Symmetric tensor
+      ! Result
+      real(DP), dimension(6)               :: v !! Components (xx, yy, zz, xy, xz, yz)
+
+      v(:) = [t(1, 1), t(2, 2), t(3, 3), t(1, 2), t(1, 3), t(2, 3)]
+   end function rigid_body_tensor_six
+
+
+   pure function rigid_body_tensor_nine(v) result(t)
+      !! author: David A. Minton
+      !!
+      !! The symmetric tensor with the six components (xx, yy, zz, xy, xz, yz) of rigid_body_tensor_six
+      implicit none
+      ! Arguments
+      real(DP), dimension(6), intent(in) :: v !! Components (xx, yy, zz, xy, xz, yz)
+      ! Result
+      real(DP), dimension(3,3)           :: t !! Symmetric tensor
+
+      t(1, 1) = v(1)
+      t(2, 2) = v(2)
+      t(3, 3) = v(3)
+      t(1, 2) = v(4)
+      t(1, 3) = v(5)
+      t(2, 3) = v(6)
+      t(2, 1) = v(4)
+      t(3, 1) = v(5)
+      t(3, 2) = v(6)
+   end function rigid_body_tensor_nine
+
+
    pure function rigid_body_quat_to_matrix(q) result(a)
       !! author: David A. Minton
       !!
       !! Rotation matrix E(q) of a unit quaternion (Celledoni et al. 2008, Eq. 2.11 and the matrix of Section 2.6).
       implicit none
-      real(DP), dimension(4), intent(in) :: q
-      real(DP), dimension(3,3)           :: a
+      real(DP), dimension(4), intent(in) :: q !! Unit quaternion, scalar part first
+      real(DP), dimension(3,3)           :: a !! Rotation matrix E(q)
 
       a(1,1) = 1.0_DP - 2 * (q(3)**2 + q(4)**2)
       a(1,2) = 2 * (q(2) * q(3) - q(1) * q(4))
@@ -533,8 +594,8 @@ contains
       !! Unit quaternion of a rotation matrix, taking the largest of the four squared components first for accuracy
       !! (Shepperd's method). The sign is chosen so that q0 >= 0 when q0 is the largest component.
       implicit none
-      real(DP), dimension(3,3), intent(in) :: a
-      real(DP), dimension(4)               :: q
+      real(DP), dimension(3,3), intent(in) :: a !! Rotation matrix
+      real(DP), dimension(4)               :: q !! Unit quaternion of a, scalar part first
       real(DP), dimension(4) :: t
       real(DP) :: s
       integer(I4B) :: i
@@ -564,9 +625,9 @@ contains
       !!
       !! The rotation P with rows v, w, mhat, where v = mhat x e_r / |mhat x e_r| and w = mhat x v, so that P mhat = e3.
       implicit none
-      real(DP), dimension(3), intent(in) :: mhat
-      integer(I4B),           intent(in) :: r
-      real(DP), dimension(3,3)           :: p
+      real(DP), dimension(3), intent(in) :: mhat !! Unit vector that P maps to e3
+      integer(I4B),           intent(in) :: r    !! Reference axis e_r: 1 for e1, any other value for e3
+      real(DP), dimension(3,3)           :: p    !! Rotation P with rows v, w, mhat
       real(DP), dimension(3) :: v, w
 
       select case (r)
@@ -644,7 +705,9 @@ contains
             q = rigid_body_quat_mul(rigid_body_quat_mul(q, qa), qb)
             ! m(t) = Rot(e_s, angle)^T m(0)
             p1 = rigid_body_quat_to_matrix(qb)
-            m(:) = matmul(transpose(p1), m)
+            ! m^T p1 rather than p1^T m, which gfortran would take to the library matmul
+            mhat(:) = m(:)
+            m(:) = matmul(mhat, p1)
             omega(:) = m(:) / Ip(:)
          end if
          q = q / norm2(q)
@@ -744,7 +807,7 @@ contains
       qa = rigid_body_matrix_to_quat(qs)
       if (dot_product(qa, q) < 0.0_DP) qa = -qa
       q = qa
-      m(:) = g * matmul(transpose(s), mhat)
+      m(:) = g * matmul(mhat, s)
       omega(:) = m(:) / Ip(:)
    end subroutine rigid_body_free_flow
 

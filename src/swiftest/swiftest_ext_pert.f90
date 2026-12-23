@@ -33,6 +33,10 @@ submodule(swiftest) s_swiftest_ext_pert
    real(DP), dimension(:,:), allocatable, save :: acc_work
       !! Work space of swiftest_ext_pert_acc, kept between calls, which gfortran would otherwise put on the heap at every
       !! call; it is moved into the call and back, and a call within a parallel region makes its own
+   real(DP), dimension(:,:), allocatable, save :: spin_work
+      !! The same for the perturbers' positions in swiftest_ext_pert_spin_cb, which calls swiftest_ext_pert_torque_cb
+   logical,  dimension(:),   allocatable, save :: mask_work
+      !! The same for the mask of ext_pert_figure_acc
 
    character(*), parameter :: EXT_PERT_TITLE = "external perturbers"
       !! Name of the child simulation at the start of its status blocks on the terminal of the run that drives it
@@ -272,15 +276,23 @@ contains
       ! Internals
       integer(I4B) :: n
       logical, dimension(:), allocatable :: lall
+      logical :: lsaved
 
       n = size(rpert, 2)
       if (n == 0) return
       if (allocated(cb%c_lm)) then
          call shgrav_acc_points(cb%Gmass, cb%radius, phase, axis, cb%c_lm, rpert, afig)
       else
-         ! Allocated here only, as this is called in every kick
-         allocate(lall(n), source=.true.)
-         call swiftest_obl_acc(n, cb%Gmass, cb%j2rp2, cb%j4rp4, rpert, lall, afig, axis * DEG2RAD)
+         lsaved = .true.
+         !$ lsaved = .not. omp_in_parallel()
+         if (lsaved .and. allocated(mask_work)) call move_alloc(mask_work, lall)
+         if (allocated(lall)) then
+            if (size(lall) < n) deallocate(lall)
+         end if
+         if (.not. allocated(lall)) allocate(lall(n))
+         lall(1:n) = .true.
+         call swiftest_obl_acc(n, cb%Gmass, cb%j2rp2, cb%j4rp4, rpert, lall(1:n), afig, axis * DEG2RAD)
+         if (lsaved) call move_alloc(lall, mask_work)
       end if
 
       return
@@ -364,8 +376,13 @@ contains
    contains
 
       subroutine tidal_acc(rp, afig, fk, vp, atide)
+         !! author: David A. Minton
+         !!
          !! The body of swiftest_ext_pert_acc, with its work space
          real(DP), dimension(:,:), intent(inout) :: rp, afig, fk, vp, atide
+            !! Work space: the perturbers' positions relative to the central body, the central body figure's acceleration
+            !! of each perturber, each perturber's weighted tidal acceleration summed over the bodies, the perturbers'
+            !! velocities (each NDIM, npert), and the tidal accelerations of the bodies (NDIM, max(n, npl))
 
 
          call swiftest_ext_pert_positions_cb(self, t, GMcb, npl, Gmpl, rpl, rp)
@@ -534,62 +551,82 @@ contains
       real(DP), dimension(:,:),     intent(in), optional :: rpert
          !! The perturbers' positions relative to the central body now, if the caller has them
       ! Internals
-      integer(I4B), parameter :: MAXITER = 20
-         !! Most passes of the iteration
-      real(DP), parameter :: TOL = 4 * epsilon(1.0_DP)
-         !! Change in the middle spin, relative to the spin, that ends the iteration
-      integer(I4B) :: iter
-      real(DP) :: lscale
-      real(DP), dimension(NDIM) :: torque, dL0, dLmid, dLnew
-      real(DP), dimension(3,3) :: dtensor
-      logical :: lactive, lrigid, lchange
-      real(DP), dimension(:,:), allocatable :: rp
+      logical                               :: lsaved
+      real(DP), dimension(:,:), allocatable :: work
 
       if (.not. allocated(nbody_system%ext_pert)) return
-      associate(cb => nbody_system%cb)
-         ! The bodies stay put through the iteration, and so do the perturbers' positions relative to the central body
-         allocate(rp(NDIM, nbody_system%ext_pert%npert))
-         if (present(rpert)) then
-            rp(:, :) = rpert(:, 1:nbody_system%ext_pert%npert)
-         else
-            call swiftest_ext_pert_positions_cb(nbody_system%ext_pert, nbody_system%t, cb%Gmass, nbody_system%pl%nbody, &
-                                                nbody_system%pl%Gmass, nbody_system%pl%rh, rp)
-         end if
-         ! A central body with an attitude first rotates to now; its torque does not depend on its spin, so it takes it at
-         ! once. The flag is tested first, as the small-system fast path calls this at every step
-         lrigid = .false.
-         if (param%lrigid_rotation) lrigid = cb%is_rigid()
-         if (lrigid) call cb%drift_attitude(nbody_system%t)
-         call swiftest_ext_pert_torque_cb(nbody_system, param, nbody_system%t, cb%rotphase + cb%phase_twist(), torque, &
-                                          lactive, rp)
-         if (.not. lactive) return
-         if (lrigid) then
-            ! The instantaneous part of a figure that responds follows the spin, so the torque is that at the spin in the
-            ! middle of the turn (swiftest_figure_cb_kick_midpoint)
-            dLnew(:) = 0.0_DP
-            call swiftest_figure_cb_kick_midpoint(nbody_system, param, dt, .false., rp, dLnew, torque, dtensor, lchange)
-            call swiftest_ext_pert_apply_torque_cb(nbody_system, param, torque, dt)
-            return
-         end if
-         dL0(:) = cb%dL(:)
-         dLmid(:) = dL0(:)
-         lscale = sqrt(dot_product(cb%L0(:) + dL0(:), cb%L0(:) + dL0(:)))
-         do iter = 1, MAXITER
-            dLnew(:) = dL0(:) + 0.5_DP * dt * torque(:)
-            if (maxval(abs(dLnew(:) - dLmid(:))) <= TOL * lscale) exit
-            dLmid(:) = dLnew(:)
-            cb%dL(:) = dLmid(:)
-            call swiftest_obl_set_cb_rot(cb)
-            call swiftest_ext_pert_torque_cb(nbody_system, param, nbody_system%t, cb%rotphase + cb%phase_twist(), torque, &
-                                             lactive, rp)
-         end do
-         ! Back to the spin at the start, which the torque of the middle turns
-         cb%dL(:) = dL0(:)
-         call swiftest_obl_set_cb_rot(cb)
-         call swiftest_ext_pert_apply_torque_cb(nbody_system, param, torque, dt)
-      end associate
+      ! The bodies stay put through the iteration, and so do the perturbers' positions relative to the central body
+      lsaved = .true.
+      !$ lsaved = .not. omp_in_parallel()
+      if (lsaved .and. allocated(spin_work)) call move_alloc(spin_work, work)
+      if (allocated(work)) then
+         if (size(work, 2) < nbody_system%ext_pert%npert) deallocate(work)
+      end if
+      if (.not. allocated(work)) allocate(work(NDIM, nbody_system%ext_pert%npert))
+      call spin_turn(work(:, 1:nbody_system%ext_pert%npert))
+      if (lsaved) call move_alloc(work, spin_work)
 
       return
+
+   contains
+
+      subroutine spin_turn(rp)
+         !! author: David A. Minton
+         !!
+         !! The turn of swiftest_ext_pert_spin_cb, with the perturbers' positions in the work space rp
+         implicit none
+         ! Arguments
+         real(DP), dimension(:,:), intent(inout) :: rp !! Work space for the perturbers' positions relative to the central body
+         ! Internals
+         integer(I4B)              :: iter
+         real(DP)                  :: lscale
+         real(DP), dimension(NDIM) :: torque, torque_pl, dL0, dLmid, dLnew
+         real(DP), dimension(3,3)  :: dtensor
+         logical                   :: lactive, lrigid, lchange
+
+         associate(cb => nbody_system%cb)
+            if (present(rpert)) then
+               rp(:, :) = rpert(:, 1:nbody_system%ext_pert%npert)
+            else
+               call swiftest_ext_pert_positions_cb(nbody_system%ext_pert, nbody_system%t, cb%Gmass, nbody_system%pl%nbody, &
+                                                   nbody_system%pl%Gmass, nbody_system%pl%rh, rp)
+            end if
+            ! A central body with an attitude first rotates to now. The flag is tested first, as the small-system fast path
+            ! calls this at every step
+            lrigid = .false.
+            if (param%lrigid_rotation) lrigid = cb%is_rigid()
+            if (lrigid) call cb%drift_attitude(nbody_system%t)
+            call swiftest_ext_pert_torque_cb(nbody_system, param, nbody_system%t, cb%rotphase + cb%phase_twist(), torque, &
+                                             lactive, rp)
+            if (.not. lactive) return
+            if (lrigid) then
+               ! Its torque depends on its spin only through the instantaneous part of a figure that responds, which follows
+               ! the spin, so the torque is that at the spin in the middle of the turn (swiftest_figure_cb_kick_midpoint).
+               ! The massive bodies take no part in this kick
+               torque_pl(:) = 0.0_DP
+               call swiftest_figure_cb_kick_midpoint(nbody_system, param, dt, .false., rp, torque_pl, torque, dtensor, lchange)
+               call swiftest_ext_pert_apply_torque_cb(nbody_system, param, torque, dt)
+               return
+            end if
+            dL0(:) = cb%dL(:)
+            dLmid(:) = dL0(:)
+            lscale = sqrt(dot_product(cb%L0(:) + dL0(:), cb%L0(:) + dL0(:)))
+            do iter = 1, ROUNDOFF_MAXITER
+               dLnew(:) = dL0(:) + 0.5_DP * dt * torque(:)
+               if (maxval(abs(dLnew(:) - dLmid(:))) <= ROUNDOFF_TOL * lscale) exit
+               dLmid(:) = dLnew(:)
+               cb%dL(:) = dLmid(:)
+               call swiftest_obl_set_cb_rot(cb)
+               call swiftest_ext_pert_torque_cb(nbody_system, param, nbody_system%t, cb%rotphase + cb%phase_twist(), torque, &
+                                                lactive, rp)
+            end do
+            ! Back to the spin at the start, which the torque of the middle turns
+            cb%dL(:) = dL0(:)
+            call swiftest_obl_set_cb_rot(cb)
+            call swiftest_ext_pert_apply_torque_cb(nbody_system, param, torque, dt)
+         end associate
+      end subroutine spin_turn
+
    end subroutine swiftest_ext_pert_spin_cb
 
 
@@ -1276,7 +1313,7 @@ contains
          param%tstart = t
          param%istart = 1
          param%iloop = 0
-         param%nloops = ceiling((param%tstop - t) / dt - 1e-9_DP, kind=I8B)
+         param%nloops = swiftest_util_nsteps(t, param%tstop, dt)
          child%iout = 0
          child%iloop_frame = -1
          call ext_pert_child_snapshot(child)
@@ -1391,8 +1428,8 @@ contains
             cp%tgrid = param%tgrid_prev
          else
             if (abs(cp%dt - dtc) > 1e-10_DP * abs(dtc)) then
-               write(unit, *) "External perturbers: the step of the external perturber simulation must be EXT_PERT_NSUB ", &
-                              "times this one's: ", dtc
+               write(unit, '(A,ES24.16)') "External perturbers: the step of the external perturber simulation must be " // &
+                                          "EXT_PERT_NSUB times this one's: ", dtc
                call base_util_exit(FAILURE, unit)
             end if
             ! The child's steps are on this simulation's grid
@@ -1403,7 +1440,7 @@ contains
          cp%tstop = param%tstop + dtc
 
          ! Set up the child's loop counters as the driver does
-         cp%nloops = ceiling((cp%tstop - cp%tgrid) / cp%dt - 1e-9_DP, kind=I8B)
+         cp%nloops = swiftest_util_nsteps(cp%tgrid, cp%tstop, cp%dt)
          if (param%lrestart) then
             ! The child restarts from the start of its step that holds this run's restart time
             jc = floor((param%tstart - cp%tgrid) / cp%dt + 1e-6_DP, kind=I8B)

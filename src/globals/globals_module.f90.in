@@ -154,6 +154,8 @@ module globals
    integer(I4B), parameter :: NDIM   = 3                  !! Number of dimensions in our reality
    integer(I4B), parameter :: NDIM2  = 2 * NDIM           !! 2x the number of dimensions
    real(DP),     parameter :: VSMALL = sqrt(TINY(1._DP)) !! Very small number used to prevent floating underflow
+   integer(I4B), parameter :: ROUNDOFF_MAXITER = 20                !! Most passes of an iteration that converges to round-off
+   real(DP),     parameter :: ROUNDOFF_TOL     = 4 * epsilon(1.0_DP) !! Relative change that ends such an iteration
 
    !> The outermost encounter shell of SyMBA (see symba_util_shell_radius and symba_util_shell_radius_pl):
    real(DP),     parameter :: SYMBA_SHELL_G1 = 30.0_DP

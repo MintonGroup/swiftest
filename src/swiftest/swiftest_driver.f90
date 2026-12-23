@@ -86,9 +86,8 @@ contains
          ! Set up loop and output cadence variables. The steps are on a grid from param%tgrid, which is T0 unless a restart
          ! changed the step
          call swiftest_arrow_read_step_grid(param%nc_in, param)
-         ! The last step reaches tstop, or passes it when tstop is not on the grid (rounding aside)
-         nloops = ceiling((tstop - param%tgrid) / dt - 1e-9_DP, kind=I8B)
-         istart =  ceiling((tstart - param%tgrid) / dt + 1.0_DP, kind=I8B)
+         nloops = swiftest_util_nsteps(param%tgrid, tstop, dt)
+         istart = ceiling((tstart - param%tgrid) / dt + 1.0_DP, kind=I8B)
          iloop = istart - 1
          iout = 0
          idump = 0

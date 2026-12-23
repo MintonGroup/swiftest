@@ -1470,10 +1470,10 @@ contains
                   ! A figure with an instantaneous part spins with the angular velocity whose instantaneous part follows it
                   ! (swiftest_obl_set_cb_rot), but its energy is that of its tensor as it is, whose changes the tides book
                   ! (swiftest_figure_deform_cb): the angular velocity of its angular momentum in that tensor
-                  rigid_w = (cb%L0(:) + cb%dL(:)) / (cb%mass * cb%radius**2) - cb%core_inertia * cb%core_rot(:) * DEG2RAD
+                  rigid_w = swiftest_obl_cb_mantle_momentum(cb)
                   rigid_w = matmul(rigid_w, rigid_a) / (cb%Ip(:) - cb%core_inertia)
                else
-                  rigid_w = matmul(transpose(rigid_a), cb%rot(:)) * DEG2RAD
+                  rigid_w = matmul(cb%rot(:), rigid_a) * DEG2RAD
                end if
                ! A fluid core turns on its own, as in the massive bodies below
                call rigid_body_momentum_energy(rigid_a, cb%Ip - cb%core_inertia, rigid_w, Lcbrot, kerotcb)
@@ -1521,7 +1521,8 @@ contains
                      if (.not. pl%lmask(i)) cycle
                      if (all(pl%attitude(:, i) == 0.0_DP)) cycle
                      rigid_a = rigid_body_principal_matrix(pl%attitude(:, i), nbody_system%figure_principal(pl%id(i)))
-                     rigid_w = matmul(transpose(rigid_a), pl%rot(:, i)) * DEG2RAD
+                     rigid_w(:) = pl%rot(:, i)
+                     rigid_w(:) = matmul(rigid_w, rigid_a) * DEG2RAD
                      ! A fluid core turns on its own: the mantle has the moments of the body less the core's
                      core = 0.0_DP
                      k = nbody_system%figure_index(pl%id(i))
@@ -2797,6 +2798,23 @@ contains
       end subroutine set_one
 
    end subroutine swiftest_util_set_beg_end_pl
+
+
+   pure module function swiftest_util_nsteps(t0, tstop, dt) result(n)
+      !! author: David A. Minton
+      !!
+      !! The number of steps dt on a grid from t0 of which the last reaches tstop, or passes it when tstop is not on the
+      !! grid, rounding aside
+      implicit none
+      ! Arguments
+      real(DP), intent(in) :: t0    !! Time of the grid's origin
+      real(DP), intent(in) :: tstop !! Time to reach
+      real(DP), intent(in) :: dt    !! Step
+      ! Result
+      integer(I8B)         :: n     !! Number of steps
+
+      n = ceiling((tstop - t0) / dt - 1e-9_DP, kind=I8B)
+   end function swiftest_util_nsteps
 
 
    module function swiftest_util_r_at_pl(self, t) result(r)

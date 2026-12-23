@@ -617,7 +617,8 @@ contains
       ! Internals
       integer(I4B) :: i, k, n3, nb3, nrot, o
       logical :: lrebuild
-      real(DP), dimension(:), allocatable :: y
+      real(DP), dimension(:), allocatable, save :: y
+         !! The rotation state, kept between calls so that a sub-step does not allocate
 
       associate(cb => self%cb, pl => self%pl, tp => self%tp, npl => self%pl%nbody, ntp => self%tp%nbody)
          nrot = 0
@@ -704,7 +705,10 @@ contains
          self%lq_ias(:) = .false.
          self%lx_ias(:) = .false.
          if (nrot > 0) then
-            allocate(y(nrot))
+            if (allocated(y)) then
+               if (size(y) /= nrot) deallocate(y)
+            end if
+            if (.not. allocated(y)) allocate(y(nrot))
             call swiftest_rotation_ode_get(self, param, y)
             do k = 1, nrot
                if (y(k) /= self%v0(nb3 + k)) self%csv(nb3 + k) = 0.0_DP

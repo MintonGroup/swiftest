@@ -201,17 +201,14 @@ contains
       logical,                      intent(in)    :: lext
          !! The external perturbers' torque on the figure turns the spin in the same kick
       ! Internals
-      integer(I4B), parameter :: MAXITER = 20
-         !! Most passes of the iteration
-      real(DP), parameter :: TOL = 4 * epsilon(1.0_DP)
-         !! Change in the middle spin, relative to the spin, that ends the iteration
       integer(I4B) :: i, iter
       real(DP) :: refl, lscale
       real(DP), dimension(NDIM) :: torque_pl, torque_ext, dL0, dLmid, dLnew, aoblcb_old, aoblcb_pl
       logical :: lactive_pl, lactive_ext
 
-      ! A central body with an attitude takes an explicit kick: its field turns with its attitude, which the kick does not
-      ! change, so the torques do not depend on the spin
+      ! A central body with an attitude takes its own kick: its field turns with its attitude, which the kick does not
+      ! change, so the torques depend on the spin only through the instantaneous part of a figure that responds, which
+      ! the implicit midpoint rule of that kick takes at the spin in its middle (kick_rigid_cb)
       if (nbody_system%cb%is_rigid()) then
          call kick_rigid_cb()
          return
@@ -234,10 +231,10 @@ contains
                cb%lkbeg = .false.
                cb%lkend = .false.
             end if
-            do iter = 1, MAXITER
+            do iter = 1, ROUNDOFF_MAXITER
                dLnew(:) = dL0(:) + 0.5_DP * dt * (torque_pl(:) + torque_ext(:))
                ! The accelerations and torques in hand are those of the middle of the kick
-               if (maxval(abs(dLnew(:) - dLmid(:))) <= TOL * lscale) exit
+               if (maxval(abs(dLnew(:) - dLmid(:))) <= ROUNDOFF_TOL * lscale) exit
                dLmid(:) = dLnew(:)
                cb%dL(:) = dLmid(:)
                call swiftest_obl_set_cb_rot(cb)
@@ -415,22 +412,16 @@ contains
       ! Result
       real(DP), dimension(NDIM)      :: w  !! Angular velocity in the principal frame (rad / TU)
       ! Internals
-      real(DP)                  :: mr2
       real(DP), dimension(3,3)  :: pm
       real(DP), dimension(NDIM) :: L
 
       w(:) = 0.0_DP
-      mr2 = cb%mass * cb%radius**2
-      if (mr2 <= 0.0_DP .or. any(cb%Ip(:) <= 0.0_DP)) return
+      if (cb%mass * cb%radius**2 <= 0.0_DP .or. any(cb%Ip(:) <= 0.0_DP)) return
       ! Local arrays rather than expressions in matmul, which gfortran would put in temporaries on the heap
       pm = rigid_body_principal_matrix(cb%attitude, cb%principal)
-      L(:) = cb%L0(:) + cb%dL(:)
-      if (cb%core_inertia > 0.0_DP) then
-         L(:) = L(:) / mr2 - cb%core_inertia * cb%core_rot(:) * DEG2RAD
-         w(:) = matmul(L, pm) / (cb%Ip(:) - cb%core_inertia)
-      else
-         w(:) = matmul(L, pm) / (mr2 * cb%Ip(:))
-      end if
+      L(:) = swiftest_obl_cb_mantle_momentum(cb)
+      w(:) = matmul(L, pm)
+      w(:) = w(:) / (cb%Ip(:) - cb%core_inertia)
 
       return
    end function cb_body_spin
@@ -440,7 +431,7 @@ contains
       !! author: David A. Minton
       !!
       !! Turns a central body whose figure has an instantaneous part through the part of its rotation that its drift
-      !! leaves out (swiftest_figure_drift_frame). The body turns with the angular velocity of its whole tensor,
+      !! leaves out (figure_drift_frame). The body turns with the angular velocity of its whole tensor,
       !! instantaneous part included (cb_tisserand_spin), but it drifts in the moments of the part it carries and of the
       !! moment of the instantaneous part about its spin; the rest of that part is held by the tides, which do not turn with
       !! the body. The difference of the two angular velocities, taken after the kick that starts a step, turns it for the
@@ -460,7 +451,7 @@ contains
    end subroutine cb_instant_turn
 
 
-   module function swiftest_obl_cb_instant_rot(cb) result(w)
+   pure module function swiftest_obl_cb_instant_rot(cb) result(w)
       !! author: David A. Minton
       !!
       !! The part of the angular velocity of a central body whose figure has an instantaneous part that its drift leaves
@@ -473,19 +464,27 @@ contains
    end function swiftest_obl_cb_instant_rot
 
 
-   module function swiftest_obl_cb_drift_rot(cb) result(w)
+   pure module function swiftest_obl_cb_drift_rot(cb) result(w)
       !! author: David A. Minton
       !!
       !! The angular velocity in the inertial frame with which a central body that turns in the drift frame of its figure
-      !! drifts now (swiftest_figure_drift_frame)
+      !! drifts now (figure_drift_frame)
       implicit none
       class(swiftest_cb), intent(in) :: cb !! Swiftest central body object
       real(DP), dimension(NDIM)      :: w  !! Angular velocity, inertial frame (rad / TU)
       real(DP), dimension(3,3)  :: pm
-      real(DP), dimension(NDIM) :: wd
+      real(DP), dimension(NDIM) :: L, im
 
-      wd(:) = cb_drift_spin(cb, pm)
-      w(:) = matmul(pm, wd)
+      w(:) = 0.0_DP
+      if (cb%mass * cb%radius**2 <= 0.0_DP) return
+      ! Local arrays rather than expressions in matmul, which gfortran would put in temporaries on the heap
+      pm = rigid_body_principal_matrix(cb%attitude, cb%drift_principal)
+      L(:) = swiftest_obl_cb_mantle_momentum(cb)
+      L(:) = matmul(L, pm)
+      im(:) = cb%drift_Ip(:) - cb%core_inertia
+      im(:) = im(:) + rigid_body_spin_moment(im, L, cb%drift_mu, cb%drift_kspin)
+      L(:) = L(:) / im(:)
+      w(:) = matmul(pm, L)
    end function swiftest_obl_cb_drift_rot
 
 
@@ -508,82 +507,117 @@ contains
    end subroutine swiftest_obl_cb_turn
 
 
-   function cb_tisserand_spin(cb) result(w)
+   pure module function swiftest_obl_cb_spin_at(cb, dL) result(w)
+      !! author: David A. Minton
+      !!
+      !! The angular velocity of a central body whose figure has an instantaneous part (cb_tisserand_spin) were the change
+      !! of its spin angular momentum dL, without setting its spin: the implicit midpoint rule of its kicks takes it at a
+      !! trial spin (swiftest_figure_cb_kick_midpoint)
+      implicit none
+      class(swiftest_cb),        intent(in) :: cb !! Swiftest central body object
+      real(DP), dimension(NDIM), intent(in) :: dL !! Change of its spin angular momentum since the start
+      real(DP), dimension(NDIM)             :: w  !! Angular velocity, inertial frame (rad / TU)
+
+      w(:) = cb_tisserand_spin(cb, dL)
+   end function swiftest_obl_cb_spin_at
+
+
+   pure module function swiftest_obl_cb_mantle_momentum(cb, dL) result(l)
+      !! author: David A. Minton
+      !!
+      !! The spin angular momentum of the mantle of a central body, per unit mass * radius**2 (that is, as an angular
+      !! velocity times a moment of inertia in units of mass * radius**2), in the inertial frame: its whole spin angular
+      !! momentum less that of its fluid core. Its mass and radius must be positive
+      implicit none
+      class(swiftest_cb),        intent(in)           :: cb !! Swiftest central body object
+      real(DP), dimension(NDIM), intent(in), optional :: dL !! Change of its spin angular momentum since the start, in place of dL
+      real(DP), dimension(NDIM)                       :: l  !! Mantle spin angular momentum / (mass * radius**2) (rad / TU)
+
+      if (present(dL)) then
+         l(:) = (cb%L0(:) + dL(:)) / (cb%mass * cb%radius**2) - cb%core_inertia * cb%core_rot(:) * DEG2RAD
+      else
+         l(:) = (cb%L0(:) + cb%dL(:)) / (cb%mass * cb%radius**2) - cb%core_inertia * cb%core_rot(:) * DEG2RAD
+      end if
+   end function swiftest_obl_cb_mantle_momentum
+
+
+   pure module subroutine swiftest_obl_cb_copy_field(self, src)
+      !! author: David A. Minton
+      !!
+      !! Copies the field of a central body and the rotation that orients it from another, as the planetocentric central
+      !! body of RMVS carries the heliocentric one's for the heliocentric forces on the test particles in an encounter
+      !! (rmvs_kick_getacch_tp). A central body with an attitude takes all that its free rotation through the step uses
+      !! (swiftest_obl_cb_attitude_at): its mass, moments, frames, spin angular momentum and fluid core.
+      implicit none
+      ! Arguments
+      class(swiftest_cb), intent(inout) :: self !! Central body that takes the field
+      class(swiftest_cb), intent(in)    :: src  !! Central body whose field it takes
+
+      self%rot(:) = src%rot(:)
+      self%j2rp2 = src%j2rp2
+      self%j4rp4 = src%j4rp4
+      self%radius = src%radius
+      if (allocated(src%c_lm)) self%c_lm = src%c_lm
+      if (.not. src%is_rigid()) return
+      self%mass = src%mass
+      self%attitude(:) = src%attitude(:)
+      self%attitude_t = src%attitude_t
+      self%principal(:) = src%principal(:)
+      self%Ip(:) = src%Ip(:)
+      self%L0(:) = src%L0(:)
+      self%dL(:) = src%dL(:)
+      self%ldrift = src%ldrift
+      self%drift_Ip(:) = src%drift_Ip(:)
+      self%drift_principal(:) = src%drift_principal(:)
+      self%drift_mu = src%drift_mu
+      self%drift_kspin = src%drift_kspin
+      self%rest_spin(:) = src%rest_spin(:)
+      self%turn_dt = src%turn_dt
+      self%core_inertia = src%core_inertia
+      self%core_friction = src%core_friction
+      self%core_rot(:) = src%core_rot(:)
+      self%lcore_rot = src%lcore_rot
+   end subroutine swiftest_obl_cb_copy_field
+
+
+   pure function cb_tisserand_spin(cb, dL) result(w)
       !! author: David A. Minton
       !!
       !! Angular velocity in the inertial frame of a central body whose figure has an instantaneous part, from its spin
       !! angular momentum L and its full tensor in which the part that follows the spin is that of w itself:
-      !! L = (I - k_s s(w_eq) + k_s s(w)) w = (I - k_s s(w_eq) + m) w, m = 2 k_s w^2 / 3
+      !! L = (I - k_s s(w_eq) + k_s s(w)) w = (I - k_s s(w_eq) + m) w, m = 2 k_s w^2 / 3, as s(w) w = 2 w^2 w / 3. In
+      !! the principal frame of I, with the core taken out, the matrix is the diagonal D = I - c + k_s w_eq^2 / 3 + m less
+      !! k_s w_eq w_eq, whose inverse is that of D and a term of rank one (Sherman-Morrison), so Newton's method for m
+      !! takes no matrix (rigid_body_spin_moment for a figure without the term of rank one).
       implicit none
-      class(swiftest_cb), intent(in) :: cb
-      real(DP), dimension(NDIM)      :: w
-      real(DP), dimension(3,3) :: pm, ir, a, ainv
-      real(DP), dimension(NDIM) :: L, se, x
-      real(DP) :: mr2, m, dm, ks, det
-      integer(I4B) :: i, iter
+      class(swiftest_cb),        intent(in)           :: cb !! Swiftest central body object
+      real(DP), dimension(NDIM), intent(in), optional :: dL !! Change of the spin angular momentum, in place of cb%dL
+      real(DP), dimension(NDIM)                       :: w  !! Angular velocity, inertial frame (rad / TU)
+      real(DP), dimension(3,3)  :: pm
+      real(DP), dimension(NDIM) :: lp, e, d, ed, x
+      real(DP)                  :: ks, m, dm, se
+      integer(I4B)              :: iter
 
       w(:) = 0.0_DP
-      mr2 = cb%mass * cb%radius**2
-      if (mr2 <= 0.0_DP) return
+      if (cb%mass * cb%radius**2 <= 0.0_DP) return
       pm = rigid_body_principal_matrix(cb%attitude, cb%principal)
-      L(:) = (cb%L0(:) + cb%dL(:)) / mr2 - cb%core_inertia * cb%core_rot(:) * DEG2RAD
-      a = rigid_body_quat_to_matrix(cb%attitude)
-      se = matmul(a, cb%drift_spin_eq)
+      lp(:) = swiftest_obl_cb_mantle_momentum(cb, dL)
+      lp(:) = matmul(lp, pm)
+      e(:) = cb%rest_spin(:)
       ks = 1.5_DP * cb%drift_kspin
-      ir = 0.0_DP
-      do i = 1, 3
-         ir(i, i) = cb%Ip(i) - cb%core_inertia
-      end do
-      ir = matmul(pm, matmul(ir, transpose(pm)))
-      do i = 1, 3
-         ir(:, i) = ir(:, i) - ks * se(:) * se(i)
-         ir(i, i) = ir(i, i) + ks * dot_product(se, se) / 3
-      end do
-      m = cb%drift_kspin * dot_product(se, se)
-      do iter = 1, 20
-         a = ir
-         do i = 1, 3
-            a(i, i) = a(i, i) + m
-         end do
-         ainv(1,1) = a(2,2)*a(3,3) - a(2,3)*a(3,2); ainv(1,2) = a(1,3)*a(3,2) - a(1,2)*a(3,3)
-         ainv(1,3) = a(1,2)*a(2,3) - a(1,3)*a(2,2); ainv(2,1) = a(2,3)*a(3,1) - a(2,1)*a(3,3)
-         ainv(2,2) = a(1,1)*a(3,3) - a(1,3)*a(3,1); ainv(2,3) = a(1,3)*a(2,1) - a(1,1)*a(2,3)
-         ainv(3,1) = a(2,1)*a(3,2) - a(2,2)*a(3,1); ainv(3,2) = a(1,2)*a(3,1) - a(1,1)*a(3,2)
-         ainv(3,3) = a(1,1)*a(2,2) - a(1,2)*a(2,1)
-         det = a(1,1)*ainv(1,1) + a(1,2)*ainv(2,1) + a(1,3)*ainv(3,1)
-         ainv = ainv / det
-         w = matmul(ainv, L)
-         x = matmul(ainv, w)
+      m = cb%drift_kspin * dot_product(e, e)
+      do iter = 1, ROUNDOFF_MAXITER
+         d(:) = cb%Ip(:) - cb%core_inertia + ks * dot_product(e, e) / 3 + m
+         ed(:) = e(:) / d(:)
+         se = ks / (1 - ks * dot_product(e, ed))
+         w(:) = lp(:) / d(:) + se * dot_product(ed, lp) * ed(:)
+         x(:) = w(:) / d(:) + se * dot_product(ed, w) * ed(:)
          dm = (m - cb%drift_kspin * dot_product(w, w)) / (1 + 2 * cb%drift_kspin * dot_product(w, x))
          m = m - dm
-         if (abs(dm) <= 4 * epsilon(1.0_DP) * maxval(cb%Ip)) exit
+         if (abs(dm) <= ROUNDOFF_TOL * maxval(cb%Ip)) exit
       end do
-      w = matmul(ainv, L) ! (last m step negligible)
+      w(:) = matmul(pm, w)
    end function cb_tisserand_spin
-
-
-   function cb_drift_spin(cb, pm) result(w)
-      !! author: David A. Minton
-      !!
-      !! Angular velocity in the drift frame of a central body whose figure has an instantaneous part, from its spin
-      !! angular momentum, as it turns freely (swiftest_obl_cb_attitude_at, swiftest_figure_drift_frame)
-      implicit none
-      class(swiftest_cb),       intent(in)  :: cb !! Swiftest central body object
-      real(DP), dimension(3,3), intent(out) :: pm !! The drift frame, as columns in the inertial frame
-      real(DP), dimension(NDIM)             :: w  !! Angular velocity in the drift frame (rad / TU)
-      real(DP), dimension(NDIM) :: L, im
-      real(DP)                  :: mr2
-
-      pm = rigid_body_principal_matrix(cb%attitude, cb%drift_principal)
-      w(:) = 0.0_DP
-      mr2 = cb%mass * cb%radius**2
-      if (mr2 <= 0.0_DP) return
-      L(:) = (cb%L0(:) + cb%dL(:)) / mr2 - cb%core_inertia * cb%core_rot(:) * DEG2RAD
-      L(:) = matmul(L, pm)
-      im(:) = cb%drift_Ip(:) - cb%core_inertia
-      im(:) = im(:) + rigid_body_spin_moment(im, L, cb%drift_mu, cb%drift_kspin)
-      w(:) = L(:) / im(:)
-   end function cb_drift_spin
 
 
    pure module function swiftest_obl_cb_attitude_at(self, t) result(q)
@@ -594,7 +628,7 @@ contains
       !! each of which first rotates it to the time of the kick (swiftest_obl_cb_drift_attitude), so this is the drift
       !! of the Lie-Poisson splitting at whatever times an integrator kicks. A fluid core keeps its angular velocity
       !! meanwhile, and the mantle turns freely with the moments Ip - core_inertia (swiftest_spin_rigid_drift). A figure
-      !! with an instantaneous part turns in its drift frame instead (swiftest_figure_drift_frame), with its angular
+      !! with an instantaneous part turns in its drift frame instead (figure_drift_frame), with its angular
       !! momentum.
       implicit none
       ! Arguments
@@ -604,18 +638,14 @@ contains
       real(DP), dimension(4)         :: q    !! Attitude quaternion at t
       ! Internals
       real(DP), dimension(NDIM) :: w
-      real(DP)                  :: mr2
 
       q(:) = self%attitude(:)
       if ((t == self%attitude_t) .or. (.not. self%is_rigid())) return
-      if (self%ldrift) then
-         mr2 = self%mass * self%radius**2
-         if (mr2 > 0.0_DP) then
-            w(:) = (self%L0(:) + self%dL(:)) / mr2 - self%core_inertia * self%core_rot(:) * DEG2RAD
-            call rigid_body_free_flow_momentum(self%drift_Ip - self%core_inertia, self%drift_principal, q, w, &
-                                               t - self%attitude_t, self%drift_mu, self%drift_kspin)
-            return
-         end if
+      if (self%ldrift .and. (self%mass * self%radius**2 > 0.0_DP)) then
+         w(:) = swiftest_obl_cb_mantle_momentum(self)
+         call rigid_body_free_flow_momentum(self%drift_Ip - self%core_inertia, self%drift_principal, q, w, &
+                                            t - self%attitude_t, self%drift_mu, self%drift_kspin)
+         return
       end if
       w(:) = cb_body_spin(self)
       call rigid_body_free_flow_framed(self%Ip - self%core_inertia, self%principal, q, w, t - self%attitude_t)

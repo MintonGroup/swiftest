@@ -442,6 +442,8 @@ contains
    contains
 
       subroutine index_points(ix, nx)
+         !! author: David A. Minton
+         !!
          !! The indices of the points to compute
          integer(I4B), dimension(:), intent(out) :: ix !! Their indices, in the first nx elements
          integer(I4B),               intent(out) :: nx !! Their number
@@ -457,6 +459,8 @@ contains
       end subroutine index_points
 
       subroutine batches(ix, pw, pdw, cmw, smw)
+         !! author: David A. Minton
+         !!
          !! The field at the points, NLANE at a time, the batches spread over the threads of an enclosing parallel region
          integer(I4B), dimension(:),               intent(in)    :: ix  !! Indices of the points
          real(DP),     dimension(NLANE, nlm),      intent(inout) :: pw, pdw !! Work space for the Legendre functions

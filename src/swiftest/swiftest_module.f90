@@ -154,7 +154,7 @@ module swiftest
          !! of the instantaneous response from it to the spin in the middle of the kick (figure_spin_change)
       logical                                    :: lspin_eq = .false.
          !! spin_eq is known: taken with equilibrium, or read on a restart
-      ! The frame in which the body turns freely between its kicks (swiftest_figure_drift_frame): that of the lagging part,
+      ! The frame in which the body turns freely between its kicks (figure_drift_frame): that of the lagging part,
       ! with the instantaneous part's moment about the spin axis added in every direction
       logical                                    :: ldrift = .false.
          !! The figure has an instantaneous part, and the body turns in the drift frame
@@ -462,12 +462,18 @@ module swiftest
          !! (swiftest_figure_setup)
       logical                                     :: ldrift = .false.
          !! Its figure has an instantaneous part, and it turns freely in the drift frame of its figure
-         !! (swiftest_figure_drift_frame), whose moments and frame these are
+         !! (figure_drift_frame), whose moments and frame these are
       real(DP), dimension(NDIM)                   :: drift_Ip = 0.0_DP
+         !! Principal moments per M R^2 of the part of its figure that lags (figure_drift_frame)
       real(DP), dimension(4)                      :: drift_principal = 0.0_DP
+         !! Quaternion of their principal frame in the body frame, zero if they are the same
       real(DP)                                    :: drift_mu = 0.0_DP
+         !! The moment per M R^2 added in every direction to drift_Ip that does not follow the spin
       real(DP)                                    :: drift_kspin = 0.0_DP
-      real(DP), dimension(NDIM)                   :: drift_spin_eq = 0.0_DP
+         !! The moment per M R^2 added in every direction to drift_Ip per square of the spin (rad / TU)
+      real(DP), dimension(NDIM)                   :: rest_spin = 0.0_DP
+         !! The angular velocity its figure's response was last found with, in the principal frame of its tensor, at which
+         !! the part of its tensor that follows the spin was taken (cb_tisserand_spin in swiftest_obl)
       real(DP)                                    :: turn_dt = 0.0_DP
          !! The time the kick that started the step turned it by the angular velocity that its drift leaves out, for which
          !! it turns again at the end of the step, zero when no turn is left (swiftest_obl_kick_cb_spin,
@@ -2227,7 +2233,7 @@ module swiftest
             !! Swiftest central body object
       end subroutine swiftest_obl_set_cb_rot
 
-      module function swiftest_obl_cb_drift_rot(cb) result(w)
+      pure module function swiftest_obl_cb_drift_rot(cb) result(w)
          implicit none
          class(swiftest_cb), intent(in) :: cb
             !! Swiftest central body object
@@ -2235,13 +2241,41 @@ module swiftest
             !! Its angular velocity in its drift, inertial frame (rad / TU)
       end function swiftest_obl_cb_drift_rot
 
-      module function swiftest_obl_cb_instant_rot(cb) result(w)
+      pure module function swiftest_obl_cb_instant_rot(cb) result(w)
          implicit none
          class(swiftest_cb), intent(in) :: cb
             !! Swiftest central body object
          real(DP), dimension(NDIM)      :: w
             !! The angular velocity that its drift leaves out, inertial frame (rad / TU)
       end function swiftest_obl_cb_instant_rot
+
+      pure module function swiftest_obl_cb_spin_at(cb, dL) result(w)
+         implicit none
+         class(swiftest_cb),        intent(in) :: cb
+            !! Swiftest central body object
+         real(DP), dimension(NDIM), intent(in) :: dL
+            !! Change of its spin angular momentum since the start, in place of dL
+         real(DP), dimension(NDIM)             :: w
+            !! Its angular velocity with that change, inertial frame (rad / TU)
+      end function swiftest_obl_cb_spin_at
+
+      pure module function swiftest_obl_cb_mantle_momentum(cb, dL) result(l)
+         implicit none
+         class(swiftest_cb),        intent(in)           :: cb
+            !! Swiftest central body object
+         real(DP), dimension(NDIM), intent(in), optional :: dL
+            !! Change of its spin angular momentum since the start, in place of dL
+         real(DP), dimension(NDIM)                       :: l
+            !! Mantle spin angular momentum / (mass * radius**2), inertial frame (rad / TU)
+      end function swiftest_obl_cb_mantle_momentum
+
+      pure module subroutine swiftest_obl_cb_copy_field(self, src)
+         implicit none
+         class(swiftest_cb), intent(inout) :: self
+            !! Central body that takes the field
+         class(swiftest_cb), intent(in)    :: src
+            !! Central body whose field it takes
+      end subroutine swiftest_obl_cb_copy_field
 
       module subroutine swiftest_obl_cb_turn(cb, dw, h)
          implicit none
@@ -4450,6 +4484,18 @@ module swiftest
          real(DP),                 intent(in),   optional :: tend
             !! Time of rend (required with rend)
       end subroutine swiftest_util_set_beg_end_pl
+
+      pure module function swiftest_util_nsteps(t0, tstop, dt) result(n)
+         implicit none
+         real(DP), intent(in) :: t0
+            !! Time of the grid's origin
+         real(DP), intent(in) :: tstop
+            !! Time to reach
+         real(DP), intent(in) :: dt
+            !! Step
+         integer(I8B)         :: n
+            !! Number of steps
+      end function swiftest_util_nsteps
 
       module function swiftest_util_r_at_pl(self, t) result(r)
          implicit none

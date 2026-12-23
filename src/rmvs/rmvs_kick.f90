@@ -29,14 +29,15 @@ contains
       real(DP),                     intent(in)    :: t
          !! Current time
       ! Internals
-      logical                                   :: lnon_spherical_cb, lextra_force, lgr, lradiation
-      real(DP), dimension(:, :), allocatable    :: rh_original
-      real(DP)                                  :: GMcb_original
-      integer(I4B)                              :: i, ntp, inner_index, iext, k, kend
-      class(rmvs_nbody_system), pointer         :: sys
-      class(rmvs_cb),           pointer         :: cb
-      class(rmvs_pl),           pointer         :: pl, plh
-      real(DP), dimension(:, :), allocatable    :: rfig
+      logical                                      :: lnon_spherical_cb, lextra_force, lgr, lradiation
+      real(DP), dimension(:, :), allocatable       :: rh_original
+      real(DP)                                     :: GMcb_original
+      integer(I4B)                                 :: i, ntp, inner_index, iext, k, kend
+      class(rmvs_nbody_system), pointer            :: sys
+      class(rmvs_cb),           pointer            :: cb
+      class(rmvs_pl),           pointer            :: pl, plh
+      real(DP), dimension(:, :), allocatable, save :: rfig
+         !! Positions of the massive bodies relative to the planet, kept between calls so that a substep does not allocate
 
       if (self%nbody == 0) return
 
@@ -134,7 +135,10 @@ contains
                ! positions relative to it, and the others' at theirs relative to the planet at the time of the kick
                if (param%lrigid_rotation .and. associated(sys%helio)) then
                   call rmvs_parts(sys%helio, pl=plh)
-                  allocate(rfig(NDIM, plh%nbody))
+                  if (allocated(rfig)) then
+                     if (size(rfig, 2) /= plh%nbody) deallocate(rfig)
+                  end if
+                  if (.not. allocated(rfig)) allocate(rfig(NDIM, plh%nbody))
                   do k = 1, plh%nbody
                      rfig(:, k) = plh%inner(kend)%x(:, k) - plh%inner(kend)%x(:, ipleP)
                   end do

@@ -164,7 +164,7 @@ contains
       !! flow (rigid_body_free_flow), the drift of the Lie-Poisson splitting whose kicks are the torques. pl%rot is the
       !! angular velocity in the inertial frame, which the flow takes into the principal frame and back. Bodies without an
       !! attitude are untouched. A figure with an instantaneous part turns in its drift frame instead
-      !! (swiftest_figure_drift_frame), with its angular momentum, and its angular velocity is then that of the angular
+      !! (figure_drift_frame), with its angular momentum, and its angular velocity is then that of the angular
       !! momentum in its whole figure.
       implicit none
       ! Internals
@@ -188,7 +188,8 @@ contains
             end if
             pq = self%figure_principal(pl%id(i))
             a = rigid_body_principal_matrix(pl%attitude(:, i), pq)
-            w = matmul(transpose(a), pl%rot(:, i)) * DEG2RAD
+            w(:) = pl%rot(:, i)
+            w(:) = matmul(w, a) * DEG2RAD
             call rigid_body_free_flow_framed(pl%Ip(:, i), pq, pl%attitude(:, i), w, dt)
             a = rigid_body_principal_matrix(pl%attitude(:, i), pq)
             pl%rot(:, i) = matmul(a, w) * RAD2DEG
@@ -200,6 +201,8 @@ contains
    contains
 
       subroutine drift_with_core(i, fig)
+         !! author: David A. Minton
+         !!
          !! The drift of a body with a figure: with a fluid core, the friction at the core-mantle boundary over half the
          !! step (rigid_body_core_friction), the free rotation of the mantle, whose moments are those of the body less the
          !! core's, while the core keeps its angular velocity, and the friction over the other half. The energy the
@@ -216,7 +219,8 @@ contains
          associate(pl => self%pl)
             Im(:) = pl%Ip(:, i) - fig%core_inertia
             a = rigid_body_principal_matrix(pl%attitude(:, i), fig%principal)
-            w = matmul(pl%rot(:, i), a) * DEG2RAD
+            w(:) = pl%rot(:, i)
+            w(:) = matmul(w, a) * DEG2RAD
             wc = matmul(fig%core_rot(:), a) * DEG2RAD
             if (fig%core_inertia <= 0.0_DP) then
                call mantle_flow(i, fig, Im, w)
@@ -224,7 +228,7 @@ contains
                pl%rot(:, i) = matmul(a, w) * RAD2DEG
                return
             end if
-            ke0 = dot_product(w, Im * w) + fig%core_inertia * dot_product(wc, wc)
+            ke0 = rigid_body_core_energy2(Im, fig%core_inertia, w, wc)
             call rigid_body_core_friction(Im, fig%core_inertia, fig%core_friction, w, wc, dt / 2)
             fig%core_rot(:) = matmul(a, wc) * RAD2DEG
             call mantle_flow(i, fig, Im, w)
@@ -233,7 +237,7 @@ contains
             call rigid_body_core_friction(Im, fig%core_inertia, fig%core_friction, w, wc, dt / 2)
             fig%core_rot(:) = matmul(a, wc) * RAD2DEG
             pl%rot(:, i) = matmul(a, w) * RAD2DEG
-            ke1 = dot_product(w, Im * w) + fig%core_inertia * dot_product(wc, wc)
+            ke1 = rigid_body_core_energy2(Im, fig%core_inertia, w, wc)
             if (self%ledger_id_tides == 0) self%ledger_id_tides = self%get_ledger_id("tides")
             id_tides = self%ledger_id_tides
             if (id_tides > 0) call self%book_ledger(id_tides, dE=0.5_DP * pl%mass(i) * pl%radius(i)**2 * (ke1 - ke0))
@@ -242,9 +246,11 @@ contains
 
 
       subroutine mantle_flow(i, fig, Im, w)
+         !! author: David A. Minton
+         !!
          !! The free rotation over dt of the mantle of body i, with the moments Im and the angular velocity w in the
          !! principal frame of its figure, which it leaves in the principal frame at the new attitude: in that frame, or with
-         !! its angular momentum in the drift frame of a figure with an instantaneous part (swiftest_figure_drift_frame)
+         !! its angular momentum in the drift frame of a figure with an instantaneous part (figure_drift_frame)
          implicit none
          integer(I4B),              intent(in)    :: i   !! Index of the massive body
          type(swiftest_figure),     intent(in)    :: fig !! Its figure

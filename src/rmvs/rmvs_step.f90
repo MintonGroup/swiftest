@@ -494,31 +494,9 @@ contains
                end if
                ! The planetocentric central body carries the field of the heliocentric one for the heliocentric
                ! forces on the test particles (rmvs_kick_getacch_tp). It was copied when the run was set up, so
-               ! the parts that can change since are brought up to date here.
-               if (param%lnon_spherical_cb) then
-                  cbenci%rot(:) = cb%rot(:)
-                  cbenci%j2rp2 = cb%j2rp2
-                  cbenci%j4rp4 = cb%j4rp4
-                  cbenci%radius = cb%radius
-                  if (allocated(cb%c_lm)) cbenci%c_lm = cb%c_lm
-                  ! A central body with an attitude orients its field by it, which rotates freely through the step
-                  ! (swiftest_obl_cb_attitude_at)
-                  if (cb%is_rigid()) then
-                     cbenci%attitude(:) = cb%attitude(:)
-                     cbenci%attitude_t = cb%attitude_t
-                     cbenci%principal(:) = cb%principal(:)
-                     cbenci%Ip(:) = cb%Ip(:)
-                     cbenci%L0(:) = cb%L0(:)
-                     cbenci%dL(:) = cb%dL(:)
-                     cbenci%ldrift = cb%ldrift
-                     cbenci%drift_Ip(:) = cb%drift_Ip(:)
-                     cbenci%drift_mu = cb%drift_mu
-                     cbenci%drift_kspin = cb%drift_kspin
-                     cbenci%drift_spin_eq(:) = cb%drift_spin_eq(:)
-                     cbenci%turn_dt = cb%turn_dt
-                     cbenci%drift_principal(:) = cb%drift_principal(:)
-                  end if
-               end if
+               ! the parts that can change since are brought up to date here, the free rotation of a central body
+               ! with an attitude through the step among them (swiftest_obl_cb_attitude_at).
+               if (param%lnon_spherical_cb) call swiftest_obl_cb_copy_field(cbenci, src=cb)
                ! The test particles feel the figures of the massive bodies in each inner substep (rmvs_kick_getacch_tp)
                planetocen_system%helio => nbody_system
                ! There are inner encounters with this planet...switch to planetocentric coordinates to proceed

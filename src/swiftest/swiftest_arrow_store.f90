@@ -1423,6 +1423,8 @@ contains
    contains
 
       subroutine add_rows(c, id)
+         !! author: David A. Minton
+         !!
          !! Append the rows of one set of coefficients
          implicit none
          real(DP), dimension(:,:,:), intent(in) :: c  !! Coefficients, indexed (m + 1, l + 1, sign index)
@@ -1446,30 +1448,6 @@ contains
    end subroutine write_c_lm_arrow
 
 
-   pure function tensor_six(t) result(v)
-      !! author: David A. Minton
-      !!
-      !! The six components (xx, yy, zz, xy, xz, yz) of a symmetric tensor, as the output files hold it
-      implicit none
-      real(DP), dimension(NDIM, NDIM), intent(in) :: t !! Symmetric tensor
-      real(DP), dimension(6)                      :: v
-
-      v(:) = [t(1, 1), t(2, 2), t(3, 3), t(1, 2), t(1, 3), t(2, 3)]
-   end function tensor_six
-
-
-   pure function tensor_nine(v) result(t)
-      !! author: David A. Minton
-      !!
-      !! The symmetric tensor with the six components (xx, yy, zz, xy, xz, yz) of tensor_six
-      implicit none
-      real(DP), dimension(6), intent(in) :: v !! Components
-      real(DP), dimension(NDIM, NDIM)    :: t
-
-      t = reshape([v(1), v(4), v(5), v(4), v(2), v(6), v(5), v(6), v(3)], [NDIM, NDIM])
-   end function tensor_nine
-
-
    pure function figure_mode_count(nbody_system) result(nmode)
       !! author: David A. Minton
       !!
@@ -1477,7 +1455,7 @@ contains
       !! figures.arrows and of the deformation columns of the frames (#291)
       implicit none
       class(swiftest_nbody_system), intent(in) :: nbody_system !! Swiftest nbody system object
-      integer(I4B)                             :: nmode
+      integer(I4B)                             :: nmode        !! Largest number of modes of any responding figure
       integer(I4B) :: k
 
       nmode = 0
@@ -1503,18 +1481,18 @@ contains
       !! author: David A. Minton
       !!
       !! The deformation of a figure that responds as the frames save it: its equilibrium response E and then each of its
-      !! relaxation modes X_i, six components (tensor_six) apiece, padded with NaN to nmode modes, and last the angular
+      !! relaxation modes X_i, six components (rigid_body_tensor_six) apiece, padded with NaN to nmode modes, and last the angular
       !! velocity E was taken at (spin_eq), which the kicks take the change of its instantaneous part from
       implicit none
       type(swiftest_figure), intent(in) :: fig   !! The figure
       integer(I4B),          intent(in) :: nmode !! Number of modes the columns hold
-      real(DP), dimension(figure_deformation_size(nmode)) :: v
+      real(DP), dimension(figure_deformation_size(nmode)) :: v !! E, the modes X_i, then spin_eq, as the frames save them
       integer(I4B) :: i
 
       v(:) = ieee_value(0.0_DP, IEEE_QUIET_NAN)
-      v(1:6) = tensor_six(fig%equilibrium)
+      v(1:6) = rigid_body_tensor_six(fig%equilibrium)
       do i = 1, size(fig%viscous, 3)
-         v(6 * i + 1:6 * i + 6) = tensor_six(fig%viscous(:, :, i))
+         v(6 * i + 1:6 * i + 6) = rigid_body_tensor_six(fig%viscous(:, :, i))
       end do
       if (fig%lspin_eq) v(size(v) - NDIM + 1:) = fig%spin_eq(:)
    end function figure_deformation
@@ -1534,10 +1512,10 @@ contains
       n = 6 * (size(fig%mode_love) + 1)
       if (size(v) < n) return
       if (any(ieee_is_nan(v(1:n)))) return
-      fig%equilibrium = tensor_nine(v(1:6))
+      fig%equilibrium = rigid_body_tensor_nine(v(1:6))
       fig%lequilibrium = .true.
       do i = 1, size(fig%mode_love)
-         fig%viscous(:, :, i) = tensor_nine(v(6 * i + 1:6 * i + 6))
+         fig%viscous(:, :, i) = rigid_body_tensor_nine(v(6 * i + 1:6 * i + 6))
       end do
       fig%lviscous = .true.
       if (mod(size(v), 6) == NDIM) then
@@ -1584,7 +1562,7 @@ contains
             love_col(1:m, n) = fig%mode_love(:)
             time_col(1:m, n) = fig%mode_time(:)
             yield_col(1:m, n) = fig%mode_yield(:)
-            frozen_col(:, n) = tensor_six(fig%frozen)
+            frozen_col(:, n) = rigid_body_tensor_six(fig%frozen)
             core_col(n) = fig%core_inertia
             kc_col(n) = fig%core_friction
          end associate
@@ -1641,7 +1619,7 @@ contains
       if (.not. lexists) return
       call reader%open(filepath, nbatches, ncols, "read_figures_arrow")
       if (.not. reader%has_col("k2_mode", list_size=nmode)) then
-         write(ERROR_UNIT, *) "Error in figures.arrows: no k2_mode column"
+         write(ERROR_UNIT, '(A)') "Error in figures.arrows: no k2_mode column"
          call base_util_exit(FAILURE, param%display_unit)
       end if
       lcore = reader%has_col("core_inertia")
@@ -1671,19 +1649,19 @@ contains
             if (any(lmode(m + 1:)) .or. any(ieee_is_nan(time_col(1:m, r))) .or. any(love_col(1:m, r) < 0.0_DP) &
                 .or. any(time_col(1:m, r) < 0.0_DP) .or. (ke_col(r) < 0.0_DP) &
                 .or. (.not. (ke_col(r) + sum(love_col(1:m, r)) > 0.0_DP))) then
-               write(ERROR_UNIT, *) "Error in figures.arrows: a figure that responds needs k2_elastic >= 0 and modes " // &
-                                    "with k2_mode >= 0 and relaxation_time >= 0, with a fluid Love number above 0"
+               write(ERROR_UNIT, '(A)') "Error in figures.arrows: a figure that responds needs k2_elastic >= 0 and modes " // &
+                                       "with k2_mode >= 0 and relaxation_time >= 0, with a fluid Love number above 0"
                call base_util_exit(FAILURE, param%display_unit)
             end if
             where (ieee_is_nan(yield_col(1:m, r))) yield_col(1:m, r) = 0.0_DP
             if (any(yield_col(1:m, r) < 0.0_DP) .or. any((yield_col(1:m, r) > 0.0_DP) .and. (time_col(1:m, r) > 0.0_DP))) &
             then
-               write(ERROR_UNIT, *) "Error in figures.arrows: a mode that slips by friction needs friction_yield > 0 and " // &
-                                    "no relaxation_time"
+               write(ERROR_UNIT, '(A)') "Error in figures.arrows: a mode that slips by friction needs friction_yield > 0 and " // &
+                                       "no relaxation_time"
                call base_util_exit(FAILURE, param%display_unit)
             end if
             if ((core_col(r) < 0.0_DP) .or. (kc_col(r) < 0.0_DP)) then
-               write(ERROR_UNIT, *) "Error in figures.arrows: a fluid core needs core_inertia >= 0 and core_friction >= 0"
+               write(ERROR_UNIT, '(A)') "Error in figures.arrows: a fluid core needs core_inertia >= 0 and core_friction >= 0"
                call base_util_exit(FAILURE, param%display_unit)
             end if
             k = 0
@@ -1707,7 +1685,7 @@ contains
                if (allocated(fig%viscous)) deallocate(fig%viscous)
                allocate(fig%viscous(NDIM, NDIM, m), source=0.0_DP)
                fig%lfrozen = .not. any(ieee_is_nan(frozen_col(:, r)))
-               if (fig%lfrozen) fig%frozen = tensor_nine(frozen_col(:, r))
+               if (fig%lfrozen) fig%frozen = rigid_body_tensor_nine(frozen_col(:, r))
                fig%core_inertia = core_col(r)
                fig%core_friction = kc_col(r)
             end associate
