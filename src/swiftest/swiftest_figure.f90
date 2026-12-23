@@ -1865,9 +1865,11 @@ contains
       integer(I4B),                 intent(in) :: i     !! Index of the massive body
       real(DP), dimension(:,:),     intent(in) :: rpert !! Positions of the external perturbers relative to the central body
       real(DP), dimension(NDIM, NDIM)          :: eq
+      integer(I4B) :: k
 
       call pl_raisers(self, i, rpert, work_d, work_gsrc)
-      associate(pl => self%pl, fig => self%figures(self%figure_index(self%pl%id(i))))
+      k = self%figure_index(self%pl%id(i))
+      associate(pl => self%pl, fig => self%figures(k))
          eq = equilibrium_tensor(rigid_body_quat_to_matrix(pl%attitude(:, i)), pl%rot(:, i) * DEG2RAD, pl%Gmass(i), &
                                  pl%radius(i), fig%k2_fluid, work_d, work_gsrc)
       end associate
