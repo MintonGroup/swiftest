@@ -30,12 +30,16 @@ contains
       real(DP),                   intent(in)    :: dt
          !! Current stepsiz
       ! Internals
-      logical :: lencounter, lfirstpl
+      integer(I4B), parameter               :: NSTACK_TP = 1024
+      integer(I4B)                          :: j
+      logical                               :: lencounter, lfirstpl, lfirsttp, lnonenc
+      logical, dimension(NSTACK_TP)         :: lneed_ah_s, lmask_s
+      logical, dimension(:),   allocatable  :: lneed_ah_h, lmask_h
       real(DP), dimension(:,:), allocatable :: rbeg, rend, vbeg
-      real(DP) :: phase0, phase1, t0, t1
-      class(rmvs_cb), pointer :: cb
-      class(rmvs_pl), pointer :: pl
-      class(rmvs_tp), pointer :: tp
+      real(DP)                              :: phase0, phase1, t0, t1
+      class(rmvs_cb), pointer               :: cb
+      class(rmvs_pl), pointer               :: pl
+      class(rmvs_tp), pointer               :: tp
 
       if ((self%tp%nbody == 0) .or. (self%pl%nbody == 0)) then
          call whm_step_orbits(self, param, t, dt)
@@ -56,29 +60,19 @@ contains
                t0 = cb%rotphase_t
                t1 = cb%rotphase_end_t
                lfirstpl = pl%lfirst
+               lfirsttp = tp%lfirst
                pl%outer(0)%x(:, 1:npl) = rbeg(:, 1:npl)
                pl%outer(0)%v(:, 1:npl) = vbeg(:, 1:npl)
                call pl%step(nbody_system, param, t, dt)
                pl%outer(NTENC)%x(:, 1:npl) = pl%rh(:, 1:npl)
                pl%outer(NTENC)%v(:, 1:npl) = pl%vh(:, 1:npl)
                call rmvs_interp_out(nbody_system, cb, pl, dt)
-               call rmvs_step_out(nbody_system, param, t, dt, phase0, phase1)
-               cb%rotphase = phase0
-               cb%rotphase_end = phase1
-               cb%rotphase_t = t0
-               cb%rotphase_end_t = t1
-               tp%lmask(1:ntp) = .not. tp%lmask(1:ntp)
-               ! The test particles that had no encounter take the whole step at once, so the planet positions
-               ! and the central body's non-spherical reflex must be those of the start and end of the step,
-               ! not of the last outer substep that rmvs_step_out left behind.
-               allocate(rend, source=pl%outer(NTENC)%x)
-               call pl%set_beg_end(rbeg = rbeg, rend = rend, tbeg = t, tend = t + dt)
-               if (param%lnon_spherical_cb) call rmvs_set_cb_reflex(cb, pl, pl%rbeg, pl%rend, t, t + dt)
-               tp%lfirst = .true.
-               call tp%step(nbody_system, param, t, dt)
-               tp%lmask(1:ntp) = .true.
-               pl%lfirst = lfirstpl
-               tp%lfirst = .true.
+               if (ntp <= NSTACK_TP) then
+                  call finish_encounter_step(lneed_ah_s, lmask_s)
+               else
+                  allocate(lneed_ah_h(ntp), lmask_h(ntp))
+                  call finish_encounter_step(lneed_ah_h, lmask_h)
+               end if
             else
                call whm_step_orbits(nbody_system, param, t, dt)
             end if
@@ -86,6 +80,58 @@ contains
       end if
 
       return
+
+   contains
+
+      subroutine finish_encounter_step(lneed_ah, lmask)
+         implicit none
+         logical, dimension(:), intent(inout) :: lneed_ah, lmask
+         logical                              :: lneed_refresh
+         integer(I4B)                         :: ntp_loc
+
+         ntp_loc = tp%nbody
+         call rmvs_step_out(self, param, t, dt, phase0, phase1, lneed_ah)
+         cb%rotphase = phase0
+         cb%rotphase_end = phase1
+         cb%rotphase_t = t0
+         cb%rotphase_end_t = t1
+         lnonenc = .false.
+         lneed_refresh = .false.
+         do j = 1, ntp_loc
+            lmask(j) = (.not. tp%lmask(j)) .and. (.not. tp%ldiscard(j))
+            tp%lmask(j) = lmask(j)
+            if (lmask(j)) lnonenc = .true.
+            if (lneed_ah(j) .and. (.not. tp%ldiscard(j))) lneed_refresh = .true.
+         end do
+         ! The test particles that had no encounter take the whole step at once, so the planet positions
+         ! and the central body's non-spherical reflex must be those of the start and end of the step,
+         ! not of the last outer substep that rmvs_step_out left behind.
+         allocate(rend, source=pl%outer(NTENC)%x)
+         call pl%set_beg_end(rbeg = rbeg, rend = rend, tbeg = t, tend = t + dt)
+         if (param%lnon_spherical_cb) call rmvs_set_cb_reflex(cb, pl, pl%rbeg, pl%rend, t, t + dt)
+         if (lnonenc) then
+            tp%lfirst = lfirsttp
+            call tp%step(self, param, t, dt)
+         else
+            tp%lfirst = .false.
+         end if
+         if (lneed_refresh) then
+            do j = 1, ntp_loc
+               if (lneed_ah(j) .and. (.not. tp%ldiscard(j))) then
+                  tp%lmask(j) = .true.
+                  tp%ah(:, j) = 0.0_DP
+               else
+                  tp%lmask(j) = .false.
+               end if
+            end do
+            call tp%accel(self, param, t + dt)
+         end if
+         do j = 1, ntp_loc
+            tp%lmask(j) = .not. tp%ldiscard(j)
+         end do
+         pl%lfirst = lfirstpl
+      end subroutine finish_encounter_step
+
    end subroutine rmvs_step_orbits
 
 
@@ -158,50 +204,80 @@ contains
       real(DP),                   intent(in)    :: dt
          !! Step size
       ! Internals
-      integer(I4B)                              :: outer_index
+      integer(I4B), parameter                   :: NSTACK = 64
       real(DP)                                  :: frac, dntenc
-      real(DP),     dimension(:,:), allocatable :: xtmp, vtmp
-      real(DP),     dimension(:),   allocatable :: GMcb, dto
-      integer(I4B), dimension(:),   allocatable :: iflag
-      logical,      dimension(:),   allocatable :: lfailed
+      real(DP),     dimension(NSTACK)           :: GMcb_s, dto_s, x_s, y_s, z_s, vx_s, vy_s, vz_s
+      integer(I4B), dimension(NSTACK)           :: iflag_s
+      logical,      dimension(NSTACK)           :: lfailed_s
+      real(DP),     dimension(:),   allocatable :: GMcb_h, dto_h, x_h, y_h, z_h, vx_h, vy_h, vz_h
+      integer(I4B), dimension(:),   allocatable :: iflag_h
+      logical,      dimension(:),   allocatable :: lfailed_h
 
       dntenc = real(NTENC, kind=DP)
       associate (npl => pl%nbody)
-         allocate(xtmp, mold = pl%rh)
-         allocate(vtmp, mold = pl%vh)
-         allocate(GMcb(npl))
-         allocate(dto(npl))
-         allocate(iflag(npl))
-         allocate(lfailed(npl), source=.false.)
-         dto(1:npl) = dt / dntenc
-         GMcb(1:npl) = cb%Gmass
-         xtmp(:, 1:npl) = pl%outer(0)%x(:, 1:npl)
-         vtmp(:, 1:npl) = pl%outer(0)%v(:, 1:npl)
-         do outer_index = 1, NTENC - 1
-            call swiftest_drift_one(GMcb(1:npl), xtmp(1, 1:npl), xtmp(2, 1:npl), xtmp(3, 1:npl), &
-                                        vtmp(1, 1:npl), vtmp(2, 1:npl), vtmp(3, 1:npl), &
-                                        dto(1:npl), iflag(1:npl))
-            where (iflag(1:npl) /= 0) lfailed(1:npl) = .true.
-            frac = 1.0_DP - outer_index / dntenc
-            pl%outer(outer_index)%x(:, 1:npl) = frac * xtmp(:, 1:npl)
-            pl%outer(outer_index)%v(:, 1:npl) = frac * vtmp(:, 1:npl)
-         end do
-         xtmp(:, 1:npl) = pl%outer(NTENC)%x(:, 1:npl)
-         vtmp(:, 1:npl) = pl%outer(NTENC)%v(:, 1:npl)
-         do outer_index = NTENC - 1, 1, -1
-            call swiftest_drift_one(GMcb(1:npl), xtmp(1, 1:npl), xtmp(2, 1:npl), xtmp(3, 1:npl), &
-                                        vtmp(1, 1:npl), vtmp(2, 1:npl), vtmp(3, 1:npl), &
-                                       -dto(1:npl), iflag(1:npl))
-            where (iflag(1:npl) /= 0) lfailed(1:npl) = .true.
-            frac = outer_index / dntenc
-            pl%outer(outer_index)%x(:, 1:npl) = pl%outer(outer_index)%x(:, 1:npl) + frac * xtmp(:, 1:npl)
-            pl%outer(outer_index)%v(:, 1:npl) = pl%outer(outer_index)%v(:, 1:npl) + frac * vtmp(:, 1:npl)
-         end do
-         ! A body whose drift fails is discarded, as in the main drift (see swiftest_drift_discard_errors)
-         if (any(lfailed(1:npl))) call swiftest_drift_discard_errors(pl, nbody_system, merge(1, 0, lfailed(1:npl)))
+         if (npl == 0) return
+         if (npl <= NSTACK) then
+            call interp_out_vec(GMcb_s, dto_s, x_s, y_s, z_s, vx_s, vy_s, vz_s, iflag_s, lfailed_s)
+         else
+            allocate(GMcb_h(npl), dto_h(npl), x_h(npl), y_h(npl), z_h(npl), vx_h(npl), vy_h(npl), vz_h(npl), &
+                     iflag_h(npl), lfailed_h(npl))
+            call interp_out_vec(GMcb_h, dto_h, x_h, y_h, z_h, vx_h, vy_h, vz_h, iflag_h, lfailed_h)
+         end if
       end associate
 
       return
+
+   contains
+
+      subroutine interp_out_vec(GMcb, dto, x, y, z, vx, vy, vz, iflag, lfailed)
+         implicit none
+         real(DP),     dimension(:), contiguous, intent(inout) :: GMcb, dto, x, y, z, vx, vy, vz
+         integer(I4B), dimension(:), contiguous, intent(inout) :: iflag
+         logical,      dimension(:), contiguous, intent(inout) :: lfailed
+         integer(I4B) :: i, outer_index, n
+
+         n = pl%nbody
+         dto(1:n) = dt / dntenc
+         GMcb(1:n) = cb%Gmass
+         lfailed(1:n) = .false.
+         do i = 1, n
+            x(i)  = pl%outer(0)%x(1, i); y(i)  = pl%outer(0)%x(2, i); z(i)  = pl%outer(0)%x(3, i)
+            vx(i) = pl%outer(0)%v(1, i); vy(i) = pl%outer(0)%v(2, i); vz(i) = pl%outer(0)%v(3, i)
+         end do
+         do outer_index = 1, NTENC - 1
+            call swiftest_drift_kepler_vec(n, GMcb, x, y, z, vx, vy, vz, dto, iflag)
+            frac = 1.0_DP - outer_index / dntenc
+            do i = 1, n
+               if (iflag(i) /= 0) lfailed(i) = .true.
+               pl%outer(outer_index)%x(1, i) = frac * x(i)
+               pl%outer(outer_index)%x(2, i) = frac * y(i)
+               pl%outer(outer_index)%x(3, i) = frac * z(i)
+               pl%outer(outer_index)%v(1, i) = frac * vx(i)
+               pl%outer(outer_index)%v(2, i) = frac * vy(i)
+               pl%outer(outer_index)%v(3, i) = frac * vz(i)
+            end do
+         end do
+         dto(1:n) = -dto(1:n)
+         do i = 1, n
+            x(i)  = pl%outer(NTENC)%x(1, i); y(i)  = pl%outer(NTENC)%x(2, i); z(i)  = pl%outer(NTENC)%x(3, i)
+            vx(i) = pl%outer(NTENC)%v(1, i); vy(i) = pl%outer(NTENC)%v(2, i); vz(i) = pl%outer(NTENC)%v(3, i)
+         end do
+         do outer_index = NTENC - 1, 1, -1
+            call swiftest_drift_kepler_vec(n, GMcb, x, y, z, vx, vy, vz, dto, iflag)
+            frac = outer_index / dntenc
+            do i = 1, n
+               if (iflag(i) /= 0) lfailed(i) = .true.
+               pl%outer(outer_index)%x(1, i) = pl%outer(outer_index)%x(1, i) + frac * x(i)
+               pl%outer(outer_index)%x(2, i) = pl%outer(outer_index)%x(2, i) + frac * y(i)
+               pl%outer(outer_index)%x(3, i) = pl%outer(outer_index)%x(3, i) + frac * z(i)
+               pl%outer(outer_index)%v(1, i) = pl%outer(outer_index)%v(1, i) + frac * vx(i)
+               pl%outer(outer_index)%v(2, i) = pl%outer(outer_index)%v(2, i) + frac * vy(i)
+               pl%outer(outer_index)%v(3, i) = pl%outer(outer_index)%v(3, i) + frac * vz(i)
+            end do
+         end do
+         ! A body whose drift fails is discarded, as in the main drift (see swiftest_drift_discard_errors)
+         if (any(lfailed(1:n))) call swiftest_drift_discard_errors(pl, nbody_system, merge(1, 0, lfailed(1:n)))
+      end subroutine interp_out_vec
    end subroutine rmvs_interp_out
 
 
@@ -220,7 +296,7 @@ contains
    end function rmvs_phase
 
 
-   subroutine rmvs_step_out(nbody_system, param, t, dt, phase0, phase1)
+   subroutine rmvs_step_out(nbody_system, param, t, dt, phase0, phase1, lneed_ah)
       !! author: David A. Minton
       !!
       !! Step ACTIVE test particles ahead in the outer encounter region, setting up and calling the inner region
@@ -242,6 +318,8 @@ contains
          !! Rotation phase of the central body at the start of the step (degrees)
       real(DP),                   intent(in)    :: phase1
          !! Rotation phase of the central body at the end of the step (degrees)
+      logical, dimension(:),      intent(out)   :: lneed_ah
+         !! Logical flags indicating test particles that finished the final outer substep in an inner encounter
       ! Internals
       integer(I4B)                              :: outer_index, j
       real(DP)                                  :: dto, outer_time
@@ -252,6 +330,7 @@ contains
 
       call rmvs_parts(nbody_system, cb=cb, pl=pl, tp=tp)
       associate(npl => pl%nbody, ntp => tp%nbody)
+         lneed_ah(1:ntp) = .false.
          dto = dt / NTENC
          where(tp%plencP(1:ntp) == 0)
             tp%lmask(1:ntp) = .false.
@@ -295,10 +374,15 @@ contains
             else
                call tp%step(nbody_system, param, outer_time, dto)
             end if
+            if (outer_index == NTENC) then
+               do j = 1, ntp
+                  lneed_ah(j) = (tp%plencP(j) /= 0) .and. (.not. tp%lmask(j))
+               end do
+            end if
             do j = 1, npl
                if (pl%nenc(j) == 0) cycle
                tp%lfirst = .true.
-               where((tp%plencP(1:ntp) == j) .and. (.not.tp%lmask(1:ntp)))
+               where((tp%plencP(1:ntp) == j) .and. (.not.tp%lmask(1:ntp)) .and. (.not.tp%ldiscard(1:ntp)))
                   tp%lmask(1:ntp) = .true.
                end where
             end do
@@ -332,18 +416,22 @@ contains
       real(DP),                   intent(in)    :: phase0
          !! Rotation phase of the central body at the start of the whole step (degrees)
       ! Internals
-      integer(I4B)                              :: inner_index
+      integer(I4B), parameter                   :: NSTACK = 64
       real(DP)                                  :: frac, dntphenc, rotphase_saved, rotphase_end_saved, tk
       real(DP)                                  :: rotphase_t_saved, rotphase_end_t_saved
-      real(DP),     dimension(:,:), allocatable :: xtmp, vtmp, rh_original, ah_original
-      real(DP),     dimension(:),   allocatable :: GMcb, dti
-      integer(I4B), dimension(:),   allocatable :: iflag
-      logical,      dimension(:),   allocatable :: lfailed
+      real(DP),     dimension(NSTACK)           :: GMcb_s, dti_s, x_s, y_s, z_s, vx_s, vy_s, vz_s
+      integer(I4B), dimension(NSTACK)           :: iflag_s
+      logical,      dimension(NSTACK)           :: lfailed_s
+      real(DP),     dimension(:),   allocatable :: GMcb_h, dti_h, x_h, y_h, z_h, vx_h, vy_h, vz_h
+      integer(I4B), dimension(:),   allocatable :: iflag_h
+      logical,      dimension(:),   allocatable :: lfailed_h
+      real(DP),     dimension(:,:), allocatable :: rh_original, ah_original
       class(rmvs_cb), pointer                   :: cb
       class(rmvs_pl), pointer                   :: pl
 
       call rmvs_parts(nbody_system, cb=cb, pl=pl)
       associate (npl => pl%nbody)
+         if (npl == 0) return
          dntphenc = real(NTPHENC, kind=DP)
          ! The central body's field on the planets is evaluated at the rotation phase of each inner substep
          rotphase_saved = cb%rotphase
@@ -357,70 +445,13 @@ contains
          pl%inner(NTPHENC)%x(:, 1:npl) = pl%outer(outer_index)%x(:, 1:npl)
          pl%inner(NTPHENC)%v(:, 1:npl) = pl%outer(outer_index)%v(:, 1:npl)
 
-         allocate(xtmp, mold=pl%rh)
-         allocate(vtmp, mold=pl%vh)
-         allocate(GMcb(npl))
-         allocate(dti(npl))
-         allocate(iflag(npl))
-         allocate(lfailed(npl), source=.false.)
-         dti(1:npl) = dt / dntphenc
-         GMcb(1:npl) = cb%Gmass
-         xtmp(:, 1:npl) = pl%inner(0)%x(:, 1:npl)
-         vtmp(:, 1:npl) = pl%inner(0)%v(:, 1:npl)
-
-         if (param%lnon_spherical_cb) then
-            allocate(rh_original, source=pl%rh)
-            allocate(ah_original, source=pl%ah)
-            pl%rh(:, 1:npl) = xtmp(:, 1:npl) ! Temporarily replace heliocentric position with inner substep values to calculate the
-                                             ! oblateness terms
+         if (npl <= NSTACK) then
+            call interp_in_vec(GMcb_s, dti_s, x_s, y_s, z_s, vx_s, vy_s, vz_s, iflag_s, lfailed_s)
+         else
+            allocate(GMcb_h(npl), dti_h(npl), x_h(npl), y_h(npl), z_h(npl), vx_h(npl), vy_h(npl), vz_h(npl), &
+                     iflag_h(npl), lfailed_h(npl))
+            call interp_in_vec(GMcb_h, dti_h, x_h, y_h, z_h, vx_h, vy_h, vz_h, iflag_h, lfailed_h)
          end if
-         if (param%lnon_spherical_cb) then
-            call set_inner_phase(0)
-            call pl%accel_non_spherical_cb(nbody_system, tk)
-            pl%inner(0)%aobl(:, 1:npl) = pl%aobl(:, 1:npl) ! Save the oblateness acceleration on the planet for this substep
-         end if
-
-         do inner_index = 1, NTPHENC - 1
-            call swiftest_drift_one(GMcb(1:npl), xtmp(1, 1:npl), xtmp(2, 1:npl), xtmp(3, 1:npl), &
-                                        vtmp(1, 1:npl), vtmp(2, 1:npl), vtmp(3, 1:npl), &
-                                        dti(1:npl), iflag(1:npl))
-            where (iflag(1:npl) /= 0) lfailed(1:npl) = .true.
-            frac = 1.0_DP - inner_index / dntphenc
-            pl%inner(inner_index)%x(:, 1:npl) = frac * xtmp(:, 1:npl)
-            pl%inner(inner_index)%v(:, 1:npl) = frac * vtmp(:, 1:npl)
-         end do
-
-         xtmp(:, 1:npl) = pl%inner(NTPHENC)%x(:, 1:npl)
-         vtmp(:, 1:npl) = pl%inner(NTPHENC)%v(:, 1:npl)
-
-         do inner_index = NTPHENC - 1, 1, -1
-            call swiftest_drift_one(GMcb(1:npl), xtmp(1, 1:npl), xtmp(2, 1:npl), xtmp(3, 1:npl), &
-                                        vtmp(1, 1:npl), vtmp(2, 1:npl), vtmp(3, 1:npl), &
-                                        -dti(1:npl), iflag(1:npl))
-            where (iflag(1:npl) /= 0) lfailed(1:npl) = .true.
-            frac = inner_index / dntphenc
-            pl%inner(inner_index)%x(:, 1:npl) = pl%inner(inner_index)%x(:, 1:npl) + frac * xtmp(:, 1:npl)
-            pl%inner(inner_index)%v(:, 1:npl) = pl%inner(inner_index)%v(:, 1:npl) + frac * vtmp(:, 1:npl)
-
-            if (param%lnon_spherical_cb) then
-               pl%rh(:, 1:npl) = pl%inner(inner_index)%x(:, 1:npl)
-               call set_inner_phase(inner_index)
-               call pl%accel_non_spherical_cb(nbody_system, tk)
-               pl%inner(inner_index)%aobl(:, 1:npl) = pl%aobl(:, 1:npl)
-            end if
-         end do
-         if (param%lnon_spherical_cb) then
-            ! Calculate the final value of oblateness accelerations at the final inner substep
-            pl%rh(:, 1:npl) = pl%inner(NTPHENC)%x(:, 1:npl)
-            call set_inner_phase(NTPHENC)
-            call pl%accel_non_spherical_cb(nbody_system, tk)
-            pl%inner(NTPHENC)%aobl(:, 1:npl) = pl%aobl(:, 1:npl)
-         end if
-         ! Put the planet positions and accelerations back into place
-         if (allocated(rh_original)) call move_alloc(rh_original, pl%rh)
-         if (allocated(ah_original)) call move_alloc(ah_original, pl%ah)
-         ! A body whose drift fails is discarded, as in the main drift (see swiftest_drift_discard_errors)
-         if (any(lfailed(1:npl))) call swiftest_drift_discard_errors(pl, nbody_system, merge(1, 0, lfailed(1:npl)))
          cb%rotphase = rotphase_saved
          cb%rotphase_end = rotphase_end_saved
          cb%rotphase_t = rotphase_t_saved
@@ -429,6 +460,86 @@ contains
       return
 
    contains
+
+      subroutine interp_in_vec(GMcb, dti, x, y, z, vx, vy, vz, iflag, lfailed)
+         implicit none
+         real(DP),     dimension(:), contiguous, intent(inout) :: GMcb, dti, x, y, z, vx, vy, vz
+         integer(I4B), dimension(:), contiguous, intent(inout) :: iflag
+         logical,      dimension(:), contiguous, intent(inout) :: lfailed
+         integer(I4B) :: i, inner_index, n
+
+         n = pl%nbody
+         dti(1:n) = dt / dntphenc
+         GMcb(1:n) = cb%Gmass
+         lfailed(1:n) = .false.
+         do i = 1, n
+            x(i)  = pl%inner(0)%x(1, i); y(i)  = pl%inner(0)%x(2, i); z(i)  = pl%inner(0)%x(3, i)
+            vx(i) = pl%inner(0)%v(1, i); vy(i) = pl%inner(0)%v(2, i); vz(i) = pl%inner(0)%v(3, i)
+         end do
+
+         if (param%lnon_spherical_cb) then
+            allocate(rh_original, source=pl%rh)
+            allocate(ah_original, source=pl%ah)
+            pl%rh(:, 1:n) = pl%inner(0)%x(:, 1:n) ! Temporarily replace heliocentric position with inner substep values to
+                                                  ! calculate the oblateness terms
+            call set_inner_phase(0)
+            call pl%accel_non_spherical_cb(nbody_system, tk)
+            pl%inner(0)%aobl(:, 1:n) = pl%aobl(:, 1:n) ! Save the oblateness acceleration on the planet for this substep
+         end if
+
+         do inner_index = 1, NTPHENC - 1
+            call swiftest_drift_kepler_vec(n, GMcb, x, y, z, vx, vy, vz, dti, iflag)
+            frac = 1.0_DP - inner_index / dntphenc
+            do i = 1, n
+               if (iflag(i) /= 0) lfailed(i) = .true.
+               pl%inner(inner_index)%x(1, i) = frac * x(i)
+               pl%inner(inner_index)%x(2, i) = frac * y(i)
+               pl%inner(inner_index)%x(3, i) = frac * z(i)
+               pl%inner(inner_index)%v(1, i) = frac * vx(i)
+               pl%inner(inner_index)%v(2, i) = frac * vy(i)
+               pl%inner(inner_index)%v(3, i) = frac * vz(i)
+            end do
+         end do
+
+         dti(1:n) = -dti(1:n)
+         do i = 1, n
+            x(i)  = pl%inner(NTPHENC)%x(1, i); y(i)  = pl%inner(NTPHENC)%x(2, i); z(i)  = pl%inner(NTPHENC)%x(3, i)
+            vx(i) = pl%inner(NTPHENC)%v(1, i); vy(i) = pl%inner(NTPHENC)%v(2, i); vz(i) = pl%inner(NTPHENC)%v(3, i)
+         end do
+
+         do inner_index = NTPHENC - 1, 1, -1
+            call swiftest_drift_kepler_vec(n, GMcb, x, y, z, vx, vy, vz, dti, iflag)
+            frac = inner_index / dntphenc
+            do i = 1, n
+               if (iflag(i) /= 0) lfailed(i) = .true.
+               pl%inner(inner_index)%x(1, i) = pl%inner(inner_index)%x(1, i) + frac * x(i)
+               pl%inner(inner_index)%x(2, i) = pl%inner(inner_index)%x(2, i) + frac * y(i)
+               pl%inner(inner_index)%x(3, i) = pl%inner(inner_index)%x(3, i) + frac * z(i)
+               pl%inner(inner_index)%v(1, i) = pl%inner(inner_index)%v(1, i) + frac * vx(i)
+               pl%inner(inner_index)%v(2, i) = pl%inner(inner_index)%v(2, i) + frac * vy(i)
+               pl%inner(inner_index)%v(3, i) = pl%inner(inner_index)%v(3, i) + frac * vz(i)
+            end do
+
+            if (param%lnon_spherical_cb) then
+               pl%rh(:, 1:n) = pl%inner(inner_index)%x(:, 1:n)
+               call set_inner_phase(inner_index)
+               call pl%accel_non_spherical_cb(nbody_system, tk)
+               pl%inner(inner_index)%aobl(:, 1:n) = pl%aobl(:, 1:n)
+            end if
+         end do
+         if (param%lnon_spherical_cb) then
+            ! Calculate the final value of oblateness accelerations at the final inner substep
+            pl%rh(:, 1:n) = pl%inner(NTPHENC)%x(:, 1:n)
+            call set_inner_phase(NTPHENC)
+            call pl%accel_non_spherical_cb(nbody_system, tk)
+            pl%inner(NTPHENC)%aobl(:, 1:n) = pl%aobl(:, 1:n)
+         end if
+         ! Put the planet positions and accelerations back into place
+         if (allocated(rh_original)) call move_alloc(rh_original, pl%rh)
+         if (allocated(ah_original)) call move_alloc(ah_original, pl%ah)
+         ! A body whose drift fails is discarded, as in the main drift (see swiftest_drift_discard_errors)
+         if (any(lfailed(1:n))) call swiftest_drift_discard_errors(pl, nbody_system, merge(1, 0, lfailed(1:n)))
+      end subroutine interp_in_vec
 
       subroutine set_inner_phase(k)
          !! Set the time tk of inner substep k, and the central body's rotation phase there

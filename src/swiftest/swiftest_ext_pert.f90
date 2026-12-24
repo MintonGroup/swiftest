@@ -1510,7 +1510,6 @@ contains
          call swiftest_io_check_backward(cp, unit)
          if (cp%ltides) call swiftest_tides_validate(child%nbody_system, cp)
          child%nbody_system%t = cp%tgrid + cp%iloop * cp%dt
-         ! The external perturber simulation has no perturbers of its own, so its figures that respond start now
 
          if (cp%lext_pert) then
             allocate(child%outer)

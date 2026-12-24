@@ -30,7 +30,7 @@ contains
          !! Current stepsize
 
       associate(nbody_system => self, cb => self%cb, pl => self%pl, tp => self%tp)
-         tp%lfirst = pl%lfirst
+         tp%lfirst = tp%lfirst .or. pl%lfirst
          ! The kicks at the start of the step see the central body's rotation phase at t, and those at its end the phase at
          ! t + dt, which swiftest_step_system has set (see swiftest_drift_cb_rotphase_at)
          call pl%step(nbody_system, param, t, dt)

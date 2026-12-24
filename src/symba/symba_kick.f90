@@ -153,7 +153,308 @@ contains
    end subroutine symba_kick_getacch_tp
 
 
-   module subroutine symba_kick_list_plpl(self, nbody_system, dt, irec, sgn, sub)
+   module subroutine symba_kick_vb_pl(self, nbody_system, param, t, dt, lbeg)
+      !! author: David A. Minton
+      !!
+      !! Kick barycentric velocities of massive bodies in SyMBA, reusing full end-of-step accelerations from the previous step
+      !! on the opening kick and saving/restoring encounter-pair accelerations on the closing kick so the cached ah remains
+      !! exact across both encounter and non-encounter steps.
+      implicit none
+      ! Arguments
+      class(symba_pl),              intent(inout) :: self
+         !! SyMBA massive body object
+      class(swiftest_nbody_system), target, intent(inout) :: nbody_system
+         !! Swiftest nbody system object
+      class(swiftest_parameters),   intent(inout) :: param
+         !! Current run configuration parameters
+      real(DP),                     intent(in)    :: t
+         !! Current time
+      real(DP),                     intent(in)    :: dt
+         !! Stepsize
+      logical,                      intent(in)    :: lbeg
+         !! Logical flag indicating whether this is the beginning of the half step or not
+      ! Internals
+      integer(I4B), parameter :: NSMALL = 64
+      integer(I4B) :: i, j, npl
+      integer(I8B) :: k, nenc
+      real(DP)     :: rx, ry, rz, rji2, rlim, rlim2, irij3, faci, facj
+      real(DP), dimension(NDIM, NSMALL) :: save_i_s, save_j_s
+      logical,  dimension(NSMALL)       :: lsub_s
+      real(DP), dimension(:,:), allocatable :: save_i_h, save_j_h
+      logical,  dimension(:),   allocatable :: lsub_h
+      class(symba_nbody_system), pointer :: sys
+
+      if (self%nbody == 0) return
+
+      call symba_parts(nbody_system, sys=sys)
+      associate(pl => self, npl_a => self%nbody, plpl_encounter => sys%plpl_encounter)
+         npl = npl_a
+         if (lbeg) then
+            call pl%set_beg_end(rbeg = pl%rh, tbeg = t)
+            if (pl%lfirst .or. swiftest_obl_spin_turns(sys, param)) then
+               do i = 1, npl
+                  pl%ah(1, i) = 0.0_DP
+                  pl%ah(2, i) = 0.0_DP
+                  pl%ah(3, i) = 0.0_DP
+               end do
+               call helio_kick_getacch_pl(pl, sys, param, t)
+               pl%lfirst = .false.
+            end if
+         else
+            call pl%set_beg_end(rend = pl%rh, tend = t)
+            do i = 1, npl
+               pl%ah(1, i) = 0.0_DP
+               pl%ah(2, i) = 0.0_DP
+               pl%ah(3, i) = 0.0_DP
+            end do
+            call helio_kick_getacch_pl(pl, sys, param, t)
+         end if
+
+         if (param%lnon_spherical_cb) call swiftest_obl_kick_cb_spin(sys, param, t, dt, merge(1, 2, lbeg), &
+                                                                     lreflex=.false., ltp=.false., lext=.false.)
+
+         nenc = plpl_encounter%nenc
+         if (nenc > 0_I8B) then
+            if (lbeg) then
+               call apply_enc_sub(lsub_s, save_i_s, save_j_s, .false.)
+            else if (nenc <= int(NSMALL, kind=I8B)) then
+               call apply_enc_sub(lsub_s, save_i_s, save_j_s, .true.)
+            else
+               allocate(save_i_h(NDIM, nenc), save_j_h(NDIM, nenc), lsub_h(nenc))
+               call apply_enc_sub(lsub_h, save_i_h, save_j_h, .true.)
+            end if
+         end if
+
+         do i = 1, npl
+            if (pl%lmask(i)) then
+               pl%vb(1, i) = pl%vb(1, i) + pl%ah(1, i) * dt
+               pl%vb(2, i) = pl%vb(2, i) + pl%ah(2, i) * dt
+               pl%vb(3, i) = pl%vb(3, i) + pl%ah(3, i) * dt
+            end if
+         end do
+         if (param%lenergy .and. allocated(sys%ledger_accel)) then
+            call sys%book_ledger_kick(pl, pl%vb, dt, lbarycentric=.true.)
+         end if
+
+         if ((nenc > 0_I8B) .and. (.not. lbeg)) then
+            if (nenc <= int(NSMALL, kind=I8B)) then
+               call restore_enc_sub(lsub_s, save_i_s, save_j_s)
+            else
+               call restore_enc_sub(lsub_h, save_i_h, save_j_h)
+            end if
+         end if
+      end associate
+
+      return
+
+   contains
+
+      subroutine apply_enc_sub(lsub, save_i, save_j, lsave)
+         implicit none
+         logical,  dimension(*),       intent(out) :: lsub
+         real(DP), dimension(NDIM, *), intent(out) :: save_i, save_j
+         logical,                      intent(in)  :: lsave
+         associate(pl => self, plpl_encounter => sys%plpl_encounter)
+            do k = 1_I8B, nenc
+               i = plpl_encounter%index1(k)
+               j = plpl_encounter%index2(k)
+               if (.not. swiftest_util_pair_interacts(pl%Gmass(i), pl%Gmass(j), pl%GMtiny, pl%GMfull)) then
+                  if (lsave) lsub(k) = .false.
+                  cycle
+               end if
+               rx = pl%rh(1, j) - pl%rh(1, i)
+               ry = pl%rh(2, j) - pl%rh(2, i)
+               rz = pl%rh(3, j) - pl%rh(3, i)
+               rji2 = rx * rx + ry * ry + rz * rz
+               rlim = pl%radius(i) + pl%radius(j)
+               rlim2 = rlim * rlim
+               if (rji2 > rlim2) then
+                  if (lsave) then
+                     lsub(k) = .true.
+                     save_i(1, k) = pl%ah(1, i); save_i(2, k) = pl%ah(2, i); save_i(3, k) = pl%ah(3, i)
+                     save_j(1, k) = pl%ah(1, j); save_j(2, k) = pl%ah(2, j); save_j(3, k) = pl%ah(3, j)
+                  end if
+                  irij3 = 1.0_DP / (rji2 * sqrt(rji2))
+                  faci = pl%Gmass(i) * irij3
+                  facj = pl%Gmass(j) * irij3
+                  pl%ah(1, i) = pl%ah(1, i) - facj * rx
+                  pl%ah(2, i) = pl%ah(2, i) - facj * ry
+                  pl%ah(3, i) = pl%ah(3, i) - facj * rz
+                  pl%ah(1, j) = pl%ah(1, j) + faci * rx
+                  pl%ah(2, j) = pl%ah(2, j) + faci * ry
+                  pl%ah(3, j) = pl%ah(3, j) + faci * rz
+               else
+                  if (lsave) lsub(k) = .false.
+               end if
+            end do
+         end associate
+      end subroutine apply_enc_sub
+
+      subroutine restore_enc_sub(lsub, save_i, save_j)
+         implicit none
+         logical,  dimension(*),       intent(in) :: lsub
+         real(DP), dimension(NDIM, *), intent(in) :: save_i, save_j
+         associate(pl => self, plpl_encounter => sys%plpl_encounter)
+            do k = nenc, 1_I8B, -1_I8B
+               if (.not. lsub(k)) cycle
+               i = plpl_encounter%index1(k)
+               j = plpl_encounter%index2(k)
+               pl%ah(1, i) = save_i(1, k); pl%ah(2, i) = save_i(2, k); pl%ah(3, i) = save_i(3, k)
+               pl%ah(1, j) = save_j(1, k); pl%ah(2, j) = save_j(2, k); pl%ah(3, j) = save_j(3, k)
+            end do
+         end associate
+      end subroutine restore_enc_sub
+
+   end subroutine symba_kick_vb_pl
+
+
+   module subroutine symba_kick_vb_tp(self, nbody_system, param, t, dt, lbeg)
+      !! author: David A. Minton
+      !!
+      !! Kick barycentric velocities of test particles in SyMBA, reusing full end-of-step accelerations from the previous
+      !! step on the opening kick and saving/restoring encounter-pair accelerations on the closing kick.
+      implicit none
+      ! Arguments
+      class(symba_tp),              intent(inout) :: self
+         !! SyMBA test particle object
+      class(swiftest_nbody_system), target, intent(inout) :: nbody_system
+         !! Swiftest nbody system object
+      class(swiftest_parameters),   intent(inout) :: param
+         !! Current run configuration parameters
+      real(DP),                     intent(in)    :: t
+         !! Current time
+      real(DP),                     intent(in)    :: dt
+         !! Stepsize
+      logical,                      intent(in)    :: lbeg
+         !! Logical flag indicating whether this is the beginning of the half step or not
+      ! Internals
+      integer(I4B), parameter :: NSMALL = 64
+      integer(I4B) :: i, j, ntp
+      integer(I8B) :: k, nenc
+      real(DP)     :: dx, dy, dz, rjj, fac
+      real(DP), dimension(:,:), pointer     :: rpl
+      real(DP), dimension(NDIM, NSMALL)     :: save_s
+      logical,  dimension(NSMALL)           :: lsub_s
+      real(DP), dimension(:,:), allocatable :: save_h
+      logical,  dimension(:),   allocatable :: lsub_h
+      class(symba_nbody_system), pointer    :: sys
+
+      if (self%nbody == 0) return
+
+      call symba_parts(nbody_system, sys=sys)
+      associate(tp => self, ntp_a => self%nbody, pl => sys%pl, pltp_encounter => sys%pltp_encounter)
+         ntp = ntp_a
+         if (lbeg) then
+            if (tp%lfirst .or. swiftest_obl_spin_turns(sys, param)) then
+               do i = 1, ntp
+                  if (tp%lmask(i)) then
+                     tp%ah(1, i) = 0.0_DP
+                     tp%ah(2, i) = 0.0_DP
+                     tp%ah(3, i) = 0.0_DP
+                  end if
+               end do
+               call helio_kick_getacch_tp(tp, sys, param, t)
+               tp%lfirst = .false.
+            end if
+         else
+            do i = 1, ntp
+               if (tp%lmask(i)) then
+                  tp%ah(1, i) = 0.0_DP
+                  tp%ah(2, i) = 0.0_DP
+                  tp%ah(3, i) = 0.0_DP
+               end if
+            end do
+            call helio_kick_getacch_tp(tp, sys, param, t)
+         end if
+
+         nenc = pltp_encounter%nenc
+         if (nenc > 0_I8B) then
+            rpl => pl%r_at(t)
+            if (lbeg) then
+               call apply_enc_sub_tp(lsub_s, save_s, .false.)
+            else if (nenc <= int(NSMALL, kind=I8B)) then
+               call apply_enc_sub_tp(lsub_s, save_s, .true.)
+            else
+               allocate(save_h(NDIM, nenc), lsub_h(nenc))
+               call apply_enc_sub_tp(lsub_h, save_h, .true.)
+            end if
+         end if
+
+         do i = 1, ntp
+            if (tp%lmask(i)) then
+               tp%vb(1, i) = tp%vb(1, i) + tp%ah(1, i) * dt
+               tp%vb(2, i) = tp%vb(2, i) + tp%ah(2, i) * dt
+               tp%vb(3, i) = tp%vb(3, i) + tp%ah(3, i) * dt
+            end if
+         end do
+
+         if ((nenc > 0_I8B) .and. (.not. lbeg)) then
+            if (nenc <= int(NSMALL, kind=I8B)) then
+               call restore_enc_sub_tp(lsub_s, save_s)
+            else
+               call restore_enc_sub_tp(lsub_h, save_h)
+            end if
+         end if
+      end associate
+
+      return
+
+   contains
+
+      subroutine apply_enc_sub_tp(lsub, save_tp, lsave)
+         implicit none
+         logical,  dimension(*),       intent(out) :: lsub
+         real(DP), dimension(NDIM, *), intent(out) :: save_tp
+         logical,                      intent(in)  :: lsave
+         associate(tp => self, pl => sys%pl, pltp_encounter => sys%pltp_encounter)
+            do k = 1_I8B, nenc
+               if (pltp_encounter%status(k) /= ACTIVE) then
+                  if (lsave) lsub(k) = .false.
+                  cycle
+               end if
+               i = pltp_encounter%index1(k)
+               j = pltp_encounter%index2(k)
+               if ((i <= 0) .or. (j <= 0)) then
+                  if (lsave) lsub(k) = .false.
+                  cycle
+               end if
+               if (tp%lmask(j)) then
+                  if (lsave) then
+                     lsub(k) = .true.
+                     save_tp(1, k) = tp%ah(1, j); save_tp(2, k) = tp%ah(2, j); save_tp(3, k) = tp%ah(3, j)
+                  end if
+                  dx = tp%rh(1, j) - rpl(1, i)
+                  dy = tp%rh(2, j) - rpl(2, i)
+                  dz = tp%rh(3, j) - rpl(3, i)
+                  rjj = dx * dx + dy * dy + dz * dz
+                  fac = pl%Gmass(i) / (rjj * sqrt(rjj))
+                  tp%ah(1, j) = tp%ah(1, j) + fac * dx
+                  tp%ah(2, j) = tp%ah(2, j) + fac * dy
+                  tp%ah(3, j) = tp%ah(3, j) + fac * dz
+               else
+                  if (lsave) lsub(k) = .false.
+               end if
+            end do
+         end associate
+      end subroutine apply_enc_sub_tp
+
+      subroutine restore_enc_sub_tp(lsub, save_tp)
+         implicit none
+         logical,  dimension(*),       intent(in) :: lsub
+         real(DP), dimension(NDIM, *), intent(in) :: save_tp
+         associate(tp => self, pltp_encounter => sys%pltp_encounter)
+            do k = nenc, 1_I8B, -1_I8B
+               if (.not. lsub(k)) cycle
+               j = pltp_encounter%index2(k)
+               tp%ah(1, j) = save_tp(1, k); tp%ah(2, j) = save_tp(2, k); tp%ah(3, j) = save_tp(3, k)
+            end do
+         end associate
+      end subroutine restore_enc_sub_tp
+
+   end subroutine symba_kick_vb_tp
+
+
+   module subroutine symba_kick_list_plpl(self, nbody_system, dt, irec, sgn, sub, nsub)
       !! author: David A. Minton
       !!
       !! Kick barycentric velocities of massive bodies within SyMBA recursion.
@@ -173,14 +474,19 @@ contains
       integer(I4B),              intent(in)    :: sgn
          !! sign to be applied to acceleration
       integer(I8B), dimension(:), intent(in), optional :: sub
-         !! Ascending list indices that contain every entry that can take part at this level (default: all of them)
+         !! List indices that contain every entry that can take part at this level (default: all of them)
+      integer(I8B),              intent(in), optional :: nsub
+         !! Valid element count in `sub` (default: size(sub))
       ! Internals
+      integer(I8B), parameter   :: NSTACK = 64_I8B
       integer(I4B)              :: i, j, irm1, irecl, id, id_book
       integer(I8B)              :: k, kk, ncand, ngood
       real(DP)                  :: r, rr, ri, ris, rim1, r2, ir3, fac, faci, facj, Gm_on_i, Gm_on_j
       real(DP), dimension(NDIM) :: dx
-      logical,      dimension(:), allocatable :: lkeep
-      integer(I8B), dimension(:), allocatable :: good_idx
+      logical,      dimension(NSTACK)         :: lkeep_s
+      integer(I8B), dimension(NSTACK)         :: good_idx_s
+      logical,      dimension(:), allocatable :: lkeep_h
+      integer(I8B), dimension(:), allocatable :: good_idx_h
       real(DP),     dimension(:,:), allocatable :: anc, vb0
       class(symba_pl), pointer  :: pl
 
@@ -189,7 +495,7 @@ contains
       call symba_parts(nbody_system, pl=pl)
       associate(npl => pl%nbody, nenc => self%nenc)
          id_book = 0
-         if (npl == 0)  return
+         if (npl == 0) return
 
          irm1 = irec - 1
 
@@ -199,10 +505,33 @@ contains
             irecl = irec
          end if
 
-         ! Entries at this level or deeper, in ascending order
          ncand = nenc
-         if (present(sub)) ncand = size(sub, kind=I8B)
-         allocate(good_idx(max(ncand, 1_I8B)))
+         if (present(sub)) then
+            if (present(nsub)) then
+               ncand = nsub
+            else
+               ncand = size(sub, kind=I8B)
+            end if
+         end if
+         if (ncand == 0_I8B) return
+
+         if (ncand <= NSTACK) then
+            call run_kick_plpl(good_idx_s, lkeep_s)
+         else
+            allocate(good_idx_h(ncand), lkeep_h(ncand))
+            call run_kick_plpl(good_idx_h, lkeep_h)
+         end if
+      end associate
+
+      return
+
+   contains
+
+      subroutine run_kick_plpl(good_idx, lkeep)
+         implicit none
+         integer(I8B), dimension(:), intent(out) :: good_idx
+         logical,      dimension(:), intent(out) :: lkeep
+
          ngood = 0_I8B
          do kk = 1_I8B, ncand
             k = kk
@@ -221,12 +550,11 @@ contains
          do kk = 1_I8B, ngood
             i = self%index1(good_idx(kk))
             j = self%index2(good_idx(kk))
-            pl%ah(:, i) = 0.0_DP
-            pl%ah(:, j) = 0.0_DP
+            pl%ah(1, i) = 0.0_DP; pl%ah(2, i) = 0.0_DP; pl%ah(3, i) = 0.0_DP
+            pl%ah(1, j) = 0.0_DP; pl%ah(2, j) = 0.0_DP; pl%ah(3, j) = 0.0_DP
          end do
 
-         allocate(lkeep(ngood))
-         lkeep(:) = .true.
+         lkeep(1:ngood) = .true.
          do kk = 1_I8B, ngood
             i = self%index1(good_idx(kk))
             j = self%index2(good_idx(kk))
@@ -261,7 +589,7 @@ contains
             ! the change in energy and angular momentum it makes can be booked to its ledger entry
             if (id > 0) then
                if (.not. allocated(anc)) then
-                  allocate(anc(NDIM, npl))
+                  allocate(anc(NDIM, pl%nbody))
                   anc(:,:) = 0.0_DP
                   id_book = id
                end if
@@ -270,7 +598,7 @@ contains
             end if
          end do
 
-         if (allocated(anc)) vb0 = pl%vb(:, 1:npl)
+         if (allocated(anc)) vb0 = pl%vb(:, 1:pl%nbody)
 
          do kk = 1_I8B, ngood
             if (.not. lkeep(kk)) cycle
@@ -278,16 +606,12 @@ contains
             j = self%index2(good_idx(kk))
             pl%vb(:, i) = pl%vb(:, i) + sgn * dt * pl%ah(:, i)
             pl%vb(:, j) = pl%vb(:, j) + sgn * dt * pl%ah(:, j)
-            pl%ah(:, i) = 0.0_DP
-            pl%ah(:, j) = 0.0_DP
+            pl%ah(1, i) = 0.0_DP; pl%ah(2, i) = 0.0_DP; pl%ah(3, i) = 0.0_DP
+            pl%ah(1, j) = 0.0_DP; pl%ah(2, j) = 0.0_DP; pl%ah(3, j) = 0.0_DP
          end do
 
          if (allocated(anc)) call book_nonconservative(pl, anc, vb0, id_book)
-      end associate
-
-      return
-
-   contains
+      end subroutine run_kick_plpl
 
       subroutine book_nonconservative(pl, anc, vb0, id)
          !! author: David A. Minton
@@ -332,7 +656,7 @@ contains
    end subroutine symba_kick_list_plpl
 
 
-   module subroutine symba_kick_list_pltp(self, nbody_system, dt, irec, sgn, sub)
+   module subroutine symba_kick_list_pltp(self, nbody_system, dt, irec, sgn, sub, nsub)
       !! author: David A. Minton
       !!
       !! Kick barycentric velocities of ACTIVE test particles within SyMBA recursion.
@@ -352,14 +676,19 @@ contains
       integer(I4B),              intent(in)    :: sgn
          !! sign to be applied to acceleration
       integer(I8B), dimension(:), intent(in), optional :: sub
-         !! Ascending list indices that contain every entry that can take part at this level (default: all of them)
+         !! List indices that contain every entry that can take part at this level (default: all of them)
+      integer(I8B),              intent(in), optional :: nsub
+         !! Valid element count in `sub` (default: size(sub))
       ! Internals
+      integer(I8B), parameter   :: NSTACK = 64_I8B
       integer(I4B)              :: i, j, irm1, irecl
       integer(I8B)              :: k, kk, ncand, ngood
       real(DP)                  :: r, rr, ri, ris, rim1, r2, ir3, fac, faci
-      real(DP), dimension(NDIM) :: dx
-      logical,      dimension(:), allocatable :: lkeep
-      integer(I8B), dimension(:), allocatable :: good_idx
+      real(DP)                  :: dx, dy, dz, sdtx
+      logical,      dimension(NSTACK)         :: lkeep_s
+      integer(I8B), dimension(NSTACK)         :: good_idx_s
+      logical,      dimension(:), allocatable :: lkeep_h
+      integer(I8B), dimension(:), allocatable :: good_idx_h
       class(symba_pl), pointer  :: pl
       class(symba_tp), pointer  :: tp
 
@@ -377,11 +706,33 @@ contains
             irecl = irec
          end if
 
-         ! Entries at this level or deeper, in ascending order. Only test particles in the list can have changed
-         ! status inside the recursion, so only their masks are refreshed.
          ncand = nenc
-         if (present(sub)) ncand = size(sub, kind=I8B)
-         allocate(good_idx(max(ncand, 1_I8B)))
+         if (present(sub)) then
+            if (present(nsub)) then
+               ncand = nsub
+            else
+               ncand = size(sub, kind=I8B)
+            end if
+         end if
+         if (ncand == 0_I8B) return
+
+         if (ncand <= NSTACK) then
+            call run_kick_pltp(good_idx_s, lkeep_s)
+         else
+            allocate(good_idx_h(ncand), lkeep_h(ncand))
+            call run_kick_pltp(good_idx_h, lkeep_h)
+         end if
+      end associate
+
+      return
+
+   contains
+
+      subroutine run_kick_pltp(good_idx, lkeep)
+         implicit none
+         integer(I8B), dimension(:), intent(out) :: good_idx
+         logical,      dimension(:), intent(out) :: lkeep
+
          ngood = 0_I8B
          do kk = 1_I8B, ncand
             k = kk
@@ -391,6 +742,7 @@ contains
             if (self%status(k) /= ACTIVE) cycle
             i = self%index1(k)
             if ((i <= 0) .or. (j <= 0)) cycle
+            if (tp%status(j) == INACTIVE) cycle
             if ((pl%levelg(i) >= irm1) .and. (tp%levelg(j) >= irm1)) then
                ngood = ngood + 1_I8B
                good_idx(ngood) = k
@@ -400,19 +752,20 @@ contains
 
          do kk = 1_I8B, ngood
             j = self%index2(good_idx(kk))
-            tp%ah(:, j) = 0.0_DP
+            tp%ah(1, j) = 0.0_DP; tp%ah(2, j) = 0.0_DP; tp%ah(3, j) = 0.0_DP
          end do
 
-         allocate(lkeep(ngood))
-         lkeep(:) = .true.
+         lkeep(1:ngood) = .true.
          do kk = 1_I8B, ngood
             i = self%index1(good_idx(kk))
             j = self%index2(good_idx(kk))
 
             ri = pl%shell_radius(i)**2 * (RSHELL**(2 * irecl))
             rim1 = ri * (RSHELL**2)
-            dx(:) = tp%rh(:, j) - pl%rh(:, i)
-            r2 = dot_product(dx(:), dx(:))
+            dx = tp%rh(1, j) - pl%rh(1, i)
+            dy = tp%rh(2, j) - pl%rh(2, i)
+            dz = tp%rh(3, j) - pl%rh(3, i)
+            r2 = dx * dx + dy * dy + dz * dz
             if (r2 < rim1) then
                lkeep(kk) = .false.
                cycle
@@ -428,18 +781,22 @@ contains
             end if
             faci = fac * pl%Gmass(i)
 
-            tp%ah(:, j) = tp%ah(:, j) - faci * dx(:)
+            tp%ah(1, j) = tp%ah(1, j) - faci * dx
+            tp%ah(2, j) = tp%ah(2, j) - faci * dy
+            tp%ah(3, j) = tp%ah(3, j) - faci * dz
          end do
 
+         sdtx = sgn * dt
          do kk = 1_I8B, ngood
             if (.not. lkeep(kk)) cycle
             j = self%index2(good_idx(kk))
-            tp%vb(:, j) = tp%vb(:, j) + sgn * dt * tp%ah(:, j)
-            tp%ah(:, j) = 0.0_DP
+            tp%vb(1, j) = tp%vb(1, j) + sdtx * tp%ah(1, j)
+            tp%vb(2, j) = tp%vb(2, j) + sdtx * tp%ah(2, j)
+            tp%vb(3, j) = tp%vb(3, j) + sdtx * tp%ah(3, j)
+            tp%ah(1, j) = 0.0_DP; tp%ah(2, j) = 0.0_DP; tp%ah(3, j) = 0.0_DP
          end do
-      end associate
+      end subroutine run_kick_pltp
 
-      return
    end subroutine symba_kick_list_pltp
 
 

@@ -694,9 +694,8 @@ class TestEncounterBroadphase(unittest.TestCase):
             self.assertGreater(len(sim_tri.frames[-1].pl.id), n_bg + 2, msg="Fraggle test did not spawn fragments")
             _assert_runs_identical(self, sim_tri, sim_sas, "SyMBA + Fraggle dynamic npl")
 
-    def test_openmp_parallel_broadphase_parity(self):
-        """Multi-threaded OpenMP SORTSWEEP matches TRIANGULAR bit-for-bit on large pl-pl (N=220) and pl-tp (220x2500)."""
-        code = """
+    def _assert_openmp_parity(self, npl: int, ntp: int, mass: float, radius: float, tstop: float, seed: int) -> None:
+        code = f"""
 import tempfile
 import awkward as ak
 import numpy as np
@@ -709,8 +708,8 @@ def vec3(v):
         np.asarray(ak.to_numpy(v.z), dtype=np.float64),
     ])
 
-rng = np.random.default_rng(13909)
-npl = 220
+rng = np.random.default_rng({seed})
+npl = {npl}
 a_pl = rng.uniform(0.5, 5.0, npl)
 e_pl = rng.uniform(0.01, 0.25, npl)
 inc_pl = rng.uniform(0.0, 5.0, npl)
@@ -718,8 +717,8 @@ capom_pl = rng.uniform(0.0, 360.0, npl)
 omega_pl = rng.uniform(0.0, 360.0, npl)
 capm_pl = rng.uniform(0.0, 360.0, npl)
 
-ntp = 2500
-a_tp = np.concatenate([rng.uniform(0.45, 5.5, 1500), rng.uniform(10.0, 20.0, 1000)])
+ntp = {ntp}
+a_tp = np.concatenate([rng.uniform(0.45, 5.5, 1500), rng.uniform(10.0, 20.0, ntp - 1500)])
 e_tp = rng.uniform(0.01, 0.20, ntp)
 inc_tp = rng.uniform(0.0, 5.0, ntp)
 capom_tp = rng.uniform(0.0, 360.0, ntp)
@@ -733,15 +732,15 @@ def run_mode(d, loops):
     )
     sim.add_solar_system_body("Sun")
     sim.add_body(
-        name=[f"PL{i:03d}" for i in range(npl)],
+        name=[f"PL{{i:03d}}" for i in range(npl)],
         a=a_pl, e=e_pl, inc=inc_pl, capom=capom_pl, omega=omega_pl, capm=capm_pl,
-        mass=np.full(npl, 1e-6), radius=np.full(npl, 2e-4),
+        mass=np.full(npl, {mass}), radius=np.full(npl, {radius}),
     )
     sim.add_body(
-        name=[f"TP{i:04d}" for i in range(ntp)],
+        name=[f"TP{{i:04d}}" for i in range(ntp)],
         a=a_tp, e=e_tp, inc=inc_tp, capom=capom_tp, omega=omega_tp, capm=capm_tp,
     )
-    sim.run(tstart=0.0, tstop=0.05, dt=0.01, tstep_out=0.05, dump_cadence=0)
+    sim.run(tstart=0.0, tstop={tstop}, dt=0.01, tstep_out={tstop}, dump_cadence=0)
     return sim
 
 with tempfile.TemporaryDirectory() as d_tri, tempfile.TemporaryDirectory() as d_sas:
@@ -770,6 +769,14 @@ with tempfile.TemporaryDirectory() as d_tri, tempfile.TemporaryDirectory() as d_
         env["OMP_NUM_THREADS"] = "4"
         res = subprocess.run([sys.executable, "-c", code], env=env, capture_output=True, text=True)
         self.assertEqual(res.returncode, 0, msg=f"OpenMP subprocess failed:\nSTDOUT:\n{res.stdout}\nSTDERR:\n{res.stderr}")
+
+    def test_openmp_parallel_broadphase_parity(self):
+        """Multi-threaded OpenMP SORTSWEEP matches TRIANGULAR bit-for-bit on large pl-pl (N=220) and pl-tp (220x2500)."""
+        self._assert_openmp_parity(npl=220, ntp=2500, mass=1e-6, radius=2e-4, tstop=0.05, seed=13909)
+
+    def test_openmp_parallel_small_npl_pltp_parity(self):
+        """Multi-threaded OpenMP SORTSWEEP matches TRIANGULAR bit-for-bit on small npl (8x2500)."""
+        self._assert_openmp_parity(npl=8, ntp=2500, mass=1e-4, radius=1e-3, tstop=0.10, seed=13910)
 
 
 if __name__ == "__main__":

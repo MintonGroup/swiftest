@@ -137,50 +137,59 @@ contains
       pe = -cb%Gmass * pl%mass(ipl) / norm2(pl%rb(:, ipl) - cb%rb(:))
       be = -3*pl%Gmass(ipl) * pl%mass(ipl) / (5 * pl%radius(ipl))
       ke_orbit = 0.5_DP * pl%mass(ipl) * dot_product(pl%vb(:, ipl), pl%vb(:, ipl))
-      ke_rot  = 0.5_DP * pl%mass(ipl) * pl%radius(ipl)**2 * pl%Ip(3, ipl) * dot_product(pl%rot(:, ipl), pl%rot(:, ipl)) &
-                                                                                                               * DEG2RAD**2
+      if (param%lrotation) then
+         ke_rot = 0.5_DP * pl%mass(ipl) * pl%radius(ipl)**2 * pl%Ip(3, ipl) * dot_product(pl%rot(:, ipl), pl%rot(:, ipl)) &
+                                                                                                                  * DEG2RAD**2
+      else
+         ke_rot = 0.0_DP
+      end if
 
       if (lescape_body) then
          nbody_system%GMescape = nbody_system%GMescape + pl%Gmass(ipl)
-         do i = 1, pl%nbody
-            if (i == ipl) cycle
-            ! Only pairs that interact are part of the nbody_system potential energy
-            if (.not. swiftest_util_pair_interacts(pl%Gmass(i), pl%Gmass(ipl), pl%GMtiny, pl%GMfull)) cycle
-            pe = pe - pl%Gmass(i) * pl%mass(ipl) / norm2(pl%rb(:, ipl) - pl%rb(:, i))
-         end do
+         if (param%lenergy) then
+            do i = 1, pl%nbody
+               if (i == ipl) cycle
+               ! Only pairs that interact are part of the nbody_system potential energy
+               if (.not. swiftest_util_pair_interacts(pl%Gmass(i), pl%Gmass(ipl), pl%GMtiny, pl%GMfull)) cycle
+               pe = pe - pl%Gmass(i) * pl%mass(ipl) / norm2(pl%rb(:, ipl) - pl%rb(:, i))
+            end do
 
-         nbody_system%E_collisions  = nbody_system%E_collisions + ke_orbit + ke_rot + pe + be
-         nbody_system%E_untracked  = nbody_system%E_untracked - (ke_orbit + ke_rot + pe + be)
+            nbody_system%E_collisions  = nbody_system%E_collisions + ke_orbit + ke_rot + pe + be
+            nbody_system%E_untracked  = nbody_system%E_untracked - (ke_orbit + ke_rot + pe + be)
 
-         L_total(:) = 0.0_DP
-         do i = 1, pl%nbody
-            Lpl(:) = pL%mass(i) * (pl%rb(:, i) .cross. pl%vb(:, i))
-            L_total(:) = L_total(:) + Lpl(:)
-         end do
-         L_total(:) = L_total(:) + cb%mass * (cb%rb(:) .cross. cb%vb(:))
-         call pl%b2h(cb)
-         oldstat = pl%status(ipl)
-         pl%status(ipl) = INACTIVE
-         call pl%h2b(cb)
-         pl%status(ipl) = oldstat
-         do i = 1, pl%nbody
-            if (i == ipl) cycle
-            Lpl(:) = pl%mass(i) * (pl%rb(:, i) .cross. pl%vb(:, i))
-            L_total(:) = L_total(:) - Lpl(:)
-         end do
-         L_total(:) = L_total(:) - cb%mass * (cb%rb(:) .cross. cb%vb(:))
-         nbody_system%L_escape(:) = nbody_system%L_escape(:) + L_total(:)
-         nbody_system%L_escape(:) = nbody_system%L_escape + pl%mass(ipl) * pl%radius(ipl)**2 &
-                                                              * pl%Ip(3, ipl) * pl%rot(:, ipl) * DEG2RAD
+            L_total(:) = 0.0_DP
+            do i = 1, pl%nbody
+               Lpl(:) = pL%mass(i) * (pl%rb(:, i) .cross. pl%vb(:, i))
+               L_total(:) = L_total(:) + Lpl(:)
+            end do
+            L_total(:) = L_total(:) + cb%mass * (cb%rb(:) .cross. cb%vb(:))
+            call pl%b2h(cb)
+            oldstat = pl%status(ipl)
+            pl%status(ipl) = INACTIVE
+            call pl%h2b(cb)
+            pl%status(ipl) = oldstat
+            do i = 1, pl%nbody
+               if (i == ipl) cycle
+               Lpl(:) = pl%mass(i) * (pl%rb(:, i) .cross. pl%vb(:, i))
+               L_total(:) = L_total(:) - Lpl(:)
+            end do
+            L_total(:) = L_total(:) - cb%mass * (cb%rb(:) .cross. cb%vb(:))
+            nbody_system%L_escape(:) = nbody_system%L_escape(:) + L_total(:)
+            if (param%lrotation) then
+               nbody_system%L_escape(:) = nbody_system%L_escape + pl%mass(ipl) * pl%radius(ipl)**2 &
+                                                                    * pl%Ip(3, ipl) * pl%rot(:, ipl) * DEG2RAD
+            end if
+         end if
 
       else
          xcom(:) = (pl%mass(ipl) * pl%rb(:, ipl) + cb%mass * cb%rb(:)) / (cb%mass + pl%mass(ipl))
          vcom(:) = (pl%mass(ipl) * pl%vb(:, ipl) + cb%mass * cb%vb(:)) / (cb%mass + pl%mass(ipl))
-         Lpl(:) = (pl%rb(:, ipl) - xcom(:)) .cross. (pL%vb(:, ipl) - vcom(:))
-         Lpl(:) = Lpl(:) + pl%radius(ipl)**2 * pl%Ip(3, ipl) * pl%rot(:, ipl) * DEG2RAD
-         Lpl(:) = pl%mass(ipl) * Lpl(:)
-
-         Lcb(:) = cb%mass * ((cb%rb(:) - xcom(:)) .cross. (cb%vb(:) - vcom(:)))
+         if (param%lrotation) then
+            Lpl(:) = (pl%rb(:, ipl) - xcom(:)) .cross. (pL%vb(:, ipl) - vcom(:))
+            Lpl(:) = Lpl(:) + pl%radius(ipl)**2 * pl%Ip(3, ipl) * pl%rot(:, ipl) * DEG2RAD
+            Lpl(:) = pl%mass(ipl) * Lpl(:)
+            Lcb(:) = cb%mass * ((cb%rb(:) - xcom(:)) .cross. (cb%vb(:) - vcom(:)))
+         end if
 
          ke_orbit = ke_orbit + 0.5_DP * cb%mass * dot_product(cb%vb(:), cb%vb(:))
          ! Update mass of central body to be consistent with its total mass
@@ -201,14 +210,16 @@ contains
 
          ! Add planet angular momentum to central body accumulator
          ! Add the planet's angular momentum to the central body's, and set its rotation from it
-         call swiftest_obl_add_cb_spin(cb, Lpl(:) + Lcb(:))
+         if (param%lrotation) call swiftest_obl_add_cb_spin(cb, Lpl(:) + Lcb(:))
          cb%rb(:) = xcom(:)
          cb%vb(:) = vcom(:)
          ke_orbit = ke_orbit - 0.5_DP * cb%mass * dot_product(cb%vb(:), cb%vb(:))
 
          ! Add the change in central body binding energy to the collision energy tracker
-         nbody_system%E_collisions  = nbody_system%E_collisions &
-                                    + swiftest_util_binding_energy_change(GMcb0, Rcb0, pl%Gmass(ipl), dRcb, param%GU)
+         if (param%lenergy) then
+            nbody_system%E_collisions  = nbody_system%E_collisions &
+                                       + swiftest_util_binding_energy_change(GMcb0, Rcb0, pl%Gmass(ipl), dRcb, param%GU)
+         end if
       end if
       call pl%b2h(cb)
 

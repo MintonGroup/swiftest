@@ -201,23 +201,25 @@ contains
       logical,                       intent(in)    :: lbeg
          !! Argument that determines whether or not this is the beginning or end of the step
       ! Internals
-      real(DP), dimension(NDIM)      :: pt
-         !! negative barycentric velocity of the central body
+      integer(I4B) :: i
+      real(DP)     :: dx, dy, dz
 
       if (self%nbody == 0) return
 
       associate(tp => self, ntp => self%nbody)
          if (ntp == 0) return
          if (lbeg) then
-            pt(:) = cb%ptbeg
+            dx = cb%ptbeg(1) * dt; dy = cb%ptbeg(2) * dt; dz = cb%ptbeg(3) * dt
          else
-            pt(:) = cb%ptend
+            dx = cb%ptend(1) * dt; dy = cb%ptend(2) * dt; dz = cb%ptend(3) * dt
          end if
-         where (self%lmask(1:ntp))
-            tp%rh(1, 1:ntp) = tp%rh(1, 1:ntp) + pt(1) * dt
-            tp%rh(2, 1:ntp) = tp%rh(2, 1:ntp) + pt(2) * dt
-            tp%rh(3, 1:ntp) = tp%rh(3, 1:ntp) + pt(3) * dt
-         end where
+         do i = 1, ntp
+            if (self%lmask(i)) then
+               tp%rh(1, i) = tp%rh(1, i) + dx
+               tp%rh(2, i) = tp%rh(2, i) + dy
+               tp%rh(3, i) = tp%rh(3, i) + dz
+            end if
+         end do
       end associate
 
       return

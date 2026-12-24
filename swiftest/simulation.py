@@ -449,8 +449,9 @@ class Simulation:
             existing or legacy simulation it defaults to the integrator recorded in (or inferred from) its files.
         coarray : bool, optional
             If true, will employ Coarrays on test particle structures to run in single program/multiple data parallel mode.
-            In order to use this capability, Swiftest must be compiled for Coarray support. Only certain integrators can use
-            Coarrays. RMVS, WHM, Helio are all compatible, but SyMBA and Ringmoons are not, due to the way tp-pl close encounters are handled.
+            In order to use this capability, Swiftest must be compiled for Coarray support. WHM, Helio, RMVS, and SyMBA
+            (when massive-body close-encounter checks are disabled via ``plpl_encounter_check=False``, which
+            ``coarray=True`` sets automatically) are compatible; Ringmoons, TU4, and IAS15 are not.
             Left out, an existing parameter file's setting is kept, and a new simulation does not use Coarrays.
         verbose : bool, default True
             If set to True, then more information is printed by Simulation methods as they are executed. Setting to
@@ -2073,8 +2074,9 @@ class Simulation:
             Use Dask to lazily load data (useful for very large datasets)
         coarray : bool, default False
             If true, will employ Coarrays on test particle structures to run in single program/multiple data parallel mode.
-            In order to use this capability, Swiftest must be compiled for Coarray support. Only certain integrators can use
-            Coarrays. RMVS, WHM, Helio are all compatible, but SyMBA is not, due to the way tp-pl close encounters are handled.
+            In order to use this capability, Swiftest must be compiled for Coarray support. WHM, Helio, RMVS, and SyMBA
+            (when massive-body close-encounter checks are disabled via ``plpl_encounter_check=False``, which
+            ``coarray=True`` sets automatically) are compatible; Ringmoons, TU4, and IAS15 are not.
         verbose : bool, optional
             Print the values set by this call. Defaults to ``sim.verbose``. Passing it also sets ``sim.verbose``, with a
             ``FutureWarning``: in a future release it will apply to this call only. Warnings are issued either way.
@@ -2221,6 +2223,12 @@ class Simulation:
         if self.codename != "Swiftest" or not self.param:
             return
         param = self.param
+        if (
+            self._acts_as_symba
+            and param.get("COARRAY", False)
+            and (getattr(self, "_integrator_explicit", True) or not getattr(self, "_reading_param_file", False))
+        ):
+            param["CHK_PLPL"] = False
         if not self._resolves_collisions:
             param["COLLISION_MODEL"] = "MERGE"
         needs_rotation = (
@@ -2228,12 +2236,12 @@ class Simulation:
             or param.get("YARKOVSKY", False)
             or param.get("YARKOVSKY_SCHACH", False)
             or param.get("COLLISION_MODEL") == "FRAGGLE"
-            or self._acts_as_symba
+            or self._symba_plpl_active
             or (self.integrator == "ias15" and param.get("CHK_CLOSE", False))
         )
         if needs_rotation:
             param["ROTATION"] = True
-        if self._in_symba_family:
+        if self._in_symba_family and self.param.get("CHK_PLPL", True):
             param["ENERGY"] = True
         if self._uses_ringmoons:
             param["TIDES"] = True
@@ -2603,6 +2611,7 @@ class Simulation:
     def _set_feature(
         self,
         close_encounter_check: bool | None = None,
+        plpl_encounter_check: bool | None = None,
         general_relativity: bool | None = None,
         collision_model: Literal["MERGE", "BOUNCE", "FRAGGLE"] | None = None,
         minimum_fragment_gmass: float | None = None,
@@ -2651,6 +2660,9 @@ class Simulation:
         close_encounter_check : bool, optional
             Check for close encounters between bodies. If set to True, then the radii of massive bodies must be included
             in initial conditions. IAS15 then finds collisions between bodies after each of its adaptive sub-steps.
+        plpl_encounter_check : bool, optional
+            Check for close encounters and collisions between massive bodies in SyMBA (default True). Disable for
+            test-particle-only encounter runs; required False when ``coarray=True`` with SyMBA.
         encounter_save : {"NONE","TRAJECTORY","CLOSEST","BOTH"}, default "NONE"
             Indicate if and how encounter data should be saved. If set to "TRAJECTORY", the position and velocity vectors
             of all bodies undergoing close encounter are saved at each intermediate step to the encounter files.
@@ -2739,9 +2751,8 @@ class Simulation:
 
         coarray : bool, default False
             If true, will employ Coarrays on test particle structures to run in single program/multiple data parallel mode.
-            In order to use this capability, Swiftest must be compiled for Coarray support. Only certain integrators
-            can use Coarrays: RMVS, WHM, Helio are all compatible, but SyMBA is not, due to the way tp-pl close encounters
-            are handled.
+            In order to use this capability, Swiftest must be compiled for Coarray support. Compatible with RMVS, WHM, Helio,
+            and SyMBA (when ``plpl_encounter_check=False``, which ``coarray=True`` sets automatically).
         tides : bool, optional
             Enable tidal dissipation with any integrator. Tides require ``rotation=True`` and
             ``close_encounter_check=True`` when using a dissipating body.
@@ -2821,6 +2832,29 @@ class Simulation:
         if close_encounter_check is not None:
             self.param["CHK_CLOSE"] = close_encounter_check
             update_list.append("close_encounter_check")
+
+        if self.codename == "Swiftest":
+            if coarray is not None:
+                self.param["COARRAY"] = coarray
+                update_list.append("coarray")
+
+            if plpl_encounter_check is not None:
+                self.param["CHK_PLPL"] = plpl_encounter_check
+                update_list.append("plpl_encounter_check")
+
+            if (
+                self._acts_as_symba
+                and self.param.get("COARRAY", False)
+                and (getattr(self, "_integrator_explicit", True) or not getattr(self, "_reading_param_file", False))
+            ):
+                if plpl_encounter_check is True:
+                    raise ValueError("SyMBA with coarray=True requires plpl_encounter_check=False")
+                self.param["CHK_PLPL"] = False
+                if "plpl_encounter_check" not in update_list:
+                    update_list.append("plpl_encounter_check")
+
+            if self._uses_ringmoons and self.param.get("CHK_PLPL", True) is False:
+                raise ValueError("ringmoons=True requires plpl_encounter_check=True")
 
         if rhill_present is not None:
             self.param["RHILL_PRESENT"] = rhill_present
@@ -2987,7 +3021,7 @@ class Simulation:
                 raise ValueError("tp_damping_nbin above 1 needs tp_damping_rmax")
 
             if rotation is not None:
-                if self._acts_as_symba:
+                if self._symba_plpl_active:
                     if not rotation and not getattr(self, "_reading_param_file", False):
                         _warn.warn("SyMBA always tracks rotation: rotation=False is ignored")
                     self.param["ROTATION"] = True
@@ -3003,7 +3037,7 @@ class Simulation:
                 update_list.append("rotation")
 
             if compute_conservation_values is not None:
-                if self._acts_as_symba:
+                if self._symba_plpl_active:
                     if not compute_conservation_values and not getattr(self, "_reading_param_file", False):
                         _warn.warn(
                             "Energy, angular momentum, and mass conservation values are computed by default for SyMBA. This option is ignored"
@@ -3028,10 +3062,6 @@ class Simulation:
                     "encounter_save", encounter_save, ["NONE", "TRAJECTORY", "CLOSEST", "BOTH"]
                 )
                 update_list.append("encounter_save")
-
-            if coarray is not None and self.codename == "Swiftest":
-                self.param["COARRAY"] = coarray
-                update_list.append("coarray")
 
             if tide_model is not None:
                 self.param["TIDE_MODEL"] = self._choice("tide_model", tide_model, ("CONSTANT_TIME_LAG", "CONSTANT_Q"))
@@ -3075,6 +3105,7 @@ class Simulation:
 
         valid_arg = [
             "close_encounter_check",
+            "plpl_encounter_check",
             "collision_model",
             "encounter_save",
             "minimum_fragment_gmass",
@@ -8568,12 +8599,21 @@ class Simulation:
         return self.integrator in extensions.symba_family()
 
     @property
+    def _symba_plpl_active(self) -> bool:
+        """
+        bool: True if this integrator acts as SyMBA with massive-body close encounters enabled.
+        """
+        return self._acts_as_symba and bool(getattr(self, "_param", None) is None or self.param.get("CHK_PLPL", True))
+
+    @property
     def _resolves_collisions(self) -> bool:
         """
         bool: True if the integrator can bounce or fragment colliding bodies. The solver merges every collision for the
         other integrators, whatever collision model is set.
         """
-        return self._in_symba_family or self.integrator == "ias15"
+        return (self._in_symba_family and bool(getattr(self, "_param", None) is None or self.param.get("CHK_PLPL", True))) or (
+            self.integrator == "ias15"
+        )
 
     @staticmethod
     def _choice(name: str, value: Any, choices: Sequence[str]) -> str:

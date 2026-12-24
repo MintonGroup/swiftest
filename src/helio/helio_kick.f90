@@ -116,16 +116,25 @@ contains
 
       associate(pl => self)
          npl = self%nbody
-         do i = 1, npl  ! component by component: an array section assignment becomes one memset per body
-            pl%ah(1, i) = 0.0_DP
-            pl%ah(2, i) = 0.0_DP
-            pl%ah(3, i) = 0.0_DP
-         end do
-         call pl%accel(nbody_system, param, t)
          if (lbeg) then
             call pl%set_beg_end(rbeg = pl%rh, tbeg = t)
+            if (pl%lfirst .or. swiftest_obl_spin_turns(nbody_system, param)) then
+               do i = 1, npl  ! component by component: an array section assignment becomes one memset per body
+                  pl%ah(1, i) = 0.0_DP
+                  pl%ah(2, i) = 0.0_DP
+                  pl%ah(3, i) = 0.0_DP
+               end do
+               call pl%accel(nbody_system, param, t)
+               pl%lfirst = .false.
+            end if
          else
             call pl%set_beg_end(rend = pl%rh, tend = t)
+            do i = 1, npl  ! component by component: an array section assignment becomes one memset per body
+               pl%ah(1, i) = 0.0_DP
+               pl%ah(2, i) = 0.0_DP
+               pl%ah(3, i) = 0.0_DP
+            end do
+            call pl%accel(nbody_system, param, t)
          end if
          ! The central body's spin takes the reaction to the torque of its non-spherical gravity on the bodies, and the bodies
          ! are kicked with the field of the axis in the middle of that turn (see swiftest_obl_kick_cb_spin)
@@ -179,19 +188,45 @@ contains
 
       associate(tp => self)
          ntp = self%nbody
-         do i = 1, ntp  ! component by component: an array section assignment becomes one memset per body
-            tp%ah(1, i) = 0.0_DP
-            tp%ah(2, i) = 0.0_DP
-            tp%ah(3, i) = 0.0_DP
-         end do
-         call tp%accel(nbody_system, param, t)
+         if (lbeg) then
+            if (tp%lfirst .or. swiftest_obl_spin_turns(nbody_system, param)) then
+#ifdef DOCONLOC
+               do concurrent(i = 1:ntp) shared(tp)
+#else
+               do concurrent(i = 1:ntp)
+#endif
+                  if (tp%lmask(i)) then
+                     tp%ah(1, i) = 0.0_DP
+                     tp%ah(2, i) = 0.0_DP
+                     tp%ah(3, i) = 0.0_DP
+                  end if
+               end do
+               call tp%accel(nbody_system, param, t)
+               tp%lfirst = .false.
+            end if
+         else
+#ifdef DOCONLOC
+            do concurrent(i = 1:ntp) shared(tp)
+#else
+            do concurrent(i = 1:ntp)
+#endif
+               if (tp%lmask(i)) then
+                  tp%ah(1, i) = 0.0_DP
+                  tp%ah(2, i) = 0.0_DP
+                  tp%ah(3, i) = 0.0_DP
+               end if
+            end do
+            call tp%accel(nbody_system, param, t)
+         end if
 #ifdef DOCONLOC
          do concurrent(i = 1:ntp) shared(tp, dt)
 #else
          do concurrent(i = 1:ntp)
 #endif
             if (tp%lmask(i)) then
-               tp%vb(:, i) = tp%vb(:, i) + tp%ah(:, i) * dt
+               tp%vb(1, i) = tp%vb(1, i) + tp%ah(1, i) * dt
+               tp%vb(2, i) = tp%vb(2, i) + tp%ah(2, i) * dt
+               tp%vb(3, i) = tp%vb(3, i) + tp%ah(3, i) * dt
             end if
          end do
       end associate
