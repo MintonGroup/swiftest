@@ -50,7 +50,7 @@ def _encounter_run(simdir: Path) -> swiftest.Simulation:
 
 def _ids(sim: swiftest.Simulation) -> dict[str, int]:
     """The id of each body, by name."""
-    return {str(n): int(i) for n, i in zip(np.asarray(sim.bodies.name), np.asarray(sim.bodies.id), strict=True)}
+    return {str(n): int(i) for n, i in zip(ak.to_list(sim.bodies.name), ak.to_list(sim.bodies.id), strict=True)}
 
 
 @pytest.fixture(scope="module")
