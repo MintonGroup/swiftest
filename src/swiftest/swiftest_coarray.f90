@@ -166,6 +166,7 @@ contains
       call co_broadcast(param%log_output , 1)
       call co_broadcast(param%lgr, 1)
       call co_broadcast(param%lgr_pseudovel, 1)
+      call co_broadcast(param%composition, 1)
       call co_broadcast(param%ias15_epsilon, 1)
       call co_broadcast(param%lradiation, 1)
       call co_broadcast(param%radiation_shadow_rmin, 1)

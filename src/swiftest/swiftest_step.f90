@@ -64,7 +64,7 @@ contains
       end if
       self%cb%rotphase = self%cb%rotphase_end
       self%cb%rotphase_t = self%cb%rotphase_end_t
-      self%t = param%t0 + param%iloop * dt
+      self%t = param%tgrid + param%iloop * dt
       ! The thermal states of the Yarkovsky force follow the heating at the end of the step
       if (param%lyarkovsky) call swiftest_yarkovsky_thermal_step(self, param)
 

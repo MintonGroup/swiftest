@@ -104,7 +104,7 @@
          dt = param%dt
          dth = 0.5_DP * dt
          tdir = sign(1.0_DP, dt)
-         t0 = param%t0
+         t0 = param%tgrid
          iloop0 = param%iloop
          tlast = self%t
          gmcb = cb%Gmass

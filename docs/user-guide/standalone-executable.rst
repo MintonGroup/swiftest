@@ -12,6 +12,61 @@ the output cadence. By default this file is called ``param.yaml`` (see :ref:`par
 `Swift <https://www.boulder.swri.edu/~hal/swift.html>`_ and `Swifter <https://www.boulder.swri.edu/swifter/>`_ packages.
 
 
+Select an integrator in YAML
+============================
+
+A new Swiftest YAML file records the integrator in the ``algorithms`` section. From the simulation directory run
+``swiftest param.yaml`` or ``swiftest param.yaml quiet``. The executable reads the selections itself. Supplying a name
+first, as in ``swiftest whm param.yaml``, overrides the saved integrator. Supply a name for older files that omit it.
+A TU composition is valid only with the TU integrator.
+
+The two T+U compositions
+------------------------
+
+For a smooth system without a natural central hierarchy, try the fixed-step T+U family. Each drift moves all bodies
+along straight lines. Each kick updates their velocities from the mutual forces. Choose a step small enough to resolve
+the shortest dynamical timescale, even when it occurs only briefly at periapsis.
+
+.. code-block:: python
+
+   import swiftest
+
+   sim = swiftest.Simulation(
+       integrator="tu", composition="PEFRL", general_relativity=False,
+       close_encounter_check=False, rotation=False,
+   )
+   # Add bodies and set the integration times before calling sim.save().
+
+The corresponding entries in ``param.yaml`` are shown below. Edit the existing sections of a complete input file.
+
+.. code-block:: yaml
+
+   algorithms:
+     integrator: TU
+     composition: PEFRL
+   physics:
+     gr: false
+     rotation: false
+   checks:
+     chk_close: false
+
+Use ``sim.set_parameter(composition="FOREST_RUTH")`` to change the method and ``sim.composition`` to inspect it.
+Python and the standalone driver accept either case. Python retains ``tu4`` as the internal integrator name.
+The composition is also recorded in the log and the Arrow dataset metadata.
+
+* ``PEFRL`` is the default, including for older ``tu4`` runs. It uses the four-kick position-extended Forest--Ruth-like
+  scheme of `Omelyan, Mryglod & Folk (2002) <https://doi.org/10.1016/S0010-4655(02)00451-4>`_.
+* ``FOREST_RUTH`` retains the legacy three-kick map of Forest & Ruth (1990) and Candy & Rozmus (1991), including a
+  negative middle kick.
+
+Both compositions support all of Swiftest's force models, including general relativity, gravity harmonics, tides,
+external perturbers, custom forces, radiation, thermal recoil, YORP, migration, and swarm damping. The existing TU
+collision limits apply, and fourth-order convergence assumes smooth motion without impacts or discards.
+
+Run ``examples/01-basic_simulations/1.5-figure_eight.py`` to compare the methods on three equal masses. It
+compares position errors at equal step size. Timing at matched error is a separate experiment.
+
+
 Create a basic solar system simulation
 =======================================
 

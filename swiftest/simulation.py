@@ -740,9 +740,10 @@ class Simulation:
         restart_from : int, optional
             Restart the run from this frame of its output (a negative index counts from the end, so -1 continues from
             the last frame), discarding the frames after it. The run continues exactly as it went from there, random
-            draws included, unless parameters changed; raise ``tstop`` to take it further. Afterwards the simulation
-            stays a restart (``restart=True``), so a later ``run()`` continues from the last frame. A run with external
-            perturbers restarts only from its last frame.
+            draws included, unless parameters changed; raise ``tstop`` to take it further. A new ``dt`` starts the grid
+            of steps afresh at the restart time, in the external perturber simulation too. Afterwards the simulation
+            stays a restart (``restart=True``), so a later ``run()`` continues from the last frame. For old fixed-step Arrow
+            output, run ``swiftest-migrate --upgrade`` on both datasets before changing the step.
         **kwargs : Any
             Any valid keyword arguments accepted by :meth:`~swiftest.Simulation.set_parameter`
 
@@ -1245,7 +1246,9 @@ class Simulation:
     def _write_external_perturbers(self, verbose: bool = False, clean: bool = True) -> Simulation | None:
         """
         Write the child's initial conditions and parameters, after adding this system to it as the host. Before a run
-        the child's old output is removed first (``clean``); :meth:`save` keeps it.
+        the child's old output is removed first (``clean``); :meth:`save` keeps it. A restart keeps the child's
+        output and initial conditions, and writes only its parameters, so that its step follows this simulation's
+        (the solver takes the child from its old step to a new one when a restart changes the step).
         """
         if not self.param.get("EXT_PERT_DIR"):
             return None
@@ -1253,6 +1256,8 @@ class Simulation:
         if child is None:
             raise FileNotFoundError(f"No external perturber simulation in {self.simdir / self.param['EXT_PERT_DIR']}")
         if self.restart:
+            self._sync_external_perturbers()
+            child.write_param(verbose=False)
             return child
         self._add_external_perturber_host(verbose=verbose)
         self._sync_external_perturbers()
@@ -1801,6 +1806,8 @@ class Simulation:
             The minimum G*mass of fully interacting bodies. Bodies below this mass interact with the larger bodies,
             but not each other (SyMBA only). Only mtiny or gmtiny is accepted, not both.
             Parameter input file equivalent is `GMTINY`
+        composition : str, optional
+            For integrator="tu", choose PEFRL (default) or FOREST_RUTH. YAML key algorithms.composition.
         ias15_epsilon : float, optional
             Accuracy of the adaptive sub-steps of IAS15 (Pham, Rein & Spiegel 2024). The default is 1e-9. Zero takes fixed
             sub-steps the length of the step, `dt` (IAS15 only).
@@ -2210,6 +2217,7 @@ class Simulation:
         integrator: IntegratorName | str | None = None,
         mtiny: float | None = None,
         gmtiny: float | None = None,
+        composition: str | None = None,
         ias15_epsilon: float | None = None,
         ringmoons: bool | None = None,
         ringmoons_conversions: bool | None = None,
@@ -2231,6 +2239,8 @@ class Simulation:
         gmtiny : float, optional
             The minimum G*mass of fully interacting bodies. Bodies below this mass interact with the larger bodies,
             but not each other (SyMBA only). Only mtiny or gmtiny is accepted, not both.
+        composition : str, optional
+            For integrator="tu", choose PEFRL (default) or FOREST_RUTH. YAML key algorithms.composition.
         ias15_epsilon : float, optional
             Accuracy of the adaptive sub-steps of IAS15 (Pham, Rein & Spiegel 2024). The Fortran default is 1e-9. Zero
             takes fixed sub-steps the length of the step, `dt` (IAS15 only).
@@ -2280,6 +2290,15 @@ class Simulation:
                 self.param["GMTINY"] = self.GU * mtiny
                 update_list.append("gmtiny")
 
+        if composition is not None:
+            if self.integrator != "tu4":
+                raise ValueError("composition requires integrator='tu'")
+            choices = _params.schema().by_argument["composition"].choices
+            if not isinstance(composition, str) or composition.upper() not in choices:
+                raise ValueError(_invalid_choice("composition", composition, list(choices)))
+            self.param["COMPOSITION"] = composition.upper()
+            update_list.append("composition")
+
         if ias15_epsilon is not None:
             if ias15_epsilon < 0.0:
                 raise ValueError("ias15_epsilon must not be negative")
@@ -2323,7 +2342,7 @@ class Simulation:
         """
         verbose = kwargs.pop("verbose", self.verbose)
 
-        valid_arg = ["gmtiny", "ias15_epsilon", "ringmoons", "ringmoons_conversions"]
+        valid_arg = ["gmtiny", "composition", "ias15_epsilon", "ringmoons", "ringmoons_conversions"]
         valid_var = self._create_valid_var(valid_arg)
 
         valid_instance_vars = {
@@ -6149,7 +6168,7 @@ class Simulation:
 
         if codename == "Swiftest":
             # A unit's name comes from the file or from its factor, never from the units this object had before
-            base = {key: value for key, value in self.param.items() if key not in ("MU_NAME", "DU_NAME", "TU_NAME")}
+            base = {key: value for key, value in self.param.items() if key not in ("MU_NAME", "DU_NAME", "TU_NAME", "COMPOSITION")}
             if _is_yaml_name(param_file):
                 self.param = io.read_yaml_param(param_file, base, verbose=verbose)
             else:
@@ -6161,6 +6180,15 @@ class Simulation:
             self.param = io.read_swift_param(param_file, verbose=verbose)
         else:
             raise ValueError(_invalid_choice("code name", codename, ["Swiftest", "Swifter", "Swift"]))
+
+        # The explicit Python selection takes precedence, as on the command line.
+        saved_integrator = self.param.pop("INTEGRATOR", None)
+        if saved_integrator and not self._integrator_explicit:
+            if "COMPOSITION" in self.param and extensions.normalize_integrator_name(saved_integrator) != "tu4":
+                raise ValueError("composition requires integrator='tu'")
+            self.integrator = saved_integrator
+        if self.integrator == "tu4":
+            self.param.setdefault("COMPOSITION", "PEFRL")
 
         # Set all the Simulation parameters based on values retrieved from the parameter file
         param_to_argument = self._param_to_argument
@@ -6330,6 +6358,7 @@ class Simulation:
                 param.pop("PL_IN", None)
                 param.pop("TP_IN", None)
             if codename == "Swiftest" and _is_yaml_name(param_file):
+                param["INTEGRATOR"] = "TU" if self.integrator == "tu4" else self.integrator.upper()
                 io.write_yaml_param(param, self.simdir / param_file)
             else:
                 if codename == "Swiftest":
@@ -6551,6 +6580,9 @@ class Simulation:
                     meta_integ = extensions.python_integrator_name(meta_integ) or meta_integ
                     if meta_integ in extensions.integrator_names():
                         self.integrator = meta_integ
+                        if meta_integ == "tu4" and not (self.simdir / self.param_file).exists():
+                            self.param["GR"] = self._arrow_store.metadata.get("lgr", False)
+                            self.set_parameter(composition=self._arrow_store.metadata.get("composition", "PEFRL"))
                 self._data = _held()
                 self._collisions = _held()
                 self._encounters = _held()
@@ -7498,8 +7530,12 @@ class Simulation:
         if recompute_el:
             self.init_cond = self.init_cond.swiftest.xv2el()
 
-        radius = cbda.radius.isel(time=0) if "time" in cbda.radius.dims else cbda.radius
-        self._set_rmin_from_central_body(float(radius.item()), verbose=verbose)
+        # A point mass with close-encounter checking disabled has no radius column.
+        radius = 0.0
+        if "radius" in cbda:
+            value = cbda.radius.isel(time=0) if "time" in cbda.radius.dims else cbda.radius
+            radius = float(value.item())
+        self._set_rmin_from_central_body(radius, verbose=verbose)
 
         return
 
@@ -7932,10 +7968,15 @@ class Simulation:
         return
 
     @property
+    def composition(self) -> str | None:
+        """The active T+U composition, or None for an integrator without a composition."""
+        return self.param.get("COMPOSITION")
+
+    @property
     def integrator(self) -> str:
         """
         str: The name of the integrator used in the simulation. The built-in integrators are "symba" (SyMBA), "rmvs"
-        (Regularized Mixed Variable Symplectic), "whm" (Wisdom-Holman Method), "helio" (Democratic Heliocentric), "tu4"
+        (Regularized Mixed Variable Symplectic), "whm" (Wisdom-Holman Method), "helio" (Democratic Heliocentric), "tu" (also "tu4")
         (T+U 4th order) and "ias15" (IAS15). Integrators registered with
         :func:`swiftest.extensions.register_integrator` are accepted as well. Setting "ringmoons" or "ringmoons-symba"
         sets "symba" with ``ringmoons=True``, and ``ringmoons_conversions`` False or True.
@@ -7962,6 +8003,10 @@ class Simulation:
 
         self._integrator = value
         if getattr(self, "_param", None):
+            if value == "tu4":
+                self.param.setdefault("COMPOSITION", "PEFRL")
+            else:
+                self.param.pop("COMPOSITION", None)
             self._apply_parameter_rules()
         return
 

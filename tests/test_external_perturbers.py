@@ -638,6 +638,68 @@ def test_restart_from_any_frame_is_bit_identical(tmp_path):
         np.testing.assert_array_equal(full_p.rh.values, part_p.rh.values)
 
 
+def test_restart_with_a_new_step(tmp_path):
+    """
+    A nested run restarted with another step starts its grid of steps afresh at the restart time, here 0.5, inside a
+    perturber step (0.48 to 0.6): the perturber simulation takes a shorter step to 0.5 and goes on with steps of the new
+    length from there. The run ends at 1.1, which is on the new grid, as accurate as one that keeps the old step
+    throughout, and a later restart from one of its frames with the new step repeats it bit for bit, so the new grid is
+    found again.
+    """
+    dt2 = 0.003  # 0.5 is not on its grid from 0, while 1.1 is on the grid from 0.5
+    tstop = 1.1
+    rh = {}
+    for label, dt in (("fine", DT / 4), ("old", DT)):
+        sim = _make_simulation(tmp_path / label, tstop=tstop, step_multiplier=30, dt=dt)
+        sim.set_parameter(tstep_out=0.1, verbose=False)
+        sim.run()
+        rh[label] = sim.to_xarray("data").rh.sel(name="Phobos").values[-1]
+
+    sim = _make_simulation(tmp_path / "part", tstop=0.5, step_multiplier=30)
+    sim.set_parameter(tstep_out=0.1, verbose=False)
+    sim.run()
+    sim.run(tstop=tstop, dt=dt2, tstep_out=0.099, restart_from=-1)
+    part_ds = swiftest.Simulation(simdir=sim.simdir, read_data=True, verbose=False).to_xarray("data")
+    times = part_ds.time.values
+    after = times[times > 0.5]
+    np.testing.assert_allclose(after[:-1], 0.5 + 0.099 * np.arange(1, after.size), rtol=0, atol=1e-12)
+    assert after[-1] == pytest.approx(tstop)
+    child_dir = Path(sim.simdir) / "external_perturbers"
+    child = swiftest.Simulation(simdir=child_dir, read_data=True, verbose=False).to_xarray("data")
+    tc = child.time.values
+    assert np.all(np.diff(tc) > 0)
+    np.testing.assert_allclose(tc[tc >= 0.5], 0.5 + 30 * dt2 * np.arange(np.sum(tc >= 0.5)), rtol=0, atol=1e-12)
+
+    err_old = np.linalg.norm(rh["old"] - rh["fine"])
+    err_part = np.linalg.norm(part_ds.rh.sel(name="Phobos").values[-1] - rh["fine"])
+    assert err_part < err_old
+
+    # A restart from a frame of the new grid, with the new step, repeats the run
+    again = tmp_path / "again"
+    _restart_from(Path(sim.simdir), again, after[3], "whm")
+    again_ds = swiftest.Simulation(simdir=again, read_data=True, verbose=False).to_xarray("data")
+    np.testing.assert_array_equal(part_ds.time.values, again_ds.time.values)
+    np.testing.assert_array_equal(part_ds.rh.values, again_ds.rh.values)
+    again_c = swiftest.Simulation(simdir=again / "external_perturbers", read_data=True, verbose=False).to_xarray("data")
+    np.testing.assert_array_equal(child.rh.values, again_c.rh.values)
+
+
+def test_restart_with_a_new_step_keeps_the_restart_time(tmp_path):
+    """
+    Without perturbers too, a restart with another step goes on from the restart time: the frames after it are whole
+    numbers of the new step from it, where they used to be put on the new step's grid from T0, up to a step later.
+    """
+    sim = _make_simulation(tmp_path / "sim", tstop=0.5, perturbers=False)
+    sim.set_parameter(tstep_out=0.1, verbose=False)
+    sim.run()
+    sim.run(tstop=1.1, dt=0.003, tstep_out=0.099, restart_from=-1)
+    times = swiftest.Simulation(simdir=sim.simdir, read_data=True, verbose=False).to_xarray("data").time.values
+    after = times[times > 0.5]
+    # Then the end, 1.1, which is on the new grid
+    expected = np.append(0.5 + 0.099 * np.arange(1, after.size), 1.1)
+    np.testing.assert_allclose(after, expected, rtol=0, atol=1e-12)
+
+
 def test_perturber_states_recorded_with_each_frame(tmp_path):
     """
     Each frame of a nested run records the perturbers' states relative to its central body at the frame's time,
@@ -732,3 +794,60 @@ def test_direct_perturbers_must_be_perturbers(tmp_path):
     sim = _make_simulation(tmp_path / "host", tstop=0.1, direct=["Mars"])
     with pytest.raises(ValueError, match="host"):
         sim.save()
+
+
+@pytest.mark.parametrize("start", [0.48, 0.5])
+def test_upgrade_old_step_grid(tmp_path, start):
+    """Change the step at a child boundary or inside a child interval."""
+    import pyarrow as pa
+
+    from swiftest.migrate import upgrade_arrow_dataset
+
+    path = tmp_path / "old"
+    sim = _make_simulation(path, tstop=start, step_multiplier=30)
+    sim.set_parameter(tstep_out=0.08 if start == 0.48 else 0.1)
+    sim.run()
+    del sim
+    for root in (path, path / "external_perturbers"):
+        directory = root / "data.swiftest"
+        stream = directory / "run_state.arrows"
+        with pa.OSFile(str(stream), "rb") as src:
+            old = pa.ipc.open_stream(src).read_all().drop(["dt", "tgrid"])
+        with pa.OSFile(str(stream), "wb") as dst, pa.ipc.new_stream(dst, old.schema) as writer:
+            writer.write_table(old)
+        original = stream.read_bytes()
+        assert upgrade_arrow_dataset(directory, dry_run=True) == [stream]
+        assert stream.read_bytes() == original
+        assert upgrade_arrow_dataset(directory) == [stream]
+        assert upgrade_arrow_dataset(directory) == []
+        with pa.OSFile(str(stream), "rb") as src:
+            restored = pa.ipc.open_stream(src).read_all()
+        assert restored.drop(["dt", "tgrid"]).equals(old)
+    resumed = swiftest.Simulation(simdir=path, read_data=True, verbose=False)
+    resumed.run(restart_from=-1, dt=0.003, tstep_out=0.099, tstop=start + 0.6)
+    times = resumed.to_xarray("data").time.values
+    np.testing.assert_allclose(times[-7:], np.r_[start + 0.099 * np.arange(1, 7), start + 0.6], rtol=0, atol=1e-12)
+    child = swiftest.Simulation(simdir=path / "external_perturbers", read_data=True, verbose=False)
+    tc = child.to_xarray("data").time.values
+    assert np.all(np.diff(tc) > 0)
+    np.testing.assert_allclose(tc[tc >= start], start + 0.09 * np.arange(np.sum(tc >= start)), rtol=0, atol=1e-12)
+
+
+def test_reject_inconsistent_restart_grid(tmp_path):
+    """An unknown change of step cannot be reconstructed from the original step alone."""
+    import json
+
+    import pyarrow as pa
+
+    from swiftest.migrate import upgrade_arrow_dataset
+
+    (tmp_path / "metadata.json").write_text(json.dumps({"dt": 0.1, "t0": 0.0, "format_version": 3}))
+    stream = tmp_path / "run_state.arrows"
+    table = pa.table({"frame_id": [0, 1], "time": [0.0, 0.15], "firstkick": [1, 0], "firstenergy": [1, 0], "rng_state": ["", ""]})
+    with pa.OSFile(str(stream), "wb") as dst, pa.ipc.new_stream(dst, table.schema) as writer:
+        writer.write_table(table, max_chunksize=1)
+    before = stream.read_bytes()
+    for dry_run in (True, False):
+        with pytest.raises(ValueError, match="Cannot infer"):
+            upgrade_arrow_dataset(tmp_path, dry_run=dry_run)
+        assert stream.read_bytes() == before

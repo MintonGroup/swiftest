@@ -14,13 +14,8 @@ contains
    module subroutine tu4_step_orbits(self, param, t, dt)
       !! author: David A. Minton
       !!
-      !! Advances the orbits of every body by one step of the fourth-order scheme of Forest & Ruth (1990) and Candy &
-      !! Rozmus (1991): four drifts along straight lines with three kicks between them,
-      !!
-      !!    drift c1 dt, kick d1 dt, drift c2 dt, kick d2 dt, drift c2 dt, kick d1 dt, drift c1 dt,
-      !!
-      !! where d1 = 1 / (2 - 2^(1/3)), d2 = 1 - 2 d1, c1 = d1 / 2 and c2 = (1 - d1) / 2. The second kick and the two
-      !! drifts around it go backward in time.
+      !! The T+U family shares the same drift and force evaluation. The default PEFRL composition (Omelyan, Mryglod & Folk
+      !! 2002) has four kicks and five drifts. The legacy Forest-Ruth composition has three kicks and four drifts.
       !!
       !! The scheme splits the Hamiltonian into the kinetic energy of every body, the central body included, and the
       !! potential energy, in barycentric coordinates. A drift moves each body along its barycentric velocity and a kick
@@ -39,29 +34,31 @@ contains
       real(DP),                   intent(in)    :: dt
          !! Step size
       ! Internals
-      real(DP), parameter :: CBRT2 = 1.2599210498948731647672106072782283505702514647015_DP
-         !! The cube root of 2
-      real(DP), parameter :: D1 = 1.0_DP / (2.0_DP - CBRT2)
-      real(DP), parameter :: D2 = 1.0_DP - 2.0_DP * D1
-      real(DP), parameter :: C1 = 0.5_DP * D1
-      real(DP), parameter :: C2 = 0.5_DP * (1.0_DP - D1)
-      real(DP), dimension(3), parameter :: DKICK  = [D1, D2, D1]
-         !! The lengths of the kicks, in units of the step
-      real(DP), dimension(3), parameter :: DDRIFT = [C1, C2, C2]
-         !! The lengths of the drifts that come before each kick, in units of the step
-      real(DP), dimension(3), parameter :: TKICK  = [C1, 0.5_DP, 1.0_DP - C1]
-         !! The times of the kicks, from the start of the step, in units of the step
-      integer(I4B) :: k
-      real(DP)     :: tk
+      real(DP), parameter :: C1 = 0.5_DP * FR_D1
+      real(DP), parameter :: C2 = 0.5_DP * (1.0_DP - FR_D1)
+      real(DP), parameter :: FR_D(4) = [C1, C2, C2, C1], FR_K(3) = [FR_D1, FR_D2, FR_D1]
+      ! Omelyan, Mryglod & Folk (2002), position extended Forest-Ruth-like scheme
+      real(DP), parameter :: XI = 0.1786178958448091_DP, LAM = -0.2123418310626054_DP, CHI = -0.06626458266981849_DP
+      real(DP), parameter :: PE_D(5) = [XI, CHI, 1 - 2*(XI + CHI), CHI, XI]
+      real(DP), parameter :: PE_K(4) = [0.5_DP - LAM, LAM, LAM, 0.5_DP - LAM]
 
-      do k = 1, 3
-         call tu4_drift_all(self, DDRIFT(k) * dt)
-         tk = t + TKICK(k) * dt
-         call tu4_kick_system(self, param, tk, DKICK(k) * dt)
-      end do
-      call tu4_drift_all(self, C1 * dt)
+      select case (param%composition)
+      case ("FOREST_RUTH")
+         call compose(FR_D, FR_K, [C1, 0.5_DP, 1 - C1])
+      case default
+         call compose(PE_D, PE_K, [XI, XI + CHI, 1 - XI - CHI, 1 - XI])
+      end select
+   contains
+      subroutine compose(drift, kick, times)
+         real(DP), intent(in) :: drift(:), kick(:), times(:)
+         integer(I4B) :: k
 
-      return
+         do k = 1, size(kick)
+            call tu4_drift_all(self, drift(k)*dt)
+            call tu4_kick_system(self, param, t + times(k)*dt, kick(k)*dt)
+         end do
+         call tu4_drift_all(self, drift(size(drift))*dt)
+      end subroutine compose
    end subroutine tu4_step_orbits
 
 

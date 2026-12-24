@@ -2780,6 +2780,8 @@ def _write_arrow_init_cond_into(
         "lyarkovsky_schach": lyark_schach,
         "lc_lm_exists": has_clm,
     }
+    if param.get("COMPOSITION"):
+        meta["composition"] = param["COMPOSITION"]
     with (out_path / "metadata.json").open("w", encoding="utf-8") as fh:
         json.dump(meta, fh, indent=2)
 
