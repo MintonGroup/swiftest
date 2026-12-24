@@ -87,7 +87,13 @@ contains
          ! changed the step
          call swiftest_arrow_read_step_grid(param%nc_in, param)
          nloops = swiftest_util_nsteps(param%tgrid, tstop, dt)
-         istart = ceiling((tstart - param%tgrid) / dt + 1.0_DP, kind=I8B)
+         if (param%lrestart) then
+            ! A stored frame is on the step grid. Roundoff just above an integer
+            ! must not skip a step and shift every nested interpolation interval.
+            istart = nint((tstart - param%tgrid) / dt, kind=I8B) + 1
+         else
+            istart = ceiling((tstart - param%tgrid) / dt + 1.0_DP, kind=I8B)
+         end if
          iloop = istart - 1
          iout = 0
          idump = 0

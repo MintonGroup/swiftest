@@ -1121,7 +1121,7 @@ contains
       logical,                       intent(in)    :: lbeg
          !! Capture the start of the step rather than its end
       ! Internals
-      integer(I4B) :: ihost, i, k, npl
+      integer(I4B) :: ihost, i, k, npl, ninherited
       real(DP), dimension(NDIM) :: rhost, vhost
 
       associate(sys => child%nbody_system, pl => child%nbody_system%pl, cb => child%nbody_system%cb)
@@ -1132,6 +1132,8 @@ contains
                                          ") is not a massive body of the external perturber simulation"
             call base_util_exit(FAILURE, param%display_unit)
          end if
+         ninherited = 0
+         if (allocated(sys%ext_pert)) ninherited = sys%ext_pert%npert
          rhost(:) = pl%rh(:, ihost)
          vhost(:) = ext_pert_vh(child, ihost)
 
@@ -1140,8 +1142,8 @@ contains
             do i = 1, npl
                if ((i /= ihost) .and. ldirect(pl%id(i))) k = k + 1
             end do
-            ext_pert%npert = k
-            npl = k
+            ext_pert%npert = k + ninherited
+            npl = ext_pert%npert
             if (allocated(ext_pert%id)) deallocate(ext_pert%id, ext_pert%Gmass, ext_pert%rbeg, ext_pert%vbeg, &
                                                    ext_pert%rend, ext_pert%vend)
             if (allocated(ext_pert%radius)) deallocate(ext_pert%radius, ext_pert%luminosity)
@@ -1163,14 +1165,16 @@ contains
                k = k + 1
                ext_pert%id(k) = pl%id(i)
                ext_pert%Gmass(k) = pl%Gmass(i)
-               ext_pert%radius(k) = pl%radius(i)
+               ! Point-mass runs without close-encounter checks do not allocate radii.
+               ext_pert%radius(k) = 0.0_DP
+               if (allocated(pl%radius)) ext_pert%radius(k) = pl%radius(i)
                ext_pert%luminosity(k) = 0.0_DP
                if (allocated(pl%luminosity)) ext_pert%luminosity(k) = pl%luminosity(i)
                ext_pert%rbeg(:, k) = pl%rh(:, i) - rhost(:)
                ext_pert%vbeg(:, k) = ext_pert_vh(child, i) - vhost(:)
             end do
          else
-            do k = 1, ext_pert%npert
+            do k = 1, ext_pert%npert - ninherited
                i = ext_pert_find(sys, ext_pert%id(k))
                if (i == 0) then
                   ext_pert%rend(:, k) = -rhost(:)
@@ -1186,11 +1190,62 @@ contains
                end if
             end do
          end if
+         if (ninherited > 0) call inherit_direct(sys%ext_pert, ext_pert%npert - ninherited, sys%t)
       end associate
 
       return
 
    contains
+
+      subroutine inherit_direct(outer, first, t)
+         !! The outer list already excludes indirect bodies. Translate its origin
+         !! from the child's barycenter to this host before fitting the finer spline.
+         type(swiftest_ext_pert), intent(in) :: outer
+         integer(I4B), intent(in) :: first
+         real(DP), intent(in) :: t
+         real(DP) :: r(NDIM, outer%npert), v(NDIM, outer%npert), voff(NDIM), gm
+         integer(I4B) :: j, idx
+         integer(I8B) :: id, depth, stride
+
+         associate(pl => child%nbody_system%pl, cb => child%nbody_system%cb)
+            call swiftest_ext_pert_positions_cb(outer, t, cb%Gmass, pl%nbody, pl%Gmass, pl%rh, r)
+            call swiftest_ext_pert_velocity(outer, t, v)
+            gm = cb%Gmass
+            voff = 0.0_DP
+            do j = 1, pl%nbody
+               gm = gm + pl%Gmass(j)
+               voff = voff + pl%Gmass(j) * ext_pert_vh(child, j)
+            end do
+            voff = voff / gm - vhost
+         end associate
+         do j = 1, outer%npert
+            idx = first + j
+            if (lbeg) then
+               ! Local ids are nonnegative. Encode an inherited body's source
+               ! id and distance beyond the child as -(id * nouter + depth).
+               stride = child%nouter
+               id = outer%id(j)
+               depth = 1
+               if (id < 0) then
+                  depth = 2 + modulo(-id - 1, stride - 1)
+                  id = (-id - 1) / (stride - 1)
+               end if
+               if (id * stride + depth > huge(0_I4B)) then
+                  write(param%display_unit, *) "External perturbers: inherited id exceeds output range"
+                  call base_util_exit(FAILURE, param%display_unit)
+               end if
+               ext_pert%id(idx) = -int(id * stride + depth, I4B)
+               ext_pert%Gmass(idx) = outer%Gmass(j)
+               ext_pert%radius(idx) = outer%radius(j)
+               ext_pert%luminosity(idx) = outer%luminosity(j)
+               ext_pert%rbeg(:, idx) = r(:, j) - rhost
+               ext_pert%vbeg(:, idx) = v(:, j) + voff
+            else
+               ext_pert%rend(:, idx) = r(:, j) - rhost
+               ext_pert%vend(:, idx) = v(:, j) + voff
+            end if
+         end do
+      end subroutine inherit_direct
 
       pure logical function ldirect(id)
          !! Whether the body with this id in the child acts on this system directly
@@ -1202,7 +1257,7 @@ contains
    end subroutine ext_pert_capture
 
 
-   subroutine ext_pert_child_snapshot(child)
+   recursive subroutine ext_pert_child_snapshot(child)
       !! author: David A. Minton
       !!
       !! Takes an output frame of the child's current state, once for each of its steps. On Coarray images but the
@@ -1222,13 +1277,14 @@ contains
             call child%system_history%take_snapshot(param, sys)
          end if
          child%iloop_frame = param%iloop
+         if (allocated(child%outer)) call swiftest_ext_pert_frame(child%outer, sys, param)
       end associate
 
       return
    end subroutine ext_pert_child_snapshot
 
 
-   subroutine ext_pert_child_frame(child, unit)
+   recursive subroutine ext_pert_child_frame(child, unit)
       !! author: David A. Minton
       !!
       !! Takes an output frame of the child's current state from the main simulation's directory
@@ -1246,30 +1302,6 @@ contains
 
       return
    end subroutine ext_pert_child_frame
-
-
-   pure function ext_pert_frame_in_step(param) result(lframe)
-      !! author: David A. Minton
-      !!
-      !! Whether the main simulation takes an output frame strictly inside the child step that starts now, before its
-      !! step param%iloop. It takes its next frame after step param%iloop + istep - iout - 1, or after its last step,
-      !! and the child's step ends with step param%iloop + nsub - 1, so the frame falls inside it if it comes no later
-      !! than step param%iloop + nsub - 2. A frame at the end of the child's step is taken with the child there
-      !! (swiftest_ext_pert_frame).
-      implicit none
-      ! Arguments
-      class(swiftest_parameters), intent(in) :: param
-         !! Run configuration parameters of the main simulation
-      ! Result
-      logical                                :: lframe
-         !! .true. if a frame of the main simulation falls inside the step
-
-      lframe = .false.
-      if (param%istep_out <= 0) return
-      lframe = (param%istep - param%iout < param%ext_pert_nsub) .or. (param%nloops - param%iloop < param%ext_pert_nsub - 1)
-
-      return
-   end function ext_pert_frame_in_step
 
 
    subroutine ext_pert_child_regrid(child, t, dt)
@@ -1308,7 +1340,7 @@ contains
          param%istart = 1
          param%iloop = 0
          param%nloops = swiftest_util_nsteps(t, param%tstop, dt)
-         child%iout = 0
+         param%iout = 0
          child%iloop_frame = -1
          call ext_pert_child_snapshot(child)
       end associate
@@ -1317,7 +1349,7 @@ contains
    end subroutine ext_pert_child_regrid
 
 
-   subroutine ext_pert_step_child(child)
+   recursive subroutine ext_pert_step_child(child, ext_pert, parent)
       !! author: David A. Minton
       !!
       !! Takes one step of the child, as the driver steps a simulation, and stores an output frame at the child's own
@@ -1329,9 +1361,19 @@ contains
       type(swiftest_ext_pert_child), intent(inout) :: child
          !! External perturber simulation
 
+      type(swiftest_ext_pert), intent(inout) :: ext_pert
+      class(swiftest_parameters), intent(in) :: parent
+
       associate(sys => child%nbody_system, param => child%param, dt => child%param%dt)
          ! As in the driver, param%iloop is the number of the step being taken
          param%iloop = param%iloop + 1
+         if (allocated(child%outer)) then
+            if (sys%ext_pert%isub >= param%ext_pert_nsub) call swiftest_ext_pert_advance(child%outer, sys, param)
+            sys%ext_pert%isub = sys%ext_pert%isub + 1
+         end if
+         ! Capture after refreshing the outer interval so both endpoints use the
+         ! same direct bodies and the same spline, even at a coarse step boundary.
+         call ext_pert_capture(child, ext_pert, parent, lbeg=.true.)
          call child%timer%start()
          call sys%step(param, sys%t, dt)
          call sys%discard(param)
@@ -1339,9 +1381,9 @@ contains
          child%lstepped = .true.
 
          if (param%istep_out > 0) then
-            child%iout = child%iout + 1
-            if (child%iout >= param%istep_out) then
-               child%iout = 0
+            param%iout = param%iout + 1
+            if (param%iout >= param%istep_out) then
+               param%iout = 0
                call ext_pert_child_snapshot(child)
             end if
          end if
@@ -1351,7 +1393,7 @@ contains
    end subroutine ext_pert_step_child
 
 
-   module subroutine swiftest_ext_pert_setup(child, nbody_system, param)
+   recursive module subroutine swiftest_ext_pert_setup(child, nbody_system, param)
       !! author: David A. Minton
       !!
       !! Reads and initializes the external perturber simulation from its directory and fills the perturbers' states for
@@ -1389,7 +1431,6 @@ contains
       end if
       display_style = "NESTED"
       ! The child shows its status on the terminal of this run too when this run shows a block for each frame
-      child%echo_unit = -1
       if (param%display_style == "CLASSIC") child%echo_unit = OUTPUT_UNIT
       call swiftest_io_get_args(integrator, param_file_name, display_style, from_cli=.false.)
       call child%param%set_integrator(integrator)
@@ -1398,10 +1439,6 @@ contains
       call child%param%read_in(param_file_name)
 
       associate(cp => child%param)
-         if (cp%lext_pert) then
-            write(unit, *) "External perturbers: the external perturber simulation cannot have perturbers of its own"
-            call base_util_exit(FAILURE, unit)
-         end if
          if (cp%lyorp) then
             ! The YORP tables are held in module variables shared by every simulation in the process
             write(unit, *) "External perturbers: the external perturber simulation cannot use YORP"
@@ -1452,30 +1489,38 @@ contains
          cp%nout = 1
          cp%istep = cp%istep_out
          ! The child's own frames are every istep_out of its steps from its start
-         child%iout = 0
-         if (cp%istep_out > 0) child%iout = int(modulo(cp%iloop, int(cp%istep_out, I8B)), I4B)
-         child%idump = 0
+         cp%iout = 0
+         if (cp%istep_out > 0) cp%iout = int(modulo(cp%iloop, int(cp%istep_out, I8B)), I4B)
 
          call swiftest_util_setup_construct_system(child%nbody_system, cp)
 #ifdef COARRAY
          ! Every Coarray image steps its own copy of the child, but only the first writes the child's files. It sets them
          ! up (or, on a restart, cuts them back to the last dump) before the others read them
-         if (param%lcoarray) then
+         child%multi_image = child%multi_image .or. param%lcoarray
+         if (child%multi_image) then
             cp%lno_output = (this_image() /= 1)
             if (this_image() /= 1) sync all
          end if
 #endif
          call child%nbody_system%initialize(child%system_history, cp)
 #ifdef COARRAY
-         if (param%lcoarray .and. (this_image() == 1)) sync all
+         if (child%multi_image .and. (this_image() == 1)) sync all
 #endif
          call child%nbody_system%initialize_addons(child%system_history, cp)
          call swiftest_io_check_backward(cp, unit)
          if (cp%ltides) call swiftest_tides_validate(child%nbody_system, cp)
          child%nbody_system%t = cp%tgrid + cp%iloop * cp%dt
-         ! The external perturber simulation has no perturbers of its own, so its figures that respond start now
-         call swiftest_figure_start(child%nbody_system, cp)
 
+         if (cp%lext_pert) then
+            allocate(child%outer)
+            child%outer%multi_image = child%multi_image
+            child%outer%echo_unit = child%echo_unit
+            call swiftest_ext_pert_setup(child%outer, child%nbody_system, cp)
+            child%nouter = 1 + child%outer%nouter
+         end if
+
+         ! Initialize the tidal response only once the outer tide raisers are available.
+         call swiftest_figure_start(child%nbody_system, cp)
          if (cp%lenergy .and. .not. cp%lno_output) then
             if (cp%lrestart) then
                call child%nbody_system%get_t0_values(cp)
@@ -1543,7 +1588,7 @@ contains
    end subroutine swiftest_ext_pert_setup
 
 
-   module subroutine swiftest_ext_pert_advance(child, nbody_system, param)
+   recursive module subroutine swiftest_ext_pert_advance(child, nbody_system, param)
       !! author: David A. Minton
       !!
       !! Moves the external perturbers on by one step of the child: records the perturbers at the start of the step,
@@ -1559,13 +1604,21 @@ contains
       class(swiftest_parameters),    intent(inout) :: param
          !! Run configuration parameters of the system it perturbs
 
+      integer(I8B) :: next_frame, child_frame
+
       associate(ext_pert => nbody_system%ext_pert)
-         if (ext_pert_frame_in_step(param)) call ext_pert_child_frame(child, param%display_unit)
+         ! A restart needs the left endpoint at every level. Map the earliest upcoming
+         ! regular or forced frame onto the coarser grid before advancing past it.
+         next_frame = child%inherited_frame
+         if (param%istep_out > 0) next_frame = min(next_frame, param%nloops, &
+            param%iloop - 1 + param%istep - param%iout)
+         child_frame = next_frame / param%ext_pert_nsub
+         if (child_frame == child%param%iloop) call ext_pert_child_frame(child, param%display_unit)
+         if (allocated(child%outer)) child%outer%inherited_frame = child_frame
          ext_pert%tbeg = child%nbody_system%t
          ext_pert%dt = child%param%dt
-         call ext_pert_capture(child, ext_pert, param, lbeg=.true.)
          call ext_pert_chdir(child%dir, param%display_unit)
-         call ext_pert_step_child(child)
+         call ext_pert_step_child(child, ext_pert, param)
          call ext_pert_chdir(child%home, param%display_unit)
          call ext_pert_capture(child, ext_pert, param, lbeg=.false.)
          ext_pert%isub = 0
@@ -1575,7 +1628,7 @@ contains
    end subroutine swiftest_ext_pert_advance
 
 
-   module subroutine swiftest_ext_pert_frame(child, nbody_system, param)
+   recursive module subroutine swiftest_ext_pert_frame(child, nbody_system, param)
       !! author: David A. Minton
       !!
       !! Called as the main simulation takes each of its output frames. A restart from the frame takes the child from its
@@ -1650,7 +1703,7 @@ contains
    end subroutine swiftest_ext_pert_snapshot
 
 
-   module subroutine swiftest_ext_pert_dump(child, nbody_system, param)
+   recursive module subroutine swiftest_ext_pert_dump(child, nbody_system, param)
       !! author: David A. Minton
       !!
       !! Writes the external perturber simulation's buffered frames (and its restart file, in its directory) along with the
@@ -1669,6 +1722,7 @@ contains
       ! On Coarray images but the first, which all step the child alike, the first writes the child's files
       if (child%param%lno_output) return
       call ext_pert_chdir(child%dir, param%display_unit)
+      if (allocated(child%outer)) call swiftest_ext_pert_dump(child%outer, child%nbody_system, child%param)
       call child%nbody_system%dump(child%param, child%system_history)
       call ext_pert_chdir(child%home, param%display_unit)
 
@@ -1676,7 +1730,7 @@ contains
    end subroutine swiftest_ext_pert_dump
 
 
-   module subroutine swiftest_ext_pert_report(child)
+   recursive module subroutine swiftest_ext_pert_report(child)
       !! author: David A. Minton
       !!
       !! Reports the state of the external perturber simulation, to its own log and to the terminal of the run that drives
@@ -1691,6 +1745,7 @@ contains
          !! External perturber simulation
 
       if (.not. allocated(child%nbody_system)) return
+      if (allocated(child%outer)) call swiftest_ext_pert_report(child%outer)
       associate(sys => child%nbody_system, cp => child%param)
          if (cp%lno_output) return
          if (sys%status_report%lshown .and. .not. child%lstepped) return
@@ -1709,7 +1764,7 @@ contains
    end subroutine swiftest_ext_pert_report
 
 
-   module subroutine swiftest_ext_pert_finish(child)
+   recursive module subroutine swiftest_ext_pert_finish(child)
       !! author: David A. Minton
       !!
       !! Closes the external perturber simulation's log at the end of the run
@@ -1719,6 +1774,7 @@ contains
          !! External perturber simulation
 
       if (.not. allocated(child%nbody_system)) return
+      if (allocated(child%outer)) call swiftest_ext_pert_finish(child%outer)
       if (child%param%lno_output) then
          ! A Coarray image other than the first writes nothing for the child
          if (child%param%log_output) close(child%param%display_unit)

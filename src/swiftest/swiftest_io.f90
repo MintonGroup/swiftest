@@ -740,10 +740,12 @@ contains
 
       call swiftest_arrow_prepare_restart(self, system_history, param)
 
-      ! Dump the encounter history if necessary
+      ! Dump the encounter history if necessary. From here on a large buffer may be written early (encounter_util_snapshot)
       if ((param%lenc_save_trajectory .or. param%lenc_save_closest) &
-         .and. allocated(self%encounter_history)) &
-            call self%encounter_history%dump(param)
+         .and. allocated(self%encounter_history)) then
+         call self%encounter_history%dump(param)
+         self%encounter_history%lflush = .true.
+      end if
       if (allocated(self%collision_history)) call self%collision_history%dump(param)
 
       ! Dump the nbody_system history to file. Each frame carries its run state (run_state.arrows), so a run restarts from

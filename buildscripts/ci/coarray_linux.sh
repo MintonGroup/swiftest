@@ -42,6 +42,9 @@ phase_test() {
     export OMP_NUM_THREADS="${OMP_NUM_THREADS:-1}"
     export OMPI_MCA_rmaps_base_oversubscribe=1
     export PRTE_MCA_rmaps_default_mapping_policy=":oversubscribe"
+    # With one process Open MPI 4.1 picks the UCX one-sided component, whose MPI_Win_create fails ("invalid window") for
+    # OpenCoarrays even in a program that only allocates a coarray. With more processes it picks sm, which works
+    export OMPI_MCA_osc="^ucx"
     # Open MPI refuses to start as root unless told it may (the local container runs as root)
     export OMPI_ALLOW_RUN_AS_ROOT=1 OMPI_ALLOW_RUN_AS_ROOT_CONFIRM=1
     export SHTOOLS_HOME="${PREFIX}"

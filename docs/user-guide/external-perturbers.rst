@@ -58,6 +58,41 @@ The two simulations must share their coordinate axes. When the states come from 
 frame, so the main simulation must not be rotated into its central body's equator
 (``align_to_central_body_rotation``). An oblate central body may still have any spin axis.
 
+A subsatellite around Iapetus
+-----------------------------
+
+Call :meth:`~Simulation.add_external_perturbers` on the simulation it returns to add another level. Start at the
+shortest orbital period and work outward. Here the subsatellite is hypothetical, and the masses, orbital elements
+and steps chosen for it are illustrative.
+
+.. code-block:: python
+
+    import swiftest
+
+    iapetus = swiftest.Simulation(simdir="iapetus", integrator="whm", MU="kg", DU2M=1e3, TU="d",
+                                  dt=0.01, tstop=365.0, tstep_out=1.0)
+    iapetus.add_solar_system_body("Iapetus")
+    iapetus.add_body(name="Subsatellite", mass=1e18, radius=60.0, a=4000.0, e=0.01,
+                     inc=2.0, capom=0.0, omega=0.0, capm=0.0)
+    saturn = iapetus.add_external_perturbers(["Saturn", "Titan"], simdir="saturn", step_multiplier=20)
+    solar = saturn.add_external_perturbers(["Sun", "Jupiter"], simdir="solar", step_multiplier=10)
+    iapetus.run()
+
+The three steps are 0.01, 0.2 and 2 days. Each multiplier applies to the preceding step. The three output
+directories are ``iapetus/data.swiftest``, ``iapetus/saturn/data.swiftest`` and ``iapetus/saturn/solar/data.swiftest``.
+After reopening the innermost simulation, follow ``iapetus.external_perturbers.external_perturbers`` to get
+the solar simulation. Repeat the same construction for additional levels.
+
+Swiftest adds the Iapetus system to the Saturn simulation, then adds the combined Saturn system to the solar
+simulation. Each host includes all the mass and barycentric offsets of the systems inside it. Leave Iapetus out
+of the Saturn body list and Saturn out of the solar body list to avoid duplicating the hosts.
+
+The subsatellite feels direct tides from Saturn, Titan, the Sun and Jupiter. At each step Swiftest translates
+the more distant perturbers from the system barycenter to the next host, including the velocity offset for
+Hermite interpolation. Each level's ``to_xarray("perturbers")`` includes all direct perturbers acting there.
+Immediate perturbers keep their original body IDs. Inherited perturbers have negative IDs to distinguish
+bodies from different simulations with the same local ID.
+
 Direct and indirect perturbers
 ------------------------------
 
@@ -68,6 +103,21 @@ directly, through its tidal field, its torques on the spins, and the reflex of i
 .. code-block:: python
 
     child = sim.add_external_perturbers(name=["Sun", "Earth", "Jupiter", "Ceres"], direct=["Sun"])
+
+Each ``direct`` list selects bodies from that child alone. The selection applies to every finer level.
+For example, after adding the Moon and its orbiters to ``lunar``, use
+
+.. code-block:: python
+
+    earth = lunar.add_external_perturbers("Earth", direct=["Earth"])
+    solar = earth.add_external_perturbers(
+        ["Sun", "Mercury", "Venus", "Mars", "Jupiter", "Saturn", "Uranus", "Neptune"], direct=["Sun"]
+    )
+    lunar.run()
+
+Earth and the Sun both exert direct tides on lunar orbiters. The other planets affect the orbit of the
+Earth-Moon barycenter, but their tides are excluded at both finer levels. Swiftest adds Earth as the host
+in the solar simulation, completing the eight planets.
 
 The cost of each step of the main simulation grows with the number of direct perturbers, while the child's own steps
 cost little. For satellites the Sun's tidal field outweighs the others' by orders of magnitude (Jupiter's at Mars is
@@ -158,8 +208,12 @@ and on the planet, computed in the same precise form as the main force.
 Integrators
 -----------
 
-All integrators can be the main simulation: WHM, RMVS, Helio, SyMBA and RingMoons. Any of WHM, RMVS, Helio and SyMBA
-can be the child.
+Choose each level's integrator independently. WHM, RMVS, Helio, SyMBA, TU4 and IAS15 can all run as
+children. RingMoons can run in the innermost simulation. For a comparison of WHM and IAS15 in a lunar
+orbiter, Earth–Moon and Solar System hierarchy, see
+:ref:`sphx_glr_auto_examples_04-ringmoons_and_planetocentric_4.5-lunar_frozen_orbit.py`.
+For a 180-day comparison with a published polar orbit, see
+:ref:`sphx_glr_auto_examples_04-ringmoons_and_planetocentric_4.6-lunar_perilune_sequence.py`.
 
 Energy and angular momentum
 ---------------------------
@@ -187,7 +241,8 @@ That record is for analysis only. A restart reads the child's own frames, so tha
 that was not interrupted. A run restarts from any of the main simulation's frames, not only from its last: when a frame
 of the main simulation falls inside a child step, the child takes an extra frame of its state at the start of that
 step, and a restart from that frame takes the child's step again from there. A frame at the end of a child step has
-the child take a frame there. Because these extra frames are chosen from the main simulation's output times alone, the
+the child take a frame there. Each such frame in turn requires a restart frame at the next level.
+Because these extra frames are chosen from the main simulation's output times alone, the
 files do not depend on when the frames are written (``dump_cadence``).
 
 A restart may change the step, ``dt``. The child's step stays ``step_multiplier`` times the new one, and both grids of
@@ -227,7 +282,7 @@ The main simulation's parameter file gains these parameters. :meth:`~Simulation.
 Parameter                  Meaning
 =========================  ==================================================================================
 ``EXT_PERT_DIR``           Directory of the child simulation, relative to the main one. Turns nesting on.
-``EXT_PERT_INTEGRATOR``    Integrator of the child (``WHM``, ``RMVS``, ``HELIO`` or ``SYMBA``).
+``EXT_PERT_INTEGRATOR``    Integrator of the child (see Integrators above).
 ``EXT_PERT_HOST_ID``       Id of the host in the child simulation.
 ``EXT_PERT_NSUB``          Steps of the main simulation per step of the child (K).
 ``EXT_PERT_INTERP``        ``HERMITE`` (default) or ``LINEAR``.
@@ -239,7 +294,7 @@ Limitations
 
 - The nesting is one way: the satellites do not perturb the child's bodies, and the host moves as a single point mass.
   The child's bodies feel neither the host's oblateness nor its satellites individually.
-- The child cannot have external perturbers of its own, and cannot use YORP.
+- YORP is available only in the innermost simulation.
 - A nested run can spread its test particles over Coarray images (``coarray=True``). Every image steps its own copy of
   the child, which is cheap next to the test particles, and the first image alone writes the child's files.
 

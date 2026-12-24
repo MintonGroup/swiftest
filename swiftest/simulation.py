@@ -147,7 +147,7 @@ _RUN_OUTPUT_NAMES = (
 _LEFTOVER_PATTERNS = (".*.staging", ".*.old-*", ".*.tmp", ".*.migrating")
 
 
-def _remove_simulation_products(simdir: Path, names: set[str], child_dirs: set[str]) -> list[str]:
+def _remove_simulation_products(simdir: Path, names: set[str], child_dirs: list[str]) -> list[str]:
     """
     Delete what Swiftest wrote in ``simdir`` and return the names of the entries that were kept.
 
@@ -157,7 +157,7 @@ def _remove_simulation_products(simdir: Path, names: set[str], child_dirs: set[s
     """
     for entry in list(simdir.iterdir()):
         name = entry.name
-        if name in child_dirs and entry.is_dir() and not entry.is_symlink():
+        if child_dirs and name == child_dirs[0] and entry.is_dir() and not entry.is_symlink():
             child_names = set(_RUN_OUTPUT_NAMES) | {
                 "param.yaml",
                 "param.in",
@@ -165,7 +165,7 @@ def _remove_simulation_products(simdir: Path, names: set[str], child_dirs: set[s
                 "init_cond.swiftest",
                 "data.swiftest",
             }
-            if not _remove_simulation_products(entry, child_names, set()):
+            if not _remove_simulation_products(entry, child_names, child_dirs[1:]):
                 entry.rmdir()
             continue
         is_store = name.endswith(".swiftest") and entry.is_dir() and (entry / "metadata.json").is_file()
@@ -510,6 +510,7 @@ class Simulation:
         self._integrator = None
         self._restart = False
         self._external_perturbers: Simulation | None = None
+        self._awaiting_inner_host = False
 
         # The parameter file keys that users set, and their arguments of Simulation() and set_parameter(), from the
         # parameter schema. The `_param_to_argument` property adds those of registered integrators.
@@ -955,13 +956,21 @@ class Simulation:
 
         self._resolve_step_size(verbose=verbose)
 
-        # Save initial conditions
+        # Load the whole chain before closing stores or replacing any output.
+        levels = self._perturber_levels()
+
         if not self.restart:
             self.clean(verbose=verbose)
+            for level in levels:
+                level.clean(verbose=False)
             self.save(verbose=verbose)
-
-        # The external perturber simulation sets EXT_PERT_HOST_ID and EXT_PERT_NSUB, so it is written first
-        child = self._write_external_perturbers(verbose=verbose)
+        else:
+            parent = self
+            for level in levels:
+                level._close_arrow_store()
+                parent._sync_external_perturbers()
+                level.write_param(verbose=False)
+                parent = level
 
         # Write out the current parameter set before executing run. A restart from a frame names it by its time, for
         # this run only: with TSTART at T0, a restart continues from the last frame
@@ -991,8 +1000,8 @@ class Simulation:
             if restart_tstart is not None:
                 self.param["TSTART"] = self.param["T0"]
                 self.write_param(verbose=False)
-        if child is not None:
-            child.read_output_file(read_encounters=False, read_collisions=False, verbose=False)
+        for level in reversed(levels):
+            level.read_output_file(read_encounters=False, read_collisions=False, verbose=False)
         # The compiled solver consumes only the active central field. Retain the
         # other fields for a later Python reload or change of central body.
         gravity_input = self.simdir / self.param["NC_IN"] / BODY_GRAVITY_FILENAME
@@ -1062,33 +1071,47 @@ class Simulation:
             if opened is not None:
                 opened.close()
 
+    def _perturber_levels(self) -> list[Simulation]:
+        """Return the successive child simulations, nearest first."""
+        levels = []
+        seen = {self.simdir.resolve()}
+        parent = self
+        while parent.param.get("EXT_PERT_DIR"):
+            child = parent.external_perturbers
+            if child is None:
+                raise FileNotFoundError(f"No external perturber simulation in {parent.simdir / parent.param['EXT_PERT_DIR']}")
+            if child.simdir.resolve() in seen:
+                raise ValueError("External perturber directories form a cycle")
+            seen.add(child.simdir.resolve())
+            levels.append(child)
+            parent = child
+        return levels
+
     def _has_eclipse_light_source(self) -> bool:
-        """Whether a body other than the central body shines: a massive body here or in the external perturbers."""
+        """An eclipse needs a luminous body other than this system's central body."""
+        return self._has_light_source(include_central=False)
 
-        def shines(sim: Simulation, central: bool) -> bool:
-            if len(sim.init_cond) == 0 or "luminosity" not in sim.init_cond:
-                return False
-            frame = sim._first_frame()
-            lum = np.nan_to_num(np.asarray(frame["luminosity"].values, dtype=np.float64))
-            if central:
-                return bool(np.any(lum > 0.0))
-            not_cb = np.asarray(frame["particle_type"].values != constants.CB_TYPE_NAME)
-            return bool(np.any((lum > 0.0) & not_cb))
-
-        child = self.external_perturbers if self.param.get("EXT_PERT_DIR") else None
-        return shines(self, central=False) or (child is not None and shines(child, central=True))
-
-    def _has_light_source(self) -> bool:
-        """Whether any body shines: the central body or a massive body here, or a body of the external perturbers."""
-
-        def shines(sim: Simulation) -> bool:
-            if len(sim.init_cond) == 0 or "luminosity" not in sim.init_cond:
-                return False
-            lum = np.nan_to_num(np.asarray(sim._first_frame()["luminosity"].values, dtype=np.float64))
-            return bool(np.any(lum > 0.0))
-
-        child = self.external_perturbers if self.param.get("EXT_PERT_DIR") else None
-        return shines(self) or (child is not None and shines(child))
+    def _has_light_source(self, include_central: bool = True) -> bool:
+        """Check local light sources and the direct selection at each outer level."""
+        parent = None
+        for level in [self, *self._perturber_levels()]:
+            if len(level.init_cond) and "luminosity" in level.init_cond:
+                frame = level._first_frame()
+                shines = np.asarray(frame.luminosity.values > 0.0)
+                if parent is None:
+                    if not include_central:
+                        shines &= frame.particle_type.values != constants.CB_TYPE_NAME
+                else:
+                    direct = getattr(parent, "_external_perturbers_direct", None)
+                    if direct is not None:
+                        shines &= np.isin(frame.name.values, direct)
+                    elif parent.param.get("EXT_PERT_DIRECT") is not None:
+                        shines &= np.isin(frame.id.values, parent.param["EXT_PERT_DIRECT"])
+                    shines &= frame.id.values != parent.param.get("EXT_PERT_HOST_ID")
+                if np.any(shines):
+                    return True
+            parent = level
+        return False
 
     def _first_frame(self) -> xr.Dataset:
         """The bodies of the initial conditions, without the time dimension."""
@@ -1143,7 +1166,7 @@ class Simulation:
     def add_external_perturbers(
         self,
         name: str | list[str] | None = None,
-        integrator: Literal["whm", "helio", "symba", "rmvs"] = "whm",
+        integrator: Literal["whm", "helio", "symba", "rmvs", "tu4", "ias15"] = "whm",
         host_name: str | None = None,
         host_rh: npt.ArrayLike | None = None,
         host_vh: npt.ArrayLike | None = None,
@@ -1166,6 +1189,9 @@ class Simulation:
         precision for distant perturbers. Between the child's steps the perturbers' positions are interpolated with a
         cubic Hermite spline. This system does not act back on the child.
 
+        Call this method again on the returned child to add another level. Each multiplier is relative to the
+        immediately preceding level. Each level passes its direct perturbers inward. Run the innermost simulation once.
+
         The host is added to the child at the barycenter of this system, with its total mass. Its body-center state is
         taken from JPL Horizons (``host_name``, by default the name of this simulation's central body) unless
         ``host_rh`` and ``host_vh`` are given. Both simulations must use the same coordinate axes (both ecliptic when the
@@ -1176,7 +1202,7 @@ class Simulation:
         name : str or list of str, optional
             Solar System bodies to add to the child from JPL Horizons (see :meth:`add_solar_system_body`). The most
             massive becomes the child's central body. Bodies can also be added to the returned child directly.
-        integrator : {"whm", "helio", "symba", "rmvs"}, default "whm"
+        integrator : {"whm", "helio", "symba", "rmvs", "tu4", "ias15"}, default "whm"
             Integrator of the child.
         host_name : str, optional
             Name of the host in the child. Defaults to the name of this simulation's central body.
@@ -1228,8 +1254,8 @@ class Simulation:
             host_name = str(ds.name.values[(ds.particle_type == CB_TYPE_NAME).values][0])
         if (host_rh is None) != (host_vh is None):
             raise ValueError("Give both host_rh and host_vh, or neither")
-        if step_multiplier is not None and int(step_multiplier) < 1:
-            raise ValueError("step_multiplier must be at least 1")
+        if step_multiplier is not None and (int(step_multiplier) < 1 or int(step_multiplier) != step_multiplier):
+            raise ValueError("step_multiplier must be an integer of at least 1")
 
         child = Simulation(
             simdir=self.simdir / simdir,
@@ -1249,6 +1275,7 @@ class Simulation:
             verbose=False,
         )
         child.ephemeris_date = self.ephemeris_date if date is None else date
+        child._awaiting_inner_host = True
         self._external_perturbers = child
         self._external_perturbers_tstep_out = tstep_out
         self._external_perturbers_host = {
@@ -1256,7 +1283,7 @@ class Simulation:
             "rh": None if host_rh is None else np.asarray(host_rh, dtype=np.float64),
             "vh": None if host_vh is None else np.asarray(host_vh, dtype=np.float64),
             "date": date,
-            "kwargs": kwargs,
+            "kwargs": {**kwargs, "include_moons": False},
         }
         self.param["EXT_PERT_DIR"] = simdir
         self.param["EXT_PERT_INTEGRATOR"] = integrator.upper()
@@ -1274,7 +1301,9 @@ class Simulation:
 
         if name is not None:
             child.add_solar_system_body(name, date=date, verbose=verbose, **kwargs)
-            self._add_external_perturber_host(verbose=verbose)
+            # Include the inner host in this system's mass, barycenter and step before exporting it.
+            if not self._awaiting_inner_host:
+                self._add_external_perturber_host(verbose=verbose)
         return child
 
     def _add_external_perturber_host(self, verbose: bool = False) -> None:
@@ -1305,7 +1334,7 @@ class Simulation:
 
         name = host["name"]
         if host["rh"] is None:
-            child.add_solar_system_body(name, date=host["date"], include_moons=False, verbose=verbose, **host["kwargs"])
+            child.add_solar_system_body(name, date=host["date"], verbose=verbose, **host["kwargs"])
             cds = child._first_frame()
             host_rh = cds.rh.sel(name=name).values
             host_vh = cds.vh.sel(name=name).values
@@ -1316,6 +1345,7 @@ class Simulation:
         cds = child._first_frame()
         self.param["EXT_PERT_HOST_ID"] = int(cds.id.sel(name=name).values)
 
+        child._awaiting_inner_host = False
         nsub = self._external_perturbers_nsub
         if nsub is None:
             nsub = max(1, int(np.floor(child.suggest_dt() / abs(float(self.param["DT"])))))
@@ -1378,30 +1408,17 @@ class Simulation:
             verbose=False,
         )
 
-    def _write_external_perturbers(self, verbose: bool = False, clean: bool = True) -> Simulation | None:
-        """
-        Write the child's initial conditions and parameters, after adding this system to it as the host. Before a run
-        the child's old output is removed first (``clean``); :meth:`save` keeps it. A restart keeps the child's
-        output and initial conditions, and writes only its parameters, so that its step follows this simulation's
-        (the solver takes the child from its old step to a new one when a restart changes the step).
-        """
-        if not self.param.get("EXT_PERT_DIR"):
-            return None
+    def _write_external_perturbers(self, verbose: bool = False) -> None:
+        """Save from the inside out so each host includes all finer systems."""
         child = self.external_perturbers
         if child is None:
             raise FileNotFoundError(f"No external perturber simulation in {self.simdir / self.param['EXT_PERT_DIR']}")
         if self.restart:
-            self._sync_external_perturbers()
-            child.write_param(verbose=False)
-            return child
+            return
         self._add_external_perturber_host(verbose=verbose)
         self._sync_external_perturbers()
         self._resolve_external_perturbers_direct()
-        if clean:
-            child.clean(verbose=False)
         child.save(verbose=False)
-        child.write_param(verbose=False)
-        return child
 
     def _resolve_external_perturbers_direct(self) -> None:
         """
@@ -7501,7 +7518,7 @@ class Simulation:
         if param_is_own and codename == "Swiftest" and self.param.get("EXT_PERT_DIR"):
             if not self.simdir.exists():
                 self.simdir.mkdir(parents=True, exist_ok=True)
-            self._write_external_perturbers(verbose=verbose, clean=False)
+            self._write_external_perturbers(verbose=verbose)
         # A copy, so that saving never changes the caller's dictionary
         param = dict(self.param if param is None else param)
 
@@ -7755,14 +7772,17 @@ class Simulation:
         """Name the external perturbers in ``ds`` as the perturber simulation names them, where it can be read."""
         if "id" not in ds:
             return ds
-        child = self.external_perturbers
-        store = getattr(child, "_arrow_store", None) if child is not None else None
-        if store is None:
-            return ds
-        bodies = store.bodies
-        if len(bodies) == 0:
-            return ds
-        lookup = {int(i): str(n).strip() for i, n in zip(ak.to_list(bodies["id"]), ak.to_list(bodies["name"]), strict=True)}
+        levels = self._perturber_levels()
+        lookup = {}
+        for depth, level in enumerate(levels):
+            store = level._arrow_store
+            if store is None or not len(store.bodies):
+                continue
+            bodies = store.bodies
+            for i, name in zip(ak.to_list(bodies["id"]), ak.to_list(bodies["name"]), strict=True):
+                # Match inherit_direct in swiftest_ext_pert.f90. Local ids stay unchanged.
+                key = int(i) if depth == 0 else -(int(i) * (len(levels) - 1) + depth)
+                lookup[key] = str(name).strip()
         names = [lookup.get(int(i), str(n)) for i, n in zip(ds["id"].values, ds["name"].values, strict=True)]
         return ds.assign_coords(name=np.asarray(names, dtype=str))
 
@@ -7884,6 +7904,8 @@ class Simulation:
 
     def close(self) -> None:
         """Close any open Arrow IPC memory maps and NetCDF file handles on this Simulation."""
+        if self._external_perturbers is not None:
+            self._external_perturbers.close()
         self._close_arrow_store()
         for attr in ("_data", "_init_cond", "_encounters", "_collisions", "_ring"):
             ds = getattr(self, attr, None)
@@ -7984,10 +8006,17 @@ class Simulation:
                 names.add(os.fspath(value))
         return names
 
-    def _simulation_child_dirs(self) -> set[str]:
-        """Directories inside ``simdir`` that hold child simulations (the external perturbers)."""
-        value = self.param.get("EXT_PERT_DIR")
-        return {os.fspath(value)} if value else set()
+    def _simulation_child_dirs(self) -> list[str]:
+        """Relative directory names along the chain, stopping at any symlink."""
+        dirs = []
+        level = self
+        while level is not None and level.param.get("EXT_PERT_DIR"):
+            name = _fsutil.validate_relative_name(level.param["EXT_PERT_DIR"], "EXT_PERT_DIR")
+            if (level.simdir / name).is_symlink():
+                break
+            dirs.append(name)
+            level = level.external_perturbers
+        return dirs
 
     def _set_central_body(
         self,
