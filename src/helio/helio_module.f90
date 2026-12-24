@@ -35,6 +35,8 @@ module helio
          !! negative barycentric velocity of the central body at the beginning of time step
       real(DP), dimension(NDIM)  :: ptend = 0.0_DP
          !! negative barycentric velocity of the central body at the end of time step
+      real(DP), dimension(NDIM)  :: vbbeg = 0.0_DP
+         !! barycentric velocity of the central body at the start of the step, before kicks
    contains
       procedure :: dealloc => helio_util_dealloc_cb
          !! Deallocates all allocatables and resets all values to defaults
@@ -336,6 +338,32 @@ module helio
          real(DP),                     intent(in)    :: dt
             !! Stepsize
       end subroutine helio_step_pl_begin
+
+      module subroutine helio_step_pl_begin_kick(self, nbody_system, param, t, dt)
+         implicit none
+         class(helio_pl),              intent(inout) :: self
+            !! Helio massive body particle object
+         class(swiftest_nbody_system), target, intent(inout) :: nbody_system
+            !! Swiftest nbody system object
+         class(swiftest_parameters),   intent(inout) :: param
+            !! Current run configuration parameters
+         real(DP),                     intent(in)    :: t
+            !! Time at the start of the step
+         real(DP),                     intent(in)    :: dt
+            !! Stepsize
+      end subroutine helio_step_pl_begin_kick
+
+      module subroutine helio_step_pl_begin_drift(self, nbody_system, param, dt)
+         implicit none
+         class(helio_pl),              intent(inout) :: self
+            !! Helio massive body particle object
+         class(swiftest_nbody_system), target, intent(inout) :: nbody_system
+            !! Swiftest nbody system object
+         class(swiftest_parameters),   intent(inout) :: param
+            !! Current run configuration parameters
+         real(DP),                     intent(in)    :: dt
+            !! Stepsize
+      end subroutine helio_step_pl_begin_drift
 
       module subroutine helio_step_pl_end(self, nbody_system, param, t, dt)
          implicit none

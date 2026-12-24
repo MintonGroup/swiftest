@@ -4,14 +4,22 @@
             rx0(:) = rx(:); ry0(:) = ry(:); rz0(:) = rz(:)
             vx0(:) = vx(:); vy0(:) = vy(:); vz0(:) = vz(:)
             ax0(:) = ax(:); ay0(:) = ay(:); az0(:) = az(:)
-            isperi0(:) = isperi(:); peri0(:) = peri(:); atp0(:) = atp(:)
-            aox0(:) = aox(:); aoy0(:) = aoy(:); aoz0(:) = aoz(:); aocb0(:) = aocb(:)
-            sx0(:) = sx(:); sy0(:) = sy(:); sz0(:) = sz(:); pend0 = pend; dlspin0(:) = dlspin(:)
-            theat0 = theat
-            aex0(:) = aex(:); aey0(:) = aey(:); aez0(:) = aez(:); dEext0 = dEext; dlext0(:) = dlext(:)
-            rext0 = rext
-            if (lbook_ext) ledext0 = self%ledger(id_ext)
-            call save_cb()
+            if (lqmin) then
+               isperi0(:) = isperi(:); peri0(:) = peri(:); atp0(:) = atp(:)
+            end if
+            if (lobl) then
+               aox0(:) = aox(:); aoy0(:) = aoy(:); aoz0(:) = aoz(:); aocb0(:) = aocb(:)
+            end if
+            if (lspinstep) then
+               sx0(:) = sx(:); sy0(:) = sy(:); sz0(:) = sz(:); pend0 = pend; dlspin0(:) = dlspin(:)
+            end if
+            if (ltide) theat0 = theat
+            if (lext) then
+               aex0(:) = aex(:); aey0(:) = aey(:); aez0(:) = aez(:); dEext0 = dEext; dlext0(:) = dlext(:)
+               rext0 = rext
+               if (lbook_ext) ledext0 = self%ledger(id_ext)
+            end if
+            if (lsave_cb) call save_cb()
             tstep = self%t
 
             ! The spin step that opens the step: its own half and the pending half of the last one
@@ -25,5 +33,7 @@
             if (ltide) call tides(.true.)
 
             ! The central body's rotation phase at the end of the step (swiftest_step_system)
-            call cb%rotphase_commit()
-            call cb%rotphase_update(param, tstep, dt)
+            if (lrotphase) then
+               call cb%rotphase_commit()
+               call cb%rotphase_update(param, tstep, dt)
+            end if

@@ -1102,6 +1102,7 @@ contains
       logical                        :: tstart_set              !! Is the start time set in the input file?
       logical                        :: tstop_set               !! Is the final time set in the input file?
       logical                        :: dt_set                  !! Is the step size set in the input file?
+      logical                        :: lclose_plpl_set         !! Was CHK_PLPL explicitly set in the input file?
       integer(I4B)                   :: ilength, ifirst, ilast, i         !! Variables used to parse input file
       character(STRMAX)              :: line                              !! Line of the input file
       character(len=:), allocatable  :: line_trim, param_name, param_value !! Strings used to parse the param file
@@ -1122,6 +1123,7 @@ contains
       tstart_set = .false.
       tstop_set = .false.
       dt_set = .false.
+      lclose_plpl_set = .false.
       seed_set = .false.
       lbad_flag = .false.
       associate(param => self)
@@ -1217,6 +1219,11 @@ contains
                   call swiftest_io_toupper(param_value)
                   call set_flag(param%lclose)
                   if (lbad_flag) go to 667
+               case ("CHK_PLPL")
+                  call swiftest_io_toupper(param_value)
+                  call set_flag(param%lclose_plpl)
+                  if (lbad_flag) go to 667
+                  lclose_plpl_set = .true.
                case ("CHK_RMIN")
                   read(param_value, *, err = 667, iomsg = iomsg) param%rmin
                case ("CHK_RMAX")
@@ -1812,6 +1819,39 @@ contains
 
          param%lmtiny_pl = (param%integrator == INT_SYMBA)
 
+         if (param%lcoarray) then
+#ifdef COARRAY
+            if (num_images() == 1) then
+               write(iomsg, *) "Only one Coarray image detected. Coarrays will not be used."
+               param%lcoarray = .false.
+            end if
+
+            select case(param%integrator)
+            case(INT_WHM, INT_RMVS, INT_HELIO, INT_SYMBA)
+            case default
+               write(iomsg, *) "Coarray-based parallelization of test particles are not compatible with this integrator. " &
+                              // "This parameter will be ignored."
+               param%lcoarray = .false.
+            end select
+
+            if (param%lcoarray .and. (param%integrator == INT_SYMBA)) then
+               if (lclose_plpl_set .and. param%lclose_plpl) then
+                  write(iomsg, *) 'SyMBA with COARRAY requires CHK_PLPL to be disabled (F)'
+                  iostat = -1
+                  go to 668
+               end if
+               param%lclose_plpl = .false.
+            end if
+#else
+            write(iomsg, *) "Coarray capability not detected. Swiftest must be compiled with Coarrays enabled. to use this feature."
+            param%lcoarray = .false.
+#endif
+         end if
+
+         if (param%integrator == INT_SYMBA .and. (.not. param%lclose_plpl)) then
+            param%collision_model = "MERGE"
+         end if
+
          if (param%lmtiny_pl .and. param%GMTINY < 0.0_DP) then
             write(iomsg, *) "GMTINY invalid or not set: ", param%GMTINY
             iostat = -1
@@ -1867,6 +1907,11 @@ contains
                write(iomsg, *) 'RINGMOONS requires SyMBA, or IAS15 with CHK_CLOSE'
                iostat = -1
                return
+            end if
+            if ((param%integrator == INT_SYMBA) .and. (.not. param%lclose_plpl)) then
+               write(iomsg, *) 'RINGMOONS requires CHK_PLPL to be enabled'
+               iostat = -1
+               go to 668
             end if
          end if
 
@@ -1961,44 +2006,29 @@ contains
             param%lencounter_sas_pltp = .true.
          end select
 
-         if (param%lcoarray) then
-#ifdef COARRAY
-            if (num_images() == 1) then
-               write(iomsg, *) "Only one Coarray image detected. Coarrays will not be used."
-               param%lcoarray = .false.
-            end if
-
-            select case(param%integrator)
-            case(INT_WHM, INT_RMVS, INT_HELIO)
-            case default
-               write(iomsg, *) "Coarray-based parallelization of test particles are not compatible with this integrator. " &
-                              // "This parameter will be ignored."
-               param%lcoarray = .false.
-            end select
-#else
-            write(iomsg, *) "Coarray capability not detected. Swiftest must be compiled with Coarrays enabled. to use this feature."
-            param%lcoarray = .false.
-#endif
-         end if
-
-         if (param%integrator == INT_SYMBA) then
+         if ((param%integrator == INT_SYMBA) .and. param%lclose_plpl) then
             if (.not.param%lenergy) then
                write(iomsg, *) 'This integrator requires ENERGY to be enabled.'
                iostat = -1
-               return
+               go to 668
             end if
             if (.not.param%lrotation) then
                write(iomsg, *) 'This integrator requires ROTATION to be enabled.'
                iostat = -1
-               return
+               go to 668
             end if
          end if
 
          iostat = 0
+     668 continue
 #ifdef COARRAY
       end if ! this_image() == 1
 #endif
       end associate
+#ifdef COARRAY
+      call co_broadcast(iostat, 1)
+#endif
+      if (iostat /= 0) return
       select type(self)
       type is (swiftest_parameters)
 #ifdef COARRAY
@@ -2110,7 +2140,7 @@ contains
          ! SyMBA splits the massive bodies at GMTINY
          lsymba = param%lmtiny_pl
          ! The integrators that resolve collisions with the collision models: the others merge every collision
-         lcollide = param%lclose .and. (lsymba .or. (param%integrator == INT_IAS15))
+         lcollide = param%lclose .and. ((lsymba .and. param%lclose_plpl) .or. (param%integrator == INT_IAS15))
          call io_param_writer_one("RESTART", param%lrestart, unit)
          call io_param_writer_one("T0", param%t0, unit)
          call io_param_writer_one("TSTART", param%tstart, unit)
@@ -2152,6 +2182,7 @@ contains
          call io_param_writer_one("RHILL_PRESENT", param%lrhill_present, unit)
          call io_param_writer_one("EXTRA_FORCE", param%lextra_force, unit)
          call io_param_writer_one("CHK_CLOSE", param%lclose, unit)
+         if (lall .or. lsymba) call io_param_writer_one("CHK_PLPL", param%lclose_plpl, unit)
          call io_param_writer_one("ENERGY", param%lenergy, unit)
          call io_param_writer_one("GR", param%lgr, unit)
          call io_param_writer_one("ROTATION", param%lrotation, unit)
@@ -2183,13 +2214,16 @@ contains
          call io_param_writer_one("YARKOVSKY_SCHACH", param%lyarkovsky_schach, unit)
          call io_param_writer_one("INTERACTION_LOOPS", param%interaction_loops, unit)
          ! The close encounter searches of SyMBA, and of RMVS for test particles, and the encounters SyMBA and IAS15 save
-         if (lall .or. lsymba) call io_param_writer_one("ENCOUNTER_CHECK_PLPL", param%encounter_check_plpl, unit)
+         if (lall .or. (lsymba .and. param%lclose_plpl)) &
+            call io_param_writer_one("ENCOUNTER_CHECK_PLPL", param%encounter_check_plpl, unit)
          if (lall .or. lsymba .or. (param%integrator == INT_RMVS)) &
             call io_param_writer_one("ENCOUNTER_CHECK_PLTP", param%encounter_check_pltp, unit)
-         if (lall .or. lcollide) call io_param_writer_one("ENCOUNTER_SAVE", param%encounter_save, unit)
-         ! Coarray test particles are for WHM, RMVS and Helio
+         if (lall .or. lcollide .or. (lsymba .and. param%lclose)) call io_param_writer_one("ENCOUNTER_SAVE", param%encounter_save, unit)
+         ! Coarray test particles are for WHM, RMVS, Helio, and SyMBA (when CHK_PLPL is disabled)
          if (lall .or. param%lcoarray .or. (param%integrator == INT_WHM) .or. (param%integrator == INT_RMVS) &
-                  .or. (param%integrator == INT_HELIO)) call io_param_writer_one("COARRAY", param%lcoarray, unit)
+                  .or. (param%integrator == INT_HELIO) &
+                  .or. ((param%integrator == INT_SYMBA) .and. (.not. param%lclose_plpl))) &
+            call io_param_writer_one("COARRAY", param%lcoarray, unit)
 
          if (param%lenergy) then
             call io_param_writer_one("FIRSTENERGY", param%lfirstenergy, unit)
@@ -2791,7 +2825,12 @@ contains
       call self%reader(LUN, iotype= "none", v_list=[""], iostat = ierr, iomsg = errmsg)
       if (ierr == 0) return
 
+#ifdef COARRAY
+      if (this_image() == 1) write(self%display_unit, *) "Error reading parameter file: " // trim(adjustl(errmsg))
+      sync all
+#else
       write(self%display_unit, *) "Error reading parameter file: " // trim(adjustl(errmsg))
+#endif
       call base_util_exit(FAILURE, self%display_unit)
    end subroutine swiftest_io_read_in_param
 

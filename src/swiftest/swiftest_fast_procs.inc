@@ -169,13 +169,11 @@
 
 
       subroutine add_pairwise()
-         !! The bodies' pulls on one another, added to the accelerations, one body at a time on all the others at once.
-         !! A body's pulls arrive in the order of the pairs in swiftest_kick_getacch_int_all_tri_norad_pl. With LRAD, the
-         !! bodies of a pair closer than the sum of their radii do not pull each other
-         !! (swiftest_kick_getacch_int_all_tri_rad_pl).
+         !! The bodies' pulls on one another: for each active source body m, compute interactions with all NL target lanes
+         !! using unit-stride vectorization over l = 1..NL.
          implicit none
          integer(I4B) :: l, m
-         real(DP) :: q2, qi, ddx, ddy, ddz
+         real(DP) :: ddx, ddy, ddz, q2, qi
 
          do m = 1, n
             do l = 1, NL
@@ -273,21 +271,34 @@
          lrp = .false.
          vx(:) = vx0(:); vy(:) = vy0(:); vz(:) = vz0(:)
          ax(:) = ax0(:); ay(:) = ay0(:); az(:) = az0(:)
-         isperi(:) = isperi0(:); peri(:) = peri0(:); atp(:) = atp0(:)
-         aox(:) = aox0(:); aoy(:) = aoy0(:); aoz(:) = aoz0(:); aocb(:) = aocb0(:)
-         sx(:) = sx0(:); sy(:) = sy0(:); sz(:) = sz0(:); pend = pend0; dlspin(:) = dlspin0(:)
-         theat = theat0
-         aex(:) = aex0(:); aey(:) = aey0(:); aez(:) = aez0(:); dEext = dEext0; dlext(:) = dlext0(:)
-         rext = rext0
-         if (lbook_ext) self%ledger(id_ext) = ledext0
-         self%cb%rot(:) = rot0(:); self%cb%dL(:) = dl0(:); self%cb%rotaxis(:) = rotaxis0(:)
-         self%cb%dLmag = dlmag0
-         self%cb%rotphase = rotphase0; self%cb%rotphase_end = rotphase_end0
-         self%cb%rotphase_t = rotphase_t0; self%cb%rotphase_end_t = rotphase_end_t0
-         self%cb%rotkbeg(:) = rotkbeg0(:); self%cb%rotkend(:) = rotkend0(:); self%cb%tkbeg = tkbeg0; self%cb%tkend = tkend0
-         self%cb%lkbeg = lkbeg0; self%cb%lkend = lkend0
-         self%cb%aobl(:) = aocb0(:); self%cb%aoblbeg(:) = aoblbeg0(:); self%cb%aoblend(:) = aoblend0(:)
-         if (lobl) call set_pole()
+         if (lqmin) then
+            isperi(:) = isperi0(:); peri(:) = peri0(:); atp(:) = atp0(:)
+         end if
+         if (lobl) then
+            aox(:) = aox0(:); aoy(:) = aoy0(:); aoz(:) = aoz0(:); aocb(:) = aocb0(:)
+         end if
+         if (lspinstep) then
+            sx(:) = sx0(:); sy(:) = sy0(:); sz(:) = sz0(:); pend = pend0; dlspin(:) = dlspin0(:)
+         end if
+         if (ltide) theat = theat0
+         if (lext) then
+            aex(:) = aex0(:); aey(:) = aey0(:); aez(:) = aez0(:); dEext = dEext0; dlext(:) = dlext0(:)
+            rext = rext0
+            if (lbook_ext) self%ledger(id_ext) = ledext0
+         end if
+         if (lsave_cb) then
+            self%cb%rot(:) = rot0(:); self%cb%dL(:) = dl0(:); self%cb%rotaxis(:) = rotaxis0(:)
+            self%cb%dLmag = dlmag0
+            self%cb%rotphase = rotphase0; self%cb%rotphase_end = rotphase_end0
+            self%cb%rotphase_t = rotphase_t0; self%cb%rotphase_end_t = rotphase_end_t0
+            self%cb%rotkbeg(:) = rotkbeg0(:); self%cb%rotkend(:) = rotkend0(:)
+            self%cb%tkbeg = tkbeg0; self%cb%tkend = tkend0
+            self%cb%lkbeg = lkbeg0; self%cb%lkend = lkend0
+            if (lobl) then
+               self%cb%aobl(:) = aocb0(:); self%cb%aoblbeg(:) = aoblbeg0(:); self%cb%aoblend(:) = aoblend0(:)
+               call set_pole()
+            end if
+         end if
       end subroutine undo_common
 
 

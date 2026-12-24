@@ -423,6 +423,46 @@ contains
    end subroutine compute_step_radial_aabb_one
 
 
+   pure subroutine compute_step_radial2_only_one(x, y, z, vx, vy, vz, dt, rmin2, rmax2)
+      !! author: David A. Minton
+      !!
+      !! Zero-sqrt linear-step squared radial interval [rmin2, rmax2] for zero-radius bodies along r(s) = r + s*v over [0, dt].
+      implicit none
+      real(DP), intent(in)  :: x, y, z, vx, vy, vz, dt
+         !! Position and velocity components, and step size
+      real(DP), intent(out) :: rmin2, rmax2
+         !! Padded squared radial interval of the step
+      ! Internals
+      real(DP) :: x1, y1, z1, r0_2, r1_2, rlo_2, rhi_2
+      real(DP) :: v2, rv, rv_dt, v2_dt2, rpad2
+
+      x1 = x + dt * vx
+      y1 = y + dt * vy
+      z1 = z + dt * vz
+
+      r0_2 = x * x + y * y + z * z
+      r1_2 = x1 * x1 + y1 * y1 + z1 * z1
+      rhi_2 = max(r0_2, r1_2)
+
+      v2 = vx * vx + vy * vy + vz * vz
+      rv = x * vx + y * vy + z * vz
+      rv_dt = rv * dt
+      v2_dt2 = v2 * dt * dt
+
+      if ((rv_dt < 0.0_DP) .and. (-rv_dt < v2_dt2) .and. (v2 > VSMALL)) then
+         rlo_2 = max(0.0_DP, r0_2 - (rv * rv) / v2)
+      else
+         rlo_2 = min(r0_2, r1_2)
+      end if
+
+      rpad2 = 8.0_DP * RSWEEP_PAD_REL * rhi_2
+      rmin2 = max(0.0_DP, rlo_2 - rpad2)
+      rmax2 = rhi_2 + rpad2
+
+      return
+   end subroutine compute_step_radial2_only_one
+
+
    pure subroutine compute_step_radial_only_one(x, y, z, vx, vy, vz, renc, dt, rmin, rmax)
       !! author: David A. Minton
       !!
@@ -1475,11 +1515,10 @@ contains
       !! author: David A. Minton
       !!
       !! Broad phase for massive body-test particle encounter checks. Each step the massive bodies (few) are sorted by
-      !! the radial interval [rmin, rmax] they cover during the step, padded by their encounter radius; each test particle
-      !! then finds the massive bodies whose intervals overlap its own with two binary searches, and only those pairs go
-      !! through a step AABB test and the exact closest-approach test (encounter_check_one). Nothing is cached and the test
-      !! particles are never sorted, so the cost per step is the same whatever the particles' orbits: a linear pass over
-      !! them plus the candidate pairs.
+      !! the squared radial interval [rmin2, rmax2] they cover during the step, padded by their encounter radius; each test
+      !! particle then finds the massive bodies whose intervals overlap its own, and only those pairs go through a step
+      !! AABB test and the exact closest-approach test (encounter_check_one). Zero sqrt calls on test particles and zero
+      !! heap allocations in serial mode for typical hit counts.
       implicit none
       ! Arguments
       integer(I4B),                            intent(in)  :: n1
@@ -1505,41 +1544,159 @@ contains
       ! Internals
       integer(I4B), parameter :: BLOCK_SIZE = 256 !! Test particles per work block (and per encounter bucket)
       integer(I4B), parameter :: LINEAR_SEARCH_MAX = 64 !! Up to this many massive bodies, count instead of binary search
-      integer(I4B) :: nt, nblock, ib, j, j0, j1, k, i, lo, hi, mid, k_lo, k_hi
-      real(DP)     :: rmin, rmax, x0, y0, z0, x1, y1, z1, pad_j
+      integer(I4B), parameter :: NSTACK_HITS = 64 !! Stack hit buffer size for serial zero-alloc sweeps
+      integer(I4B) :: nt, nblock, ib, j, j0, j1, k, i, lo, hi, mid, k_lo, k_hi, pkey, n_serial
+      real(DP)     :: rmin2, rmax2, x0, y0, z0, x1, y1, z1, pad_j, kkey
       logical      :: lenc_ij, lvdotr_ij
-      real(DP),         dimension(BLOCK_SIZE) :: b_rmin, b_rmax
-      integer(I4B),     dimension(:), allocatable :: perm
+      real(DP),         dimension(BLOCK_SIZE)  :: b_rmin2, b_rmax2
+      integer(I4B),     dimension(NSTACK_HITS) :: ser_i1, ser_i2
+      logical,          dimension(NSTACK_HITS) :: ser_lv
+      integer(I4B),     dimension(LINEAR_SEARCH_MAX) :: perm_s
+      integer(I4B),     dimension(:), allocatable :: perm_h
+      integer(I4B),     dimension(n1) :: perm
       real(DP),         dimension(n1) :: p_rmin, p_rmax, p_xmin, p_xmax, p_ymin, p_ymax, p_zmin, p_zmax
-      real(DP),         dimension(n1) :: s_rmin, s_rmax, s_rmax_prefix
+      real(DP),         dimension(n1) :: s_rmin2, s_rmax2, s_rmax2_prefix
       type(enc_bucket), dimension(:), allocatable :: buckets
+      type(enc_bucket) :: ser_spill
 
       nenc = 0_I8B
       if ((n1 <= 0) .or. (n2 <= 0)) return
 
       ! Step radial interval and AABB of each massive body, then the massive bodies sorted by rmin, with the running
-      ! maximum of rmax so that a binary search finds the first one that can reach a given radius
+      ! maximum of rmax**2 so that a range check finds the first one that can reach a given radius
       do i = 1, n1
          call compute_step_radial_aabb_one(r1(1, i), r1(2, i), r1(3, i), v1(1, i), v1(2, i), v1(3, i), renc1(i), dt, &
                                            p_rmin(i), p_rmax(i), p_xmin(i), p_xmax(i), p_ymin(i), p_ymax(i), p_zmin(i), p_zmax(i))
       end do
-      call util_sort(p_rmin, perm) ! perm is unallocated, so util_sort starts it from the identity
+      if (n1 <= LINEAR_SEARCH_MAX) then
+         do k = 1, n1
+            perm_s(k) = k
+         end do
+         do k = 2, n1
+            pkey = perm_s(k)
+            kkey = p_rmin(pkey)
+            j = k - 1
+            do while (j >= 1)
+               if (p_rmin(perm_s(j)) <= kkey) exit
+               perm_s(j + 1) = perm_s(j)
+               j = j - 1
+            end do
+            perm_s(j + 1) = pkey
+         end do
+         perm(1:n1) = perm_s(1:n1)
+      else
+         call util_sort(p_rmin, perm_h)
+         perm(1:n1) = perm_h(1:n1)
+      end if
+
       do k = 1, n1
-         s_rmin(k) = p_rmin(perm(k))
-         s_rmax(k) = p_rmax(perm(k))
+         s_rmin2(k) = max(0.0_DP, p_rmin(perm(k)))**2
+         s_rmax2(k) = max(0.0_DP, p_rmax(perm(k)))**2
       end do
-      s_rmax_prefix(1) = s_rmax(1)
+      s_rmax2_prefix(1) = s_rmax2(1)
       do k = 2, n1
-         s_rmax_prefix(k) = max(s_rmax_prefix(k - 1), s_rmax(k))
+         s_rmax2_prefix(k) = max(s_rmax2_prefix(k - 1), s_rmax2(k))
       end do
 
       nblock = (n2 + BLOCK_SIZE - 1) / BLOCK_SIZE
-      allocate(buckets(nblock))
-
       nt = 1 ! team size for this loop's work (1: serial)
       !$ nt = omp_tuning_nthreads(4_I8B * n2)
+
+      if (nt <= 1) then
+         n_serial = 0
+         do ib = 1, nblock
+            j0 = (ib - 1) * BLOCK_SIZE + 1
+            j1 = min(n2, ib * BLOCK_SIZE)
+            do j = j0, j1
+               call compute_step_radial2_only_one(r2(1, j), r2(2, j), r2(3, j), v2(1, j), v2(2, j), v2(3, j), dt, &
+                                                  b_rmin2(j - j0 + 1), b_rmax2(j - j0 + 1))
+            end do
+            do j = j0, j1
+               rmin2 = b_rmin2(j - j0 + 1)
+               rmax2 = b_rmax2(j - j0 + 1)
+               if ((s_rmax2_prefix(n1) < rmin2) .or. (s_rmin2(1) > rmax2)) cycle
+               if (n1 <= LINEAR_SEARCH_MAX) then
+                  k_lo = 1
+                  k_hi = 0
+                  do k = 1, n1
+                     k_lo = k_lo + merge(1, 0, s_rmax2_prefix(k) < rmin2)
+                     k_hi = k_hi + merge(1, 0, s_rmin2(k) <= rmax2)
+                  end do
+                  if (k_lo > k_hi) cycle
+               else
+                  lo = 1; hi = n1
+                  do while (lo < hi)
+                     mid = lo + (hi - lo) / 2
+                     if (s_rmax2_prefix(mid) < rmin2) then
+                        lo = mid + 1
+                     else
+                        hi = mid
+                     end if
+                  end do
+                  k_lo = lo
+                  if (s_rmin2(k_lo) > rmax2) cycle
+                  lo = k_lo; hi = n1
+                  do while (lo < hi)
+                     mid = lo + (hi - lo + 1) / 2
+                     if (s_rmin2(mid) <= rmax2) then
+                        lo = mid
+                     else
+                        hi = mid - 1
+                     end if
+                  end do
+                  k_hi = lo
+               end if
+
+               x0 = r2(1, j); x1 = x0 + dt * v2(1, j)
+               y0 = r2(2, j); y1 = y0 + dt * v2(2, j)
+               z0 = r2(3, j); z1 = z0 + dt * v2(3, j)
+               do k = k_lo, k_hi
+                  if (s_rmax2(k) < rmin2) cycle
+                  i = perm(k)
+                  pad_j = RSWEEP_PAD_REL * (abs(x0) + abs(x1))
+                  if ((min(x0, x1) - pad_j > p_xmax(i)) .or. (max(x0, x1) + pad_j < p_xmin(i))) cycle
+                  pad_j = RSWEEP_PAD_REL * (abs(y0) + abs(y1))
+                  if ((min(y0, y1) - pad_j > p_ymax(i)) .or. (max(y0, y1) + pad_j < p_ymin(i))) cycle
+                  pad_j = RSWEEP_PAD_REL * (abs(z0) + abs(z1))
+                  if ((min(z0, z1) - pad_j > p_zmax(i)) .or. (max(z0, z1) + pad_j < p_zmin(i))) cycle
+                  call encounter_check_one(x0 - r1(1, i), y0 - r1(2, i), z0 - r1(3, i), &
+                                           v2(1, j) - v1(1, i), v2(2, j) - v1(2, i), v2(3, j) - v1(3, i), &
+                                           renc1(i), dt, lenc_ij, lvdotr_ij)
+                  if (lenc_ij) then
+                     if (n_serial < NSTACK_HITS) then
+                        n_serial = n_serial + 1
+                        ser_i1(n_serial) = i
+                        ser_i2(n_serial) = j
+                        ser_lv(n_serial) = lvdotr_ij
+                     else
+                        call bucket_push(ser_spill, i, j, lvdotr_ij)
+                     end if
+                  end if
+               end do
+            end do
+         end do
+         nenc = int(n_serial, kind=I8B) + int(ser_spill%n, kind=I8B)
+         if (nenc > 0_I8B) then
+            allocate(index1(nenc), index2(nenc), lvdotr(nenc))
+            if (n_serial > 0) then
+               index1(1:n_serial) = ser_i1(1:n_serial)
+               index2(1:n_serial) = ser_i2(1:n_serial)
+               lvdotr(1:n_serial) = ser_lv(1:n_serial)
+            end if
+            if (ser_spill%n > 0) then
+               index1(n_serial+1:) = ser_spill%idx1(1:ser_spill%n)
+               index2(n_serial+1:) = ser_spill%idx2(1:ser_spill%n)
+               lvdotr(n_serial+1:) = ser_spill%lvdotr(1:ser_spill%n)
+            end if
+            if (nenc > 1_I8B) call sort_pairs_canonical(nenc, index1, index2, lvdotr)
+         end if
+         return
+      end if
+
+      allocate(buckets(nblock))
+
       !$omp parallel do num_threads(nt) if(nt > 1) default(private) schedule(static) &
-      !$omp shared(r1, v1, r2, v2, renc1, perm, s_rmin, s_rmax, s_rmax_prefix, p_xmin, p_xmax, p_ymin, p_ymax, &
+      !$omp shared(r1, v1, r2, v2, renc1, perm, s_rmin2, s_rmax2, s_rmax2_prefix, p_xmin, p_xmax, p_ymin, p_ymax, &
       !$omp        p_zmin, p_zmax, buckets) &
       !$omp firstprivate(n1, n2, nblock, dt)
       do ib = 1, nblock
@@ -1547,23 +1704,23 @@ contains
          j1 = min(n2, ib * BLOCK_SIZE)
          ! Radial intervals of the block's test particles first, in a loop of its own so that it vectorizes
          do j = j0, j1
-            call compute_step_radial_only_one(r2(1, j), r2(2, j), r2(3, j), v2(1, j), v2(2, j), v2(3, j), 0.0_DP, dt, &
-                                              b_rmin(j - j0 + 1), b_rmax(j - j0 + 1))
+            call compute_step_radial2_only_one(r2(1, j), r2(2, j), r2(3, j), v2(1, j), v2(2, j), v2(3, j), dt, &
+                                               b_rmin2(j - j0 + 1), b_rmax2(j - j0 + 1))
          end do
          do j = j0, j1
-            rmin = b_rmin(j - j0 + 1)
-            rmax = b_rmax(j - j0 + 1)
-            if ((s_rmax_prefix(n1) < rmin) .or. (s_rmin(1) > rmax)) cycle
+            rmin2 = b_rmin2(j - j0 + 1)
+            rmax2 = b_rmax2(j - j0 + 1)
+            if ((s_rmax2_prefix(n1) < rmin2) .or. (s_rmin2(1) > rmax2)) cycle
 
-            ! Massive bodies k_lo..k_hi (in rmin order) can overlap: k_lo is the first whose running maximum rmax reaches
-            ! rmin, k_hi the last whose rmin does not exceed rmax
+            ! Massive bodies k_lo..k_hi (in rmin order) can overlap: k_lo is the first whose running maximum rmax2 reaches
+            ! rmin2, k_hi the last whose rmin2 does not exceed rmax2
             if (n1 <= LINEAR_SEARCH_MAX) then
                ! Few massive bodies: branch-free counts over the sorted arrays beat binary searches
                k_lo = 1
                k_hi = 0
                do k = 1, n1
-                  k_lo = k_lo + merge(1, 0, s_rmax_prefix(k) < rmin)
-                  k_hi = k_hi + merge(1, 0, s_rmin(k) <= rmax)
+                  k_lo = k_lo + merge(1, 0, s_rmax2_prefix(k) < rmin2)
+                  k_hi = k_hi + merge(1, 0, s_rmin2(k) <= rmax2)
                end do
                if (k_lo > k_hi) cycle
             else
@@ -1571,20 +1728,20 @@ contains
                hi = n1
                do while (lo < hi)
                   mid = lo + (hi - lo) / 2
-                  if (s_rmax_prefix(mid) < rmin) then
+                  if (s_rmax2_prefix(mid) < rmin2) then
                      lo = mid + 1
                   else
                      hi = mid
                   end if
                end do
                k_lo = lo
-               if (s_rmin(k_lo) > rmax) cycle
+               if (s_rmin2(k_lo) > rmax2) cycle
 
                lo = k_lo
                hi = n1
                do while (lo < hi)
                   mid = lo + (hi - lo + 1) / 2
-                  if (s_rmin(mid) <= rmax) then
+                  if (s_rmin2(mid) <= rmax2) then
                      lo = mid
                   else
                      hi = mid - 1
@@ -1597,7 +1754,7 @@ contains
             y0 = r2(2, j); y1 = y0 + dt * v2(2, j)
             z0 = r2(3, j); z1 = z0 + dt * v2(3, j)
             do k = k_lo, k_hi
-               if (s_rmax(k) < rmin) cycle
+               if (s_rmax2(k) < rmin2) cycle
                i = perm(k)
                pad_j = RSWEEP_PAD_REL * (abs(x0) + abs(x1))
                if ((min(x0, x1) - pad_j > p_xmax(i)) .or. (max(x0, x1) + pad_j < p_xmin(i))) cycle

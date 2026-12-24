@@ -11,24 +11,87 @@
 ! included after its contains, that take their step (whm_step_tp), with the discard test of RMVS (rmvs_discard_tp), and
 ! check them for encounters (rmvs_encounter_check_tp). The rest is in swiftest_fast_tp.inc.
 
+      function tp_encounter_raw() result(lany)
+         !! RMVS: fast zero-allocation encounter pre-check directly against self%tp%rh and self%tp%vh before tp_load(),
+         !! with an inline 3D step-AABB filter and immediate exit on the first hit.
+         implicit none
+         logical :: lany
+         integer(I4B) :: l, m
+         real(DP) :: adt, rpad, p1, pad, pxmin, pxmax, pymin, pymax, pzmin, pzmax, q2c
+         real(DP) :: px0, py0, pz0, pvx, pvy, pvz
+         real(DP) :: tx0, ty0, tz0, tvx0, tvy0, tvz0, t1, tpad
+
+         lany = .false.
+         adt = abs(dt)
+         associate(trh => self%tp%rh, tvh => self%tp%vh)
+            do m = 1, n
+               rpad = renc(m) * (1.0_DP + MARGIN)
+               q2c = rpad * rpad
+               px0 = rx(m); py0 = ry(m); pz0 = rz(m)
+               pvx = vx(m); pvy = vy(m); pvz = vz(m)
+               p1 = px0 + dt * pvx; pad = rpad + 1.0e-11_DP * (rpad + abs(px0) + abs(p1))
+               pxmin = min(px0, p1) - pad; pxmax = max(px0, p1) + pad
+               p1 = py0 + dt * pvy; pad = rpad + 1.0e-11_DP * (rpad + abs(py0) + abs(p1))
+               pymin = min(py0, p1) - pad; pymax = max(py0, p1) + pad
+               p1 = pz0 + dt * pvz; pad = rpad + 1.0e-11_DP * (rpad + abs(pz0) + abs(p1))
+               pzmin = min(pz0, p1) - pad; pzmax = max(pz0, p1) + pad
+               do l = 1, ntp
+                  tx0 = trh(1, l); tvx0 = tvh(1, l); t1 = tx0 + dt * tvx0
+                  tpad = 1.0e-11_DP * (abs(tx0) + abs(t1))
+                  if ((max(tx0, t1) + tpad < pxmin) .or. (min(tx0, t1) - tpad > pxmax)) cycle
+                  ty0 = trh(2, l); tvy0 = tvh(2, l); t1 = ty0 + dt * tvy0
+                  tpad = 1.0e-11_DP * (abs(ty0) + abs(t1))
+                  if ((max(ty0, t1) + tpad < pymin) .or. (min(ty0, t1) - tpad > pymax)) cycle
+                  tz0 = trh(3, l); tvz0 = tvh(3, l); t1 = tz0 + dt * tvz0
+                  tpad = 1.0e-11_DP * (abs(tz0) + abs(t1))
+                  if ((max(tz0, t1) + tpad < pzmin) .or. (min(tz0, t1) - tpad > pzmax)) cycle
+                  if (lmeet(tx0 - px0, ty0 - py0, tz0 - pz0, tvx0 - pvx, tvy0 - pvy, tvz0 - pvz, q2c, tdir, adt)) then
+                     lany = .true.
+                     return
+                  end if
+               end do
+            end do
+         end associate
+      end function tp_encounter_raw
+
+
       function tp_encounter() result(lany)
          !! RMVS: whether a test particle may come within the encounter radius of a body over the step, as
          !! rmvs_encounter_check_tp finds it from the bodies' state at its start, with the margin of the discard tests on
          !! the radii (lmeet)
          implicit none
          logical :: lany
-         integer(I4B) :: l, m, nhit
-         real(DP) :: q2c
+         integer(I4B) :: l, m
+         real(DP) :: adt, rpad, p1, pad, pxmin, pxmax, pymin, pymax, pzmin, pzmax, q2c
+         real(DP) :: px0, py0, pz0, pvx, pvy, pvz, t1, tpad
 
-         nhit = 0
+         lany = .false.
+         adt = abs(dt)
          do m = 1, n
-            q2c = (renc(m) * (1.0_DP + MARGIN))**2
+            rpad = renc(m) * (1.0_DP + MARGIN)
+            q2c = rpad * rpad
+            px0 = rsx(m); py0 = rsy(m); pz0 = rsz(m)
+            pvx = vsx(m); pvy = vsy(m); pvz = vsz(m)
+            p1 = px0 + dt * pvx; pad = rpad + 1.0e-11_DP * (rpad + abs(px0) + abs(p1))
+            pxmin = min(px0, p1) - pad; pxmax = max(px0, p1) + pad
+            p1 = py0 + dt * pvy; pad = rpad + 1.0e-11_DP * (rpad + abs(py0) + abs(p1))
+            pymin = min(py0, p1) - pad; pymax = max(py0, p1) + pad
+            p1 = pz0 + dt * pvz; pad = rpad + 1.0e-11_DP * (rpad + abs(pz0) + abs(p1))
+            pzmin = min(pz0, p1) - pad; pzmax = max(pz0, p1) + pad
             do l = 1, ntp
-               nhit = nhit + merge(1, 0, lmeet(tx(l) - rsx(m), ty(l) - rsy(m), tz(l) - rsz(m), tvx(l) - vsx(m), &
-                                               tvy(l) - vsy(m), tvz(l) - vsz(m), q2c, tdir, abs(dt)))
+               t1 = tx(l) + dt * tvx(l); tpad = 1.0e-11_DP * (abs(tx(l)) + abs(t1))
+               if ((max(tx(l), t1) + tpad < pxmin) .or. (min(tx(l), t1) - tpad > pxmax)) cycle
+               t1 = ty(l) + dt * tvy(l); tpad = 1.0e-11_DP * (abs(ty(l)) + abs(t1))
+               if ((max(ty(l), t1) + tpad < pymin) .or. (min(ty(l), t1) - tpad > pymax)) cycle
+               t1 = tz(l) + dt * tvz(l); tpad = 1.0e-11_DP * (abs(tz(l)) + abs(t1))
+               if ((max(tz(l), t1) + tpad < pzmin) .or. (min(tz(l), t1) - tpad > pzmax)) cycle
+               if (lmeet(tx(l) - px0, ty(l) - py0, tz(l) - pz0, tvx(l) - pvx, tvy(l) - pvy, tvz(l) - pvz, &
+                         q2c, tdir, adt)) then
+                  lany = .true.
+                  return
+               end if
             end do
          end do
-         lany = (nhit > 0)
       end function tp_encounter
 
 
@@ -174,12 +237,21 @@
          !! closest to in an encounter (rmvs_discard_tp)
          implicit none
          logical :: lfl
-         integer(I4B) :: l
+         integer(I4B) :: l, ip
 
          lfl = .false.
          if (.not. LRMVS) return
-         if (size(tplrad) < ntp) return
+         if ((size(tplperi) < ntp) .or. (size(tpplperP) < ntp)) return
+         if (.not. allocated(self%pl%radius)) return
          do l = 1, ntp
-            if (min(tperi0(l), tperi(l)) * (1.0_DP - MARGIN) < tplrad(l)) lfl = .true.
+            if (tplperi(l)) then
+               ip = tpplperP(l)
+               if ((ip >= 1) .and. (ip <= n)) then
+                  if (min(tperi0(l), tperi(l)) * (1.0_DP - MARGIN) < self%pl%radius(ip)) then
+                     lfl = .true.
+                     return
+                  end if
+               end if
+            end if
          end do
       end function tp_lperi

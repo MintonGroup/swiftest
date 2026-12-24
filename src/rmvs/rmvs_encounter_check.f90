@@ -32,11 +32,15 @@ contains
       logical                                 :: lencounter
          !! Returns true if there is at least one close encounter
       ! Internals
-      integer(I4B)                            :: i, j, nsub
-      integer(I8B)                            :: nenc
-      logical, dimension(:),      allocatable :: lvdotr
-      integer(I4B), dimension(:), allocatable :: index1, index2, sub
-      real(DP),     dimension(:,:), allocatable :: rsub, vsub
+      integer(I4B), parameter                   :: NSTACK = 64
+      integer(I4B)                              :: i, j, nsub, isub
+      integer(I8B)                              :: nenc, k
+      logical, dimension(:),      allocatable   :: lvdotr
+      integer(I4B), dimension(:), allocatable   :: index1, index2
+      integer(I4B), dimension(NSTACK)           :: sub_s
+      real(DP),     dimension(NDIM, NSTACK)     :: rsub_s, vsub_s
+      integer(I4B), dimension(:), allocatable   :: sub_h
+      real(DP),     dimension(:,:), allocatable :: rsub_h, vsub_h
       class(rmvs_pl),               pointer     :: pl
 
       ! The minimization and linear solvers can sometimes lead to floating point exceptions. Rather than halting the code entirely
@@ -59,21 +63,48 @@ contains
             ! having an encounter (the rest are masked out until they take the whole step at once), as in Swifter's
             ! rmvs_step_out2. The subset keeps the original order, so the encounter list is unchanged.
             if (nsub == 0) return
-            allocate(sub(nsub), rsub(NDIM, nsub), vsub(NDIM, nsub))
-            sub(:) = pack([(j, j = 1, ntp)], tp%lmask(1:ntp))
-            rsub(:, :) = tp%rh(:, sub(:))
-            vsub(:, :) = tp%vh(:, sub(:))
-            call encounter_check_all_pltp(param, npl, nsub, pl%rbeg, pl%vbeg, rsub, vsub, pl%renc, dt, &
-                                          nenc, index1, index2, lvdotr, lbrute=.true.)
-            if (nenc > 0_I8B) index2(1_I8B:nenc) = sub(index2(1_I8B:nenc))
+            if (nsub <= NSTACK) then
+               isub = 0
+               do j = 1, ntp
+                  if (tp%lmask(j)) then
+                     isub = isub + 1
+                     sub_s(isub) = j
+                     rsub_s(1, isub) = tp%rh(1, j); rsub_s(2, isub) = tp%rh(2, j); rsub_s(3, isub) = tp%rh(3, j)
+                     vsub_s(1, isub) = tp%vh(1, j); vsub_s(2, isub) = tp%vh(2, j); vsub_s(3, isub) = tp%vh(3, j)
+                  end if
+               end do
+               call encounter_check_all_pltp(param, npl, nsub, pl%rbeg, pl%vbeg, rsub_s(:, 1:nsub), vsub_s(:, 1:nsub), &
+                                             pl%renc, dt, nenc, index1, index2, lvdotr, lbrute=.true.)
+               if (nenc > 0_I8B) then
+                  do k = 1_I8B, nenc
+                     index2(k) = sub_s(index2(k))
+                  end do
+               end if
+            else
+               allocate(sub_h(nsub), rsub_h(NDIM, nsub), vsub_h(NDIM, nsub))
+               isub = 0
+               do j = 1, ntp
+                  if (tp%lmask(j)) then
+                     isub = isub + 1
+                     sub_h(isub) = j
+                     rsub_h(1, isub) = tp%rh(1, j); rsub_h(2, isub) = tp%rh(2, j); rsub_h(3, isub) = tp%rh(3, j)
+                     vsub_h(1, isub) = tp%vh(1, j); vsub_h(2, isub) = tp%vh(2, j); vsub_h(3, isub) = tp%vh(3, j)
+                  end if
+               end do
+               call encounter_check_all_pltp(param, npl, nsub, pl%rbeg, pl%vbeg, rsub_h, vsub_h, pl%renc, dt, &
+                                             nenc, index1, index2, lvdotr, lbrute=.true.)
+               if (nenc > 0_I8B) index2(1_I8B:nenc) = sub_h(index2(1_I8B:nenc))
+            end if
          end if
 
          lencounter = (nenc > 0_I8B)
          if (lencounter) then
-            tp%plencP(index2(1_I8B:nenc)) = index1(1_I8B:nenc)
-            do j = 1, ntp
-               i = tp%plencP(j)
-               if (i > 0) pl%nenc(i) = pl%nenc(i) + 1
+            do k = 1_I8B, nenc
+               i = index1(k)
+               j = index2(k)
+               if (tp%plencP(j) > 0) pl%nenc(tp%plencP(j)) = pl%nenc(tp%plencP(j)) - 1
+               tp%plencP(j) = i
+               pl%nenc(i) = pl%nenc(i) + 1
             end do
          end if
       end associate

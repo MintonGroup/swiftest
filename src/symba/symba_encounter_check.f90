@@ -53,15 +53,16 @@ contains
             call encounter_check_all_plpl(param, npl, pl%rh, pl%vb, pl%renc, dt, nenc, index1, index2, lvdotr)
          else
             call encounter_check_all_plplm(param, nplm, nplt, pl%rh(:, 1:nplm), pl%vb(:, 1:nplm), pl%rh(:, nplm+1:npl), &
-                  pl%vb(:, nplm+1:npl), pl%renc(1:nplm), pl%renc(nplm+1:npl), dt, nenc, index1, index2, lvdotr)
+                  pl%vb(:, nplm+1:npl), pl%renc(1:nplm), pl%renc(nplm+1:npl), dt, nenc, index1, index2, lvdotr, &
+                  GMcb=cb%Gmass)
          end if
 
          lany_encounter = nenc > 0_I8B
          if (lany_encounter) then
             call plpl_encounter%resize(nenc)
-            call move_alloc(lvdotr, plpl_encounter%lvdotr)
-            call move_alloc(index1, plpl_encounter%index1)
-            call move_alloc(index2, plpl_encounter%index2)
+            plpl_encounter%lvdotr(1_I8B:nenc) = lvdotr(1_I8B:nenc)
+            plpl_encounter%index1(1_I8B:nenc) = index1(1_I8B:nenc)
+            plpl_encounter%index2(1_I8B:nenc) = index2(1_I8B:nenc)
          end if
 
          if (lany_encounter) then
@@ -113,22 +114,26 @@ contains
       logical                                   :: lany_encounter
          !! Returns true if there is at least one close encounter
       ! Internals
-      integer(I4B)              :: i, j, nenc_enc
-      integer(I8B)              :: k, lidx
+      integer(I8B), parameter   :: NSTACK = 64_I8B
+      integer(I4B)              :: i, j
+      integer(I8B)              :: k, lidx, nenc_enc, nkeep
       real(DP)                  :: dx, dy, dz, dvx, dvy, dvz
       real(DP)                  :: rlim2, rji2, rcrit12, rshell_irec
-      logical, dimension(:), allocatable :: lencmask, lencounter
-      integer(I8B), dimension(:), allocatable :: eidx
+      logical,      dimension(NSTACK)         :: lenc_s
+      integer(I8B), dimension(NSTACK)         :: eidx_s
+      logical,      dimension(:), allocatable :: lenc_h
+      integer(I8B), dimension(:), allocatable :: eidx_h
       class(symba_pl), pointer :: pl
 
       lany_encounter = .false.
       if (self%nenc == 0) return
 
       call symba_parts(nbody_system, pl=pl)
-      allocate(lencmask(self%nenc))
-      lencmask(:) = (self%status(1:self%nenc) == ACTIVE) .and. (self%level(1:self%nenc) == irec - 1)
-      nenc_enc = count(lencmask(:))
-      if (nenc_enc == 0) return
+      nenc_enc = 0_I8B
+      do k = 1_I8B, self%nenc
+         if ((self%status(k) == ACTIVE) .and. (self%level(k) == irec - 1)) nenc_enc = nenc_enc + 1_I8B
+      end do
+      if (nenc_enc == 0_I8B) return
 
       ! Only the bodies in the list are checked, so their encounter radii at this level are computed here, as
       ! symba_util_set_renc would, rather than for every massive body
@@ -137,47 +142,59 @@ contains
          rshell_irec = rshell_irec * RSHELL
       end do
 
-      allocate(eidx(nenc_enc))
-      allocate(lencounter(nenc_enc))
-      lidx = 0_I8B
-      do k = 1_I8B, self%nenc
-         if (.not. lencmask(k)) cycle
-         lidx = lidx + 1_I8B
-         eidx(lidx) = k
-      end do
-      lencounter(:) = .false.
+      if (nenc_enc <= NSTACK) then
+         call check_list_plpl(eidx_s, lenc_s)
+      else
+         allocate(eidx_h(nenc_enc), lenc_h(nenc_enc))
+         call check_list_plpl(eidx_h, lenc_h)
+      end if
+
+      return
+
+   contains
+
+      subroutine check_list_plpl(eidx, lencounter)
+         implicit none
+         integer(I8B), dimension(:), intent(out) :: eidx
+         logical,      dimension(:), intent(out) :: lencounter
+
+         lidx = 0_I8B
+         do k = 1_I8B, self%nenc
+            if ((self%status(k) /= ACTIVE) .or. (self%level(k) /= irec - 1)) cycle
+            lidx = lidx + 1_I8B
+            eidx(lidx) = k
+            lencounter(lidx) = .false.
+         end do
 
 #ifdef DOCONLOC
-      do concurrent(lidx = 1_I8B:nenc_enc) shared(self, pl, eidx, lencounter, dt, rshell_irec) &
-                    local(i, j, k, dx, dy, dz, dvx, dvy, dvz, rcrit12, rlim2, rji2)
+         do concurrent(lidx = 1_I8B:nenc_enc) shared(self, pl, eidx, lencounter, dt, rshell_irec) &
+                       local(i, j, k, dx, dy, dz, dvx, dvy, dvz, rcrit12, rlim2, rji2)
 #else
-      do concurrent(lidx = 1_I8B:nenc_enc)
+         do concurrent(lidx = 1_I8B:nenc_enc)
 #endif
-         k = eidx(lidx)
-         i = self%index1(k)
-         j = self%index2(k)
-         ! Scalars, not arrays: LLVM Flang allocates local arrays on the heap in every iteration
-         dx = pl%rh(1, j) - pl%rh(1, i); dy = pl%rh(2, j) - pl%rh(2, i); dz = pl%rh(3, j) - pl%rh(3, i)
-         dvx = pl%vb(1, j) - pl%vb(1, i); dvy = pl%vb(2, j) - pl%vb(2, i); dvz = pl%vb(3, j) - pl%vb(3, i)
-         rcrit12 = (pl%shell_radius(i) + pl%shell_radius(j)) &
-                 * rshell_irec
-         call encounter_check_one(dx, dy, dz, dvx, dvy, dvz, rcrit12, dt, lencounter(lidx), self%lvdotr(k))
-         if (lencounter(lidx)) then
-            ! Check to see if these are physically overlapping bodies first, which we should ignore. Overlap is measured
-            ! at the separation at which the pair collides (symba_pl%collision_radius), so that the bodies that the
-            ! collision check lets pass (LIPAD tracers, which collide at the radius of one of their planetesimals, and
-            ! pairs that have just bounced) keep their mutual force at the deeper levels
-            rlim2 = pl%collision_radius(i, j)**2
-            rji2 = dx**2 + dy**2 + dz**2
-            lencounter(lidx) = rji2 > rlim2
-         end if
-      end do
+            k = eidx(lidx)
+            i = self%index1(k)
+            j = self%index2(k)
+            ! Scalars, not arrays: LLVM Flang allocates local arrays on the heap in every iteration
+            dx = pl%rh(1, j) - pl%rh(1, i); dy = pl%rh(2, j) - pl%rh(2, i); dz = pl%rh(3, j) - pl%rh(3, i)
+            dvx = pl%vb(1, j) - pl%vb(1, i); dvy = pl%vb(2, j) - pl%vb(2, i); dvz = pl%vb(3, j) - pl%vb(3, i)
+            rcrit12 = (pl%shell_radius(i) + pl%shell_radius(j)) * rshell_irec
+            call encounter_check_one(dx, dy, dz, dvx, dvy, dvz, rcrit12, dt, lencounter(lidx), self%lvdotr(k))
+            if (lencounter(lidx)) then
+               ! Check to see if these are physically overlapping bodies first, which we should ignore. Overlap is measured
+               ! at the separation at which the pair collides (symba_pl%collision_radius), so that the bodies that the
+               ! collision check lets pass (LIPAD tracers, which collide at the radius of one of their planetesimals, and
+               ! pairs that have just bounced) keep their mutual force at the deeper levels
+               rlim2 = pl%collision_radius(i, j)**2
+               rji2 = dx**2 + dy**2 + dz**2
+               lencounter(lidx) = rji2 > rlim2
+            end if
+         end do
 
-      lany_encounter = any(lencounter(:))
-      if (lany_encounter) then
-         nenc_enc = count(lencounter(:))
-         eidx(1_I8B:nenc_enc) = pack(eidx(:), lencounter(:))
+         nkeep = 0_I8B
          do lidx = 1_I8B, nenc_enc
+            if (.not. lencounter(lidx)) cycle
+            nkeep = nkeep + 1_I8B
             k = eidx(lidx)
             i = self%index1(k)
             j = self%index2(k)
@@ -187,9 +204,9 @@ contains
             pl%levelm(j) = MAX(irec, pl%levelm(j))
             self%level(k) = irec
          end do
-      end if
+         lany_encounter = (nkeep > 0_I8B)
+      end subroutine check_list_plpl
 
-      return
    end function symba_encounter_check_list_plpl
 
 
@@ -212,12 +229,15 @@ contains
       logical                                   :: lany_encounter
          !! Returns true if there is at least one close encounter
       ! Internals
-      integer(I4B)              :: i, j, nenc_enc
-      integer(I8B)              :: k, lidx
+      integer(I8B), parameter   :: NSTACK = 64_I8B
+      integer(I4B)              :: i, j
+      integer(I8B)              :: k, lidx, nenc_enc, nkeep
       real(DP)                  :: dx, dy, dz, dvx, dvy, dvz
       real(DP)                  :: rlim2, rji2, rshell_irec
-      logical, dimension(:), allocatable :: lencmask, lencounter
-      integer(I8B), dimension(:), allocatable :: eidx
+      logical,      dimension(NSTACK)         :: lenc_s
+      integer(I8B), dimension(NSTACK)         :: eidx_s
+      logical,      dimension(:), allocatable :: lenc_h
+      integer(I8B), dimension(:), allocatable :: eidx_h
       class(symba_pl), pointer :: pl
       class(symba_tp), pointer :: tp
 
@@ -225,10 +245,11 @@ contains
       if (self%nenc == 0) return
 
       call symba_parts(nbody_system, pl=pl, tp=tp)
-      allocate(lencmask(self%nenc))
-      lencmask(:) = (self%status(1:self%nenc) == ACTIVE) .and. (self%level(1:self%nenc) == irec - 1)
-      nenc_enc = count(lencmask(:))
-      if (nenc_enc == 0) return
+      nenc_enc = 0_I8B
+      do k = 1_I8B, self%nenc
+         if ((self%status(k) == ACTIVE) .and. (self%level(k) == irec - 1)) nenc_enc = nenc_enc + 1_I8B
+      end do
+      if (nenc_enc == 0_I8B) return
 
       ! Only the bodies in the list are checked, so their encounter radii at this level are computed here, as
       ! symba_util_set_renc would, rather than for every massive body
@@ -237,42 +258,55 @@ contains
          rshell_irec = rshell_irec * RSHELL
       end do
 
-      allocate(eidx(nenc_enc))
-      allocate(lencounter(nenc_enc))
-      lidx = 0_I8B
-      do k = 1_I8B, self%nenc
-         if (.not. lencmask(k)) cycle
-         lidx = lidx + 1_I8B
-         eidx(lidx) = k
-      end do
-      lencounter(:) = .false.
-#ifdef DOCONLOC
-      do concurrent(lidx = 1_I8B:nenc_enc) shared(self, pl, tp, eidx, lencounter, dt, rshell_irec) &
-                    local(i, j, k, dx, dy, dz, dvx, dvy, dvz, rlim2, rji2)
-#else
-      do concurrent(lidx = 1_I8B:nenc_enc)
-#endif
-         k = eidx(lidx)
-         i = self%index1(k)
-         j = self%index2(k)
-         ! Scalars, not arrays: LLVM Flang allocates local arrays on the heap in every iteration
-         dx = tp%rh(1, j) - pl%rh(1, i); dy = tp%rh(2, j) - pl%rh(2, i); dz = tp%rh(3, j) - pl%rh(3, i)
-         dvx = tp%vb(1, j) - pl%vb(1, i); dvy = tp%vb(2, j) - pl%vb(2, i); dvz = tp%vb(3, j) - pl%vb(3, i)
-         call encounter_check_one(dx, dy, dz, dvx, dvy, dvz, pl%shell_radius(i) * rshell_irec, dt, &
-                                    lencounter(lidx), self%lvdotr(k))
-         if (lencounter(lidx)) then
-            rlim2 = (pl%radius(i))**2
-            rji2 = dx**2 + dy**2 + dz**2 ! Check to see if these are physically overlapping bodies first,
-                                             ! which we should ignore
-            lencounter(lidx) = rji2 > rlim2
-         end if
-      end do
+      if (nenc_enc <= NSTACK) then
+         call check_list_pltp(eidx_s, lenc_s)
+      else
+         allocate(eidx_h(nenc_enc), lenc_h(nenc_enc))
+         call check_list_pltp(eidx_h, lenc_h)
+      end if
 
-      lany_encounter = any(lencounter(:))
-      if (lany_encounter) then
-         nenc_enc = count(lencounter(:))
-         eidx(1_I8B:nenc_enc) = pack(eidx(:), lencounter(:))
+      return
+
+   contains
+
+      subroutine check_list_pltp(eidx, lencounter)
+         implicit none
+         integer(I8B), dimension(:), intent(out) :: eidx
+         logical,      dimension(:), intent(out) :: lencounter
+
+         lidx = 0_I8B
+         do k = 1_I8B, self%nenc
+            if ((self%status(k) /= ACTIVE) .or. (self%level(k) /= irec - 1)) cycle
+            lidx = lidx + 1_I8B
+            eidx(lidx) = k
+            lencounter(lidx) = .false.
+         end do
+#ifdef DOCONLOC
+         do concurrent(lidx = 1_I8B:nenc_enc) shared(self, pl, tp, eidx, lencounter, dt, rshell_irec) &
+                       local(i, j, k, dx, dy, dz, dvx, dvy, dvz, rlim2, rji2)
+#else
+         do concurrent(lidx = 1_I8B:nenc_enc)
+#endif
+            k = eidx(lidx)
+            i = self%index1(k)
+            j = self%index2(k)
+            ! Scalars, not arrays: LLVM Flang allocates local arrays on the heap in every iteration
+            dx = tp%rh(1, j) - pl%rh(1, i); dy = tp%rh(2, j) - pl%rh(2, i); dz = tp%rh(3, j) - pl%rh(3, i)
+            dvx = tp%vb(1, j) - pl%vb(1, i); dvy = tp%vb(2, j) - pl%vb(2, i); dvz = tp%vb(3, j) - pl%vb(3, i)
+            call encounter_check_one(dx, dy, dz, dvx, dvy, dvz, pl%shell_radius(i) * rshell_irec, dt, &
+                                       lencounter(lidx), self%lvdotr(k))
+            if (lencounter(lidx)) then
+               rlim2 = (pl%radius(i))**2
+               rji2 = dx**2 + dy**2 + dz**2 ! Check to see if these are physically overlapping bodies first,
+                                                ! which we should ignore
+               lencounter(lidx) = rji2 > rlim2
+            end if
+         end do
+
+         nkeep = 0_I8B
          do lidx = 1_I8B, nenc_enc
+            if (.not. lencounter(lidx)) cycle
+            nkeep = nkeep + 1_I8B
             k = eidx(lidx)
             i = self%index1(k)
             j = self%index2(k)
@@ -282,9 +316,9 @@ contains
             tp%levelm(j) = MAX(irec, tp%levelm(j))
             self%level(k) = irec
          end do
-      end if
+         lany_encounter = (nkeep > 0_I8B)
+      end subroutine check_list_pltp
 
-      return
    end function symba_encounter_check_list_pltp
 
 
@@ -331,9 +365,9 @@ contains
                call pltp_encounter%resize(nenc)
                pltp_encounter%status(1:nenc) = ACTIVE
                pltp_encounter%level(1:nenc) = irec
-               call move_alloc(index1, pltp_encounter%index1)
-               call move_alloc(index2, pltp_encounter%index2)
-               call move_alloc(lvdotr, pltp_encounter%lvdotr)
+               pltp_encounter%index1(1_I8B:nenc) = index1(1_I8B:nenc)
+               pltp_encounter%index2(1_I8B:nenc) = index2(1_I8B:nenc)
+               pltp_encounter%lvdotr(1_I8B:nenc) = lvdotr(1_I8B:nenc)
                pltp_encounter%id1(1:nenc) = pl%id(pltp_encounter%index1(1:nenc))
                pltp_encounter%id2(1:nenc) = tp%id(pltp_encounter%index2(1:nenc))
                ! pl%lencounter is reset at the start of the step (symba_step_reset_system); resetting it here

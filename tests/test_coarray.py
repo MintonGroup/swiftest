@@ -118,9 +118,12 @@ def _build_test_system(
     """Create a deterministic Sun + Jupiter + Saturn + bound/escaping test-particle simulation."""
     sim = swiftest.Simulation(
         simdir=str(simdir),
+        integrator=integrator,
+        coarray=coarray,
         compute_conservation_values=True,
         general_relativity=False,
         rotation=False,
+        **({"plpl_encounter_check": False} if integrator == "symba" else {}),
     )
     sim.add_body(name="Sun", mass=1.0, radius=0.00465, rh=[0.0, 0.0, 0.0], vh=[0.0, 0.0, 0.0])
     sim.add_body(
@@ -200,9 +203,9 @@ def caf_exe() -> Path:
     return exe
 
 
-@pytest.mark.parametrize("integrator", ["whm", "helio", "rmvs"])
+@pytest.mark.parametrize("integrator", ["whm", "helio", "rmvs", "symba"])
 def test_coarray_parity_rebalance_and_restart(tmp_path: Path, caf_exe: Path, integrator: str) -> None:
-    """Verify 4-image Coarray parity, rebalancing, Arrow shards, and restart across WHM, HELIO, and RMVS."""
+    """Verify 4-image Coarray parity, rebalancing, Arrow shards, and restart across WHM, HELIO, RMVS, and SyMBA."""
     d_ser = tmp_path / "serial"
     d_caf = tmp_path / "coarray"
 
@@ -299,7 +302,7 @@ def test_coarray_rebalance_when_image1_empties(tmp_path: Path, caf_exe: Path) ->
 
 
 def test_coarray_single_image_and_symba_fallback(tmp_path: Path, caf_exe: Path) -> None:
-    """Verify swiftest_caf cleanly falls back to image 1 when COARRAY=F or with SyMBA."""
+    """Verify swiftest_caf falls back cleanly on COARRAY=F (WHM and SyMBA) and 1-image runs, and rejects SyMBA COARRAY+CHK_PLPL."""
     # 1. WHM with COARRAY=F launched on 4 images
     d_whm = tmp_path / "whm_no_caf"
     _build_test_system(d_whm, "whm", coarray=False, n_bound=4, n_escape=0)
@@ -309,39 +312,47 @@ def test_coarray_single_image_and_symba_fallback(tmp_path: Path, caf_exe: Path) 
     assert (d_whm / "data.swiftest" / "tp_states.arrows").is_file()
     assert not list((d_whm / "data.swiftest").glob("tp_states.part_*.arrows"))
 
-    # 2. SyMBA with COARRAY=T launched on 4 images (must auto-disable Coarray cleanly)
-    d_symba = tmp_path / "symba_fallback"
-    sim_symba = swiftest.Simulation(
-        simdir=str(d_symba),
-        compute_conservation_values=True,
-        general_relativity=False,
-        rotation=True,
-    )
-    sim_symba.add_body(name="Sun", mass=1.0, radius=0.00465, rh=[0.0, 0.0, 0.0], vh=[0.0, 0.0, 0.0])
-    sim_symba.add_body(
-        name="Jupiter",
-        a=5.2,
-        e=0.048,
-        inc=1.3,
-        capom=100.0,
-        omega=273.0,
-        capm=20.0,
-        mass=9.5479e-4,
-        radius=0.000478,
-    )
-    sim_symba.set_parameter(
-        t0=0.0,
-        tstop=0.2,
-        dt=0.01,
-        istep_out=10,
-        dump_cadence=1,
-        integrator="symba",
-        coarray=True,
-    )
-    sim_symba.save()
+    # 2. SyMBA with COARRAY=F launched on 4 images falls back to Image 1 cleanly
+    d_symba = tmp_path / "symba_no_caf"
+    _build_test_system(d_symba, "symba", coarray=False, n_bound=4, n_escape=0)
     _run_caf(caf_exe, d_symba, "symba", num_images=4, display_style="quiet")
     reloaded = swiftest.Simulation(simdir=str(d_symba), read_data=True)
-    assert len(reloaded.frames.time) == 3
+    assert len(reloaded.frames.time) == 6
+    assert (d_symba / "data.swiftest" / "tp_states.arrows").is_file()
+    assert not list((d_symba / "data.swiftest").glob("tp_states.part_*.arrows"))
+
+    # 3. Single-image run with COARRAY=T falls back to serial layout cleanly
+    d_one = tmp_path / "symba_1img"
+    _build_test_system(d_one, "symba", coarray=True, n_bound=4, n_escape=0)
+    _run_caf(caf_exe, d_one, "symba", num_images=1, display_style="quiet")
+    reloaded_one = swiftest.Simulation(simdir=str(d_one), read_data=True)
+    assert len(reloaded_one.frames.time) == 6
+    assert (d_one / "data.swiftest" / "tp_states.arrows").is_file()
+    assert not list((d_one / "data.swiftest").glob("tp_states.part_*.arrows"))
+
+    # 4. SyMBA with COARRAY=T and explicit CHK_PLPL=T fails cleanly at runtime
+    d_bad = tmp_path / "symba_bad_chk_plpl"
+    _build_test_system(d_bad, "symba", coarray=True, n_bound=4, n_escape=0)
+    param_txt = (d_bad / "param.yaml").read_text().replace("chk_plpl: false", "chk_plpl: true")
+    assert "chk_plpl: true" in param_txt
+    (d_bad / "param.yaml").write_text(param_txt)
+    env = os.environ.copy()
+    env["OMP_NUM_THREADS"] = "1"
+    env["GFORTRAN_NUM_IMAGES"] = "4"
+    env["FOR_COARRAY_NUM_IMAGES"] = "4"
+    env.setdefault("OMPI_MCA_rmaps_base_oversubscribe", "1")
+    env.setdefault("PRTE_MCA_rmaps_default_mapping_policy", ":oversubscribe")
+    env.setdefault("OMPI_ALLOW_RUN_AS_ROOT", "1")
+    env.setdefault("OMPI_ALLOW_RUN_AS_ROOT_CONFIRM", "1")
+    if _uses_mpi_coarrays(caf_exe):
+        launcher = shutil.which("cafrun") or shutil.which("mpirun")
+        assert launcher is not None
+        cmd = [launcher, "-n", "4", str(caf_exe), "symba", "param.yaml", "quiet"]
+    else:
+        cmd = [str(caf_exe), "symba", "param.yaml", "quiet"]
+    bad_res = subprocess.run(cmd, cwd=str(d_bad), env=env, capture_output=True, text=True, timeout=60, check=False)  # noqa: S603
+    if "creating shared memory segment failed" not in bad_res.stderr:
+        assert bad_res.returncode != 0
 
 
 def _build_nested_mars(simdir: Path, *, coarray: bool) -> swiftest.Simulation:
@@ -594,3 +605,153 @@ def test_coarray_collision_records_across_restart(tmp_path: Path, caf_exe: Path)
     ser = _collision_records(tmp_path / "serial")
     assert first.sizes["collision_id"] < ser.sizes["collision_id"], "some impacts should come after the restart"
     _check_collision_records(_collision_records(tmp_path / "coarray"), ser)
+
+
+def _symba_pltp_encounter_system(simdir: Path, *, coarray: bool, with_tps: bool = True) -> swiftest.Simulation:
+    """
+    Sun + Jupiter + Saturn with test particles interleaved across 4 images on Jupiter-impacting and close-flyby
+    trajectories (with rotation=False and compute_conservation_values=False allowed because massive-body encounters
+    are off).
+    """
+    sim = swiftest.Simulation(
+        simdir=str(simdir),
+        integrator="symba",
+        MU="Msun",
+        DU="AU",
+        TU="d",
+        general_relativity=False,
+        rotation=False,
+        compute_conservation_values=False,
+        plpl_encounter_check=False,
+        coarray=coarray,
+        verbose=False,
+    )
+    sim.add_body(name="Sun", mass=1.0, radius=0.00465, rh=[0.0, 0.0, 0.0], vh=[0.0, 0.0, 0.0])
+    gm_sun = 2.959122082855911e-4
+    rj = np.array([5.2, 0.0, 0.0])
+    vj = np.array([0.0, np.sqrt(gm_sun * (1.0 + 9.5479e-4) / 5.2), 0.0])
+    rs = np.array([0.0, 9.5, 0.0])
+    vs = np.array([-np.sqrt(gm_sun * (1.0 + 2.8588e-4) / 9.5), 0.0, 0.0])
+    sim.add_body(name="Jupiter", mass=9.5479e-4, radius=0.000478, rh=rj, vh=vj)
+    sim.add_body(name="Saturn", mass=2.8588e-4, radius=0.000403, rh=rs, vh=vs)
+    if with_tps:
+        # 16 TPs ordered in 4 blocks of 4 (one block per Coarray image):
+        # each block gets an early & late impactor onto Jupiter and an early & late non-colliding flyby inside RH.
+        names: list[str] = []
+        rhs: list[np.ndarray] = []
+        vhs: list[np.ndarray] = []
+        for img in range(4):
+            names += [f"imp_early_{img}", f"imp_late_{img}", f"enc_early_{img}", f"enc_late_{img}"]
+            rhs += [
+                rj + np.array([-0.0030 - 0.0004 * img, 0.0, 0.00005 * img]),
+                rj + np.array([-0.0085 - 0.0004 * img, 0.0, -0.00005 * img]),
+                rj + np.array([-0.04, 0.030 + 0.010 * img, 0.010 * img]),
+                rj + np.array([-0.12, 0.035 + 0.010 * img, -0.010 * img]),
+            ]
+            vhs += [
+                vj + np.array([0.015, 0.0, 0.0]),
+                vj + np.array([0.015, 0.0, 0.0]),
+                vj + np.array([0.20, 0.0, 0.0]),
+                vj + np.array([0.20, 0.0, 0.0]),
+            ]
+        sim.add_body(name=names, rh=rhs, vh=vhs)
+    sim.set_parameter(
+        t0=0.0,
+        tstop=1.0,
+        dt=0.01,
+        istep_out=10,
+        dump_cadence=1,
+        encounter_save="BOTH",
+        rmin=0.005,
+        rmax=40.0,
+    )
+    sim.save()
+    return sim
+
+
+def test_coarray_symba_pltp_encounters_collisions_and_restart(
+    tmp_path: Path, caf_exe: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """
+    Verify 4-image Coarray SyMBA with pl-tp encounters, pl-tp collisions, sharded encounter logs
+    (closest + trajectory), bit-identical massive-body trajectories, and mid-run restart.
+    """
+    d_plonly = tmp_path / "plonly"
+    d_ser = tmp_path / "serial"
+    d_caf = tmp_path / "coarray"
+
+    # Coarrays disable the small-system fast path, so compare against normal-path serial runs
+    monkeypatch.setenv("SWIFTEST_FAST_PATH", "0")
+    _symba_pltp_encounter_system(d_plonly, coarray=False, with_tps=False).run()
+    _symba_pltp_encounter_system(d_ser, coarray=False, with_tps=True).run()
+    monkeypatch.delenv("SWIFTEST_FAST_PATH", raising=False)
+    _symba_pltp_encounter_system(d_caf, coarray=True, with_tps=True)
+    _run_caf(caf_exe, d_caf, "symba", num_images=4)
+
+    sim_plonly = swiftest.Simulation(simdir=str(d_plonly), read_data=True, verbose=False)
+    sim_ser = swiftest.Simulation(simdir=str(d_ser), read_data=True, verbose=False)
+    sim_caf = swiftest.Simulation(simdir=str(d_caf), read_data=True, verbose=False)
+
+    # Massive bodies must be bit-identical to both serial with TPs and planets-only normal-path serial run
+    for name in ("Jupiter", "Saturn"):
+        tp_only = sim_plonly.trajectory(name)
+        tp_ser = sim_ser.trajectory(name)
+        tp_caf = sim_caf.trajectory(name)
+        for comp in ("x", "y", "z"):
+            np.testing.assert_array_equal(np.asarray(getattr(tp_caf.rh, comp)), np.asarray(getattr(tp_ser.rh, comp)))
+            np.testing.assert_array_equal(np.asarray(getattr(tp_caf.vh, comp)), np.asarray(getattr(tp_ser.vh, comp)))
+            np.testing.assert_array_equal(np.asarray(getattr(tp_caf.rh, comp)), np.asarray(getattr(tp_only.rh, comp)))
+            np.testing.assert_array_equal(np.asarray(getattr(tp_caf.vh, comp)), np.asarray(getattr(tp_only.vh, comp)))
+
+    # Non-colliding encountering test particles must match serial closely
+    for img in range(4):
+        for prefix in ("enc_early", "enc_late"):
+            t_ser = sim_ser.trajectory(f"{prefix}_{img}")
+            t_caf = sim_caf.trajectory(f"{prefix}_{img}")
+            for comp in ("x", "y", "z"):
+                np.testing.assert_allclose(np.asarray(getattr(t_caf.rh, comp)), np.asarray(getattr(t_ser.rh, comp)), atol=1e-13, rtol=1e-13)
+                np.testing.assert_allclose(np.asarray(getattr(t_caf.vh, comp)), np.asarray(getattr(t_ser.vh, comp)), atol=1e-13, rtol=1e-13)
+
+    # Collisions across shards match serial
+    ser_coll = _collision_records(d_ser)
+    caf_coll = _collision_records(d_caf)
+    assert ser_coll.sizes["collision_id"] == 8
+    _check_collision_records(caf_coll, ser_coll)
+    assert len(list((d_caf / "data.swiftest").glob("collisions.part_*.arrows"))) >= 1
+
+    # Sharded encounter logs (closest & trajectory) match serial across multiple shards
+    ser_closest = sim_ser.encounter_log.closest
+    caf_closest = sim_caf.encounter_log.closest
+    assert len(caf_closest) == len(ser_closest) > 0
+    assert len(list((d_caf / "data.swiftest").glob("closest_encounters.part_*.arrows"))) >= 2
+    ser_order = np.lexsort((np.asarray(ser_closest.id2), np.asarray(ser_closest.id1), np.asarray(ser_closest.time)))
+    np.testing.assert_allclose(np.asarray(caf_closest.time), np.asarray(ser_closest.time)[ser_order])
+    np.testing.assert_array_equal(np.asarray(caf_closest.id1), np.asarray(ser_closest.id1)[ser_order])
+    np.testing.assert_array_equal(np.asarray(caf_closest.id2), np.asarray(ser_closest.id2)[ser_order])
+    np.testing.assert_allclose(np.asarray(caf_closest.d_min), np.asarray(ser_closest.d_min)[ser_order], atol=1e-14, rtol=1e-14)
+
+    ser_traj = sim_ser.encounter_log.trajectory
+    caf_traj = sim_caf.encounter_log.trajectory
+    assert len(caf_traj) > 0 and len(ser_traj) > 0
+    ser_irec_nonneg = np.asarray(ser_traj.irec) >= 0
+    caf_irec_nonneg = np.asarray(caf_traj.irec) >= 0
+    assert np.sum(np.asarray(caf_traj.ntp)[caf_irec_nonneg]) == np.sum(np.asarray(ser_traj.ntp)[ser_irec_nonneg])
+
+    # Mid-run restart preserves encounters and collisions cleanly across shards
+    d_rst = tmp_path / "coarray_restart"
+    s_rst = _symba_pltp_encounter_system(d_rst, coarray=True, with_tps=True)
+    s_rst.set_parameter(tstop=0.45)
+    s_rst.save()
+    _run_caf(caf_exe, d_rst, "symba", num_images=4)
+    first_closest = swiftest.Simulation(simdir=str(d_rst), read_data=True, verbose=False).encounter_log.closest
+    assert 0 < len(first_closest) < len(ser_closest)
+
+    reloaded_rst = swiftest.Simulation(simdir=str(d_rst), read_data=True, verbose=False)
+    reloaded_rst.set_parameter(tstop=1.0, restart=True)
+    reloaded_rst.save()
+    _run_caf(caf_exe, d_rst, "symba", num_images=4)
+
+    sim_rst = swiftest.Simulation(simdir=str(d_rst), read_data=True, verbose=False)
+    _check_collision_records(_collision_records(d_rst), ser_coll)
+    np.testing.assert_allclose(np.asarray(sim_rst.encounter_log.closest.time), np.asarray(ser_closest.time)[ser_order])
+    np.testing.assert_array_equal(np.asarray(sim_rst.encounter_log.closest.id2), np.asarray(ser_closest.id2)[ser_order])

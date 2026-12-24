@@ -12,6 +12,54 @@
 ! and, for SyMBA, check them for encounters with the bodies (symba_encounter_check_tp). The rest is in
 ! swiftest_fast_tp.inc.
 
+      function tp_encounter_raw() result(lany)
+         !! SyMBA: fast zero-allocation encounter pre-check directly against self%tp%rh and self%tp%vb before tp_load(),
+         !! with an inline 3D step-AABB filter and immediate exit on the first hit.
+         implicit none
+         logical :: lany
+         integer(I4B) :: l, m
+         real(DP) :: adt, rpad, p1, pad, pxmin, pxmax, pymin, pymax, pzmin, pzmax, q2c
+         real(DP) :: px0, py0, pz0, pvx, pvy, pvz
+         real(DP) :: tx0, ty0, tz0, tvx0, tvy0, tvz0, t1, tpad
+
+         lany = .false.
+         if (.not. allocated(self%tp%vb)) then
+            lany = .true.
+            return
+         end if
+         adt = abs(dt)
+         associate(trh => self%tp%rh, tvb => self%tp%vb)
+            do m = 1, n
+               rpad = renc(m) * (1.0_DP + MARGIN)
+               q2c = rpad * rpad
+               px0 = rx(m); py0 = ry(m); pz0 = rz(m)
+               pvx = vbx(m); pvy = vby(m); pvz = vbz(m)
+               p1 = px0 + dt * pvx; pad = rpad + 1.0e-11_DP * (rpad + abs(px0) + abs(p1))
+               pxmin = min(px0, p1) - pad; pxmax = max(px0, p1) + pad
+               p1 = py0 + dt * pvy; pad = rpad + 1.0e-11_DP * (rpad + abs(py0) + abs(p1))
+               pymin = min(py0, p1) - pad; pymax = max(py0, p1) + pad
+               p1 = pz0 + dt * pvz; pad = rpad + 1.0e-11_DP * (rpad + abs(pz0) + abs(p1))
+               pzmin = min(pz0, p1) - pad; pzmax = max(pz0, p1) + pad
+               do l = 1, ntp
+                  tx0 = trh(1, l); tvx0 = tvb(1, l); t1 = tx0 + dt * tvx0
+                  tpad = 1.0e-11_DP * (abs(tx0) + abs(t1))
+                  if ((max(tx0, t1) + tpad < pxmin) .or. (min(tx0, t1) - tpad > pxmax)) cycle
+                  ty0 = trh(2, l); tvy0 = tvb(2, l); t1 = ty0 + dt * tvy0
+                  tpad = 1.0e-11_DP * (abs(ty0) + abs(t1))
+                  if ((max(ty0, t1) + tpad < pymin) .or. (min(ty0, t1) - tpad > pymax)) cycle
+                  tz0 = trh(3, l); tvz0 = tvb(3, l); t1 = tz0 + dt * tvz0
+                  tpad = 1.0e-11_DP * (abs(tz0) + abs(t1))
+                  if ((max(tz0, t1) + tpad < pzmin) .or. (min(tz0, t1) - tpad > pzmax)) cycle
+                  if (lmeet(tx0 - px0, ty0 - py0, tz0 - pz0, tvx0 - pvx, tvy0 - pvy, tvz0 - pvz, q2c, tdir, adt)) then
+                     lany = .true.
+                     return
+                  end if
+               end do
+            end do
+         end associate
+      end function tp_encounter_raw
+
+
       function tp_encounter() result(lany)
          !! SyMBA: whether a test particle may come within the encounter radius of a body over the step, as
          !! symba_encounter_check_tp finds it from the state at its start (the particles have no encounter radius of their
@@ -19,18 +67,37 @@
          !! lencounter just set.
          implicit none
          logical :: lany
-         integer(I4B) :: l, m, nhit
-         real(DP) :: q2c
+         integer(I4B) :: l, m
+         real(DP) :: adt, rpad, p1, pad, pxmin, pxmax, pymin, pymax, pzmin, pzmax, q2c
+         real(DP) :: px0, py0, pz0, pvx, pvy, pvz, t1, tpad
 
-         nhit = 0
+         lany = .false.
+         adt = abs(dt)
          do m = 1, n
-            q2c = (renc(m) * (1.0_DP + MARGIN))**2
+            rpad = renc(m) * (1.0_DP + MARGIN)
+            q2c = rpad * rpad
+            px0 = rx(m); py0 = ry(m); pz0 = rz(m)
+            pvx = vbx(m); pvy = vby(m); pvz = vbz(m)
+            p1 = px0 + dt * pvx; pad = rpad + 1.0e-11_DP * (rpad + abs(px0) + abs(p1))
+            pxmin = min(px0, p1) - pad; pxmax = max(px0, p1) + pad
+            p1 = py0 + dt * pvy; pad = rpad + 1.0e-11_DP * (rpad + abs(py0) + abs(p1))
+            pymin = min(py0, p1) - pad; pymax = max(py0, p1) + pad
+            p1 = pz0 + dt * pvz; pad = rpad + 1.0e-11_DP * (rpad + abs(pz0) + abs(p1))
+            pzmin = min(pz0, p1) - pad; pzmax = max(pz0, p1) + pad
             do l = 1, ntp
-               nhit = nhit + merge(1, 0, lmeet(tx(l) - rx(m), ty(l) - ry(m), tz(l) - rz(m), tbx(l) - vbx(m), &
-                                               tby(l) - vby(m), tbz(l) - vbz(m), q2c, tdir, abs(dt)))
+               t1 = tx(l) + dt * tbx(l); tpad = 1.0e-11_DP * (abs(tx(l)) + abs(t1))
+               if ((max(tx(l), t1) + tpad < pxmin) .or. (min(tx(l), t1) - tpad > pxmax)) cycle
+               t1 = ty(l) + dt * tby(l); tpad = 1.0e-11_DP * (abs(ty(l)) + abs(t1))
+               if ((max(ty(l), t1) + tpad < pymin) .or. (min(ty(l), t1) - tpad > pymax)) cycle
+               t1 = tz(l) + dt * tbz(l); tpad = 1.0e-11_DP * (abs(tz(l)) + abs(t1))
+               if ((max(tz(l), t1) + tpad < pzmin) .or. (min(tz(l), t1) - tpad > pzmax)) cycle
+               if (lmeet(tx(l) - px0, ty(l) - py0, tz(l) - pz0, tbx(l) - pvx, tby(l) - pvy, tbz(l) - pvz, &
+                         q2c, tdir, adt)) then
+                  lany = .true.
+                  return
+               end if
             end do
          end do
-         lany = (nhit > 0)
       end function tp_encounter
 
 
@@ -119,23 +186,23 @@
          lok = .false.
          ! The barycentric velocities from the heliocentric ones, at the start of every step (tp%vh2vb)
          do l = 1, ntp
-            tbx(l) = tvx(l) + (-ptb(1))
-            tby(l) = tvy(l) + (-ptb(2))
-            tbz(l) = tvz(l) + (-ptb(3))
+            tbx(l) = tvx(l) + cbv_beg(1)
+            tby(l) = tvy(l) + cbv_beg(2)
+            tbz(l) = tvz(l) + cbv_beg(3)
          end do
 
-         ! The first half: the linear drift (helio_drift_linear_tp), the kick, and the GR position kick and the Kepler
-         ! drift, each particle's step scaled by its orbital energy (swiftest_drift_all)
-         do l = 1, ntp
-            tx(l) = tx(l) + ptb(1) * dth
-            ty(l) = ty(l) + ptb(2) * dth
-            tz(l) = tz(l) + ptb(3) * dth
-         end do
-         call tp_accel(rkx, rky, rkz, 1)
+         ! The first half: the kick at the start-of-step positions (reusing the previous closing kick's accelerations),
+         ! the linear drift (helio_drift_linear_tp), the GR position kick, and the Kepler drift
+         if ((ltpfirst .and. (k == 1)) .or. ltpturn) call tp_accel(rkx, rky, rkz, 1)
          do l = 1, ntp
             tbx(l) = tbx(l) + tax(l) * dth
             tby(l) = tby(l) + tay(l) * dth
             tbz(l) = tbz(l) + taz(l) * dth
+         end do
+         do l = 1, ntp
+            tx(l) = tx(l) + ptb(1) * dth
+            ty(l) = ty(l) + ptb(2) * dth
+            tz(l) = tz(l) + ptb(3) * dth
          end do
          if (lgr) then
             call tp_p4(dth)
@@ -152,22 +219,22 @@
          call swiftest_drift_kepler_vec(ntp, tmu, tx, ty, tz, tbx, tby, tbz, tcdt, tiflag)
          if (any(tiflag(:) /= 0)) return
 
-         ! The second half: the GR position kick, the kick, the linear drift, and the heliocentric velocities
+         ! The second half: the GR position kick, the linear drift, the closing kick, and the heliocentric velocities
          ! (tp%vb2vh)
          if (lgr) call tp_p4(dth)
+         do l = 1, ntp
+            tx(l) = tx(l) + pte(1) * dth
+            ty(l) = ty(l) + pte(2) * dth
+            tz(l) = tz(l) + pte(3) * dth
+         end do
          call tp_accel(rqx, rqy, rqz, 2)
          do l = 1, ntp
             tbx(l) = tbx(l) + tax(l) * dth
             tby(l) = tby(l) + tay(l) * dth
             tbz(l) = tbz(l) + taz(l) * dth
-         end do
-         do l = 1, ntp
-            tx(l) = tx(l) + pte(1) * dth
-            ty(l) = ty(l) + pte(2) * dth
-            tz(l) = tz(l) + pte(3) * dth
-            tvx(l) = tbx(l) - (-pte(1))
-            tvy(l) = tby(l) - (-pte(2))
-            tvz(l) = tbz(l) - (-pte(3))
+            tvx(l) = tbx(l) - cbv(1)
+            tvy(l) = tby(l) - cbv(2)
+            tvz(l) = tbz(l) - cbv(3)
          end do
 
          lok = .not. tp_discard()

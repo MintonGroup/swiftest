@@ -73,6 +73,8 @@ module symba
          !! bodies below GMTINY
       procedure :: accel           => symba_kick_getacch_pl
          !! Compute heliocentric accelerations of massive bodies
+      procedure :: kick            => symba_kick_vb_pl
+         !! Kicks the barycentric velocities of massive bodies, reusing end-of-step full accelerations
       procedure :: collision_radius => symba_util_collision_radius
          !! Returns the separation at which an encountering pair of massive bodies is considered to collide (the sum of the
          !! physical radii in SyMBA). Integrators built on SyMBA may override it
@@ -108,6 +110,8 @@ module symba
          !! level at which this particle should be moved
       integer(I4B), dimension(:), allocatable :: levelm
          !! deepest encounter level achieved this time step
+      logical,      dimension(:), allocatable :: ltaken
+         !! Scratch flags of symba_util_tp_at_level, all false between calls
    contains
       procedure :: drift           => symba_drift_tp
          !! Method for Kepler drift in Democratic Heliocentric coordinates. Sets the mask to the current recursion level
@@ -117,6 +121,8 @@ module symba
          !! Position kick due to p**4 term in the post-Newtonian correction
       procedure :: accel           => symba_kick_getacch_tp
          !! Compute heliocentric accelerations of test particles
+      procedure :: kick            => symba_kick_vb_tp
+         !! Kicks the barycentric velocities of test particles, reusing end-of-step full accelerations
       procedure :: setup           => symba_util_setup_tp
          !! Constructor method - Allocates space for the input number of bodies
       procedure :: append          => symba_util_append_tp
@@ -362,11 +368,35 @@ module symba
             !! Recursion level
          logical,                                 intent(in)    :: lset_mask
             !! Set tp%lmask of every listed test particle to whether it is active, as the drift does
-         integer(I4B), dimension(:), allocatable, intent(out)   :: jlist
-            !! Indices of the test particles at the level, in ascending order. Only jlist(1:m) is meaningful.
+         integer(I4B), dimension(:), allocatable, intent(inout) :: jlist
+            !! Indices of the test particles at the level. Only jlist(1:m) is meaningful.
          integer(I4B),                            intent(out)   :: m
             !! Number of test particles at the level
       end subroutine symba_util_tp_at_level
+
+      pure module subroutine symba_util_pl_at_level_buf(pl, plpl, pltp, extra, nextra, ilev, plist, m)
+         !! Zero-allocation version of symba_util_pl_at_level filling caller-provided buffer `plist`.
+         implicit none
+         class(symba_pl),               intent(inout) :: pl
+         class(encounter_list),         intent(in)    :: plpl
+         class(encounter_list),         intent(in)    :: pltp
+         integer(I4B), dimension(:),    intent(in)    :: extra
+         integer(I4B),                  intent(in)    :: nextra
+         integer(I4B),                  intent(in)    :: ilev
+         integer(I4B), dimension(:),    intent(out)   :: plist
+         integer(I4B),                  intent(out)   :: m
+      end subroutine symba_util_pl_at_level_buf
+
+      pure module subroutine symba_util_tp_at_level_buf(tp, pltp, ilev, lset_mask, jlist, m)
+         !! Zero-allocation version of symba_util_tp_at_level filling caller-provided buffer `jlist`.
+         implicit none
+         class(symba_tp),               intent(inout) :: tp
+         class(encounter_list),         intent(in)    :: pltp
+         integer(I4B),                  intent(in)    :: ilev
+         logical,                       intent(in)    :: lset_mask
+         integer(I4B), dimension(:),    intent(out)   :: jlist
+         integer(I4B),                  intent(out)   :: m
+      end subroutine symba_util_tp_at_level_buf
 
       elemental module function symba_util_shell_radius(Gmass, dt) result(r)
          !! Returns the body's share of the outermost encounter radius of a pair, $(G m)^{1/3} (\mathrm{SHELL\_G1}\, dt)^{2/3}$.
@@ -466,7 +496,39 @@ module symba
             !! Current time
       end subroutine symba_kick_getacch_tp
 
-      module subroutine symba_kick_list_plpl(self, nbody_system, dt, irec, sgn, sub)
+      module subroutine symba_kick_vb_pl(self, nbody_system, param, t, dt, lbeg)
+         implicit none
+         class(symba_pl),              intent(inout) :: self
+            !! SyMBA massive body object
+         class(swiftest_nbody_system), target, intent(inout) :: nbody_system
+            !! Swiftest nbody system object
+         class(swiftest_parameters),   intent(inout) :: param
+            !! Current run configuration parameters
+         real(DP),                     intent(in)    :: t
+            !! Current time
+         real(DP),                     intent(in)    :: dt
+            !! Stepsize
+         logical,                      intent(in)    :: lbeg
+            !! Logical flag indicating whether this is the beginning of the half step or not
+      end subroutine symba_kick_vb_pl
+
+      module subroutine symba_kick_vb_tp(self, nbody_system, param, t, dt, lbeg)
+         implicit none
+         class(symba_tp),              intent(inout) :: self
+            !! SyMBA test particle object
+         class(swiftest_nbody_system), target, intent(inout) :: nbody_system
+            !! Swiftest nbody system object
+         class(swiftest_parameters),   intent(inout) :: param
+            !! Current run configuration parameters
+         real(DP),                     intent(in)    :: t
+            !! Current time
+         real(DP),                     intent(in)    :: dt
+            !! Stepsize
+         logical,                      intent(in)    :: lbeg
+            !! Logical flag indicating whether this is the beginning of the half step or not
+      end subroutine symba_kick_vb_tp
+
+      module subroutine symba_kick_list_plpl(self, nbody_system, dt, irec, sgn, sub, nsub)
          !! Kicks the barycentric velocities of massive bodies within SyMBA recursion.
          implicit none
          class(symba_list_plpl),    intent(in)    :: self
@@ -480,10 +542,12 @@ module symba
          integer(I4B),              intent(in)    :: sgn
             !! sign to be applied to acceleration
          integer(I8B), dimension(:), intent(in), optional :: sub
-            !! Ascending list indices that contain every entry that can take part at this level (default: all of them)
+            !! List indices that contain every entry that can take part at this level (default: all of them)
+         integer(I8B),              intent(in), optional :: nsub
+            !! Valid element count in `sub` (default: size(sub))
       end subroutine symba_kick_list_plpl
 
-      module subroutine symba_kick_list_pltp(self, nbody_system, dt, irec, sgn, sub)
+      module subroutine symba_kick_list_pltp(self, nbody_system, dt, irec, sgn, sub, nsub)
          !! Kicks the barycentric velocities of active test particles within SyMBA recursion.
          implicit none
          class(symba_list_pltp),    intent(in)    :: self
@@ -497,7 +561,9 @@ module symba
          integer(I4B),              intent(in)    :: sgn
             !! sign to be applied to acceleration
          integer(I8B), dimension(:), intent(in), optional :: sub
-            !! Ascending list indices that contain every entry that can take part at this level (default: all of them)
+            !! List indices that contain every entry that can take part at this level (default: all of them)
+         integer(I8B),              intent(in), optional :: nsub
+            !! Valid element count in `sub` (default: size(sub))
       end subroutine symba_kick_list_pltp
 
       module subroutine symba_util_dealloc_system(self)
@@ -758,5 +824,119 @@ module symba
             !! Logical flag indicating whether or not this operation should alter the keeps array or not
       end subroutine symba_util_spill_tp
    end interface
+
+#ifdef COARRAY
+   interface coclone
+      module procedure symba_coarray_coclone_tp
+   end interface
+
+   interface cocollect
+      module procedure symba_coarray_cocollect_tp
+   end interface
+
+contains
+
+   subroutine symba_coarray_coclone_tp(tp)
+      !! author: David A. Minton
+      !!
+      !! Broadcasts the image 1 symba_tp object to all other images
+      implicit none
+      type(symba_tp), intent(inout) :: tp !! SyMBA test particle object
+
+      call co_broadcast(tp%lfirst, 1)
+      call co_broadcast(tp%nbody, 1)
+      call coclone(tp%levelg)
+      call coclone(tp%levelm)
+      if (allocated(tp%ltaken)) deallocate(tp%ltaken)
+      call coclone(tp%id)
+      call coclone(tp%info)
+      call coclone(tp%lmask)
+      call coclone(tp%status)
+      call coclone(tp%ldiscard)
+      call coclone(tp%lcollision)
+      call coclone(tp%lencounter)
+      call coclone(tp%mu)
+      call coclone(tp%rh)
+      call coclone(tp%vh)
+      call coclone(tp%rb)
+      call coclone(tp%vb)
+      call coclone(tp%ah)
+      call coclone(tp%aobl)
+      call coclone(tp%agr)
+      call coclone(tp%ir3h)
+      call coclone(tp%isperi)
+      call coclone(tp%peri)
+      call coclone(tp%atp)
+      call coclone(tp%a)
+      call coclone(tp%e)
+      call coclone(tp%inc)
+      call coclone(tp%capom)
+      call coclone(tp%omega)
+      call coclone(tp%capm)
+      call coclone(tp%radius)
+      call coclone(tp%density)
+      call coclone(tp%albedo)
+      call coclone(tp%emissivity)
+      call coclone(tp%rot_k)
+      call coclone(tp%gamma)
+      call coclone(tp%heat_capacity)
+      call coclone(tp%rot)
+      call coclone(tp%thermal)
+      call coclone(tp%tau_a)
+      call coclone(tp%nplenc)
+      return
+   end subroutine symba_coarray_coclone_tp
+
+   subroutine symba_coarray_cocollect_tp(tp)
+      !! author: David A. Minton
+      !!
+      !! Collects all symba_tp array components from all images into image 1
+      implicit none
+      type(symba_tp), intent(inout) :: tp !! SyMBA test particle object
+
+      call cocollect(tp%levelg)
+      call cocollect(tp%levelm)
+      if (allocated(tp%ltaken)) deallocate(tp%ltaken)
+      call co_sum(tp%npltp, 1)
+      call cocollect(tp%nplenc)
+      call co_sum(tp%nbody, 1)
+      call cocollect(tp%id)
+      call cocollect(tp%info)
+      call cocollect(tp%lmask)
+      call cocollect(tp%status)
+      call cocollect(tp%ldiscard)
+      call cocollect(tp%lcollision)
+      call cocollect(tp%lencounter)
+      call cocollect(tp%mu)
+      call cocollect(tp%rh)
+      call cocollect(tp%vh)
+      call cocollect(tp%rb)
+      call cocollect(tp%vb)
+      call cocollect(tp%ah)
+      call cocollect(tp%aobl)
+      call cocollect(tp%agr)
+      call cocollect(tp%ir3h)
+      call cocollect(tp%isperi)
+      call cocollect(tp%peri)
+      call cocollect(tp%atp)
+      call cocollect(tp%a)
+      call cocollect(tp%e)
+      call cocollect(tp%inc)
+      call cocollect(tp%capom)
+      call cocollect(tp%omega)
+      call cocollect(tp%capm)
+      call cocollect(tp%radius)
+      call cocollect(tp%density)
+      call cocollect(tp%albedo)
+      call cocollect(tp%emissivity)
+      call cocollect(tp%rot_k)
+      call cocollect(tp%gamma)
+      call cocollect(tp%heat_capacity)
+      call cocollect(tp%rot)
+      call cocollect(tp%thermal)
+      call cocollect(tp%tau_a)
+      return
+   end subroutine symba_coarray_cocollect_tp
+#endif
 
 end module symba

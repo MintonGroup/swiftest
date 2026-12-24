@@ -90,6 +90,7 @@ contains
       call swiftest_util_dealloc_cb(self)
       self%ptbeg = 0.0_DP
       self%ptend = 0.0_DP
+      self%vbbeg = 0.0_DP
 
       return
    end subroutine helio_util_dealloc_cb
@@ -98,11 +99,11 @@ contains
    module subroutine helio_util_mark_state_changed_system(self, param, lpositions)
       !! author: David A. Minton
       !!
-      !! Helio and SyMBA carry the barycentric velocities over from one step to the next and recompute every acceleration
-      !! in each kick. Rebuild the barycentric velocities from the changed heliocentric ones now rather than at the next
-      !! step, because the SyMBA discard and collision passes convert the stored barycentric velocities back to
-      !! heliocentric ones before then. The barycentric velocities of the test particles do not change, as tides are
-      !! internal to the massive bodies, but their heliocentric velocities took up the recoil of the central body.
+      !! Helio and SyMBA carry the barycentric velocities and the accelerations of the last kick over from one step to the
+      !! next. Rebuild the barycentric velocities from the changed heliocentric ones now rather than at the next step,
+      !! because the SyMBA discard and collision passes convert the stored barycentric velocities back to heliocentric ones
+      !! before then, and invalidate cached accelerations when the positions changed or an acceleration depends on the
+      !! velocities.
       implicit none
       ! Arguments
       class(helio_nbody_system),  target, intent(inout) :: self       !! Helio nbody system object
@@ -111,6 +112,11 @@ contains
 
       call self%pl%vh2vb(self%cb)
       if (self%tp%nbody > 0) call self%tp%vh2vb(vbcb = self%cb%vb)
+      if (lpositions .or. param%lgr .or. param%lyarkovsky_schach .or. param%lextra_force) then
+         self%pl%lfirst = .true.
+         self%tp%lfirst = .true.
+         param%lfirstkick = .true.
+      end if
 
       return
    end subroutine helio_util_mark_state_changed_system

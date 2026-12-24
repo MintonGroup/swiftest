@@ -29,8 +29,11 @@ contains
       real(DP),                     intent(in)    :: dt
          !! Stepsize
       ! Internals
+      integer(I4B), parameter :: NSTACK = 64
       integer(I4B) :: i, m, nact
-      integer(I4B), dimension(:), allocatable :: plist
+      integer(I8B) :: nmax
+      integer(I4B), dimension(NSTACK)         :: plist_s
+      integer(I4B), dimension(:), allocatable :: plist_h
       class(symba_nbody_system), pointer :: sys
 
       if (self%nbody == 0) return
@@ -44,16 +47,36 @@ contains
                return
             end if
 
-            call symba_util_pl_at_level(pl, nbody_system%plpl_encounter, nbody_system%pltp_encounter, nbody_system%pl_deep, &
-                                        nbody_system%npl_deep, nbody_system%irec, plist, m)
-            nact = 0
-            do i = 1, m
-               if (pl%status(plist(i)) == INACTIVE) cycle
-               nact = nact + 1
-               plist(nact) = plist(i)
-            end do
-            if (nact == 0) return
-            call symba_drift_list(pl, nbody_system, param, dt, plist, nact)
+            nmax = 2_I8B * nbody_system%plpl_encounter%nenc + nbody_system%pltp_encounter%nenc + nbody_system%npl_deep
+            if (nmax == 0_I8B) return
+            if (min(nmax, int(npl, kind=I8B)) <= int(NSTACK, kind=I8B)) then
+               if (allocated(nbody_system%pl_deep)) then
+                  call symba_util_pl_at_level_buf(pl, nbody_system%plpl_encounter, nbody_system%pltp_encounter, &
+                                                  nbody_system%pl_deep, nbody_system%npl_deep, nbody_system%irec, plist_s, m)
+               else
+                  call symba_util_pl_at_level_buf(pl, nbody_system%plpl_encounter, nbody_system%pltp_encounter, &
+                                                  [0], 0, nbody_system%irec, plist_s, m)
+               end if
+               nact = 0
+               do i = 1, m
+                  if (pl%status(plist_s(i)) == INACTIVE) cycle
+                  nact = nact + 1
+                  plist_s(nact) = plist_s(i)
+               end do
+               if (nact == 0) return
+               call symba_drift_list(pl, nbody_system, param, dt, plist_s, nact)
+            else
+               call symba_util_pl_at_level(pl, nbody_system%plpl_encounter, nbody_system%pltp_encounter, nbody_system%pl_deep, &
+                                           nbody_system%npl_deep, nbody_system%irec, plist_h, m)
+               nact = 0
+               do i = 1, m
+                  if (pl%status(plist_h(i)) == INACTIVE) cycle
+                  nact = nact + 1
+                  plist_h(nact) = plist_h(i)
+               end do
+               if (nact == 0) return
+               call symba_drift_list(pl, nbody_system, param, dt, plist_h, nact)
+            end if
          end associate
       end associate
 
@@ -76,8 +99,10 @@ contains
       class(swiftest_parameters),   intent(in)    :: param  !! Current run configuration parameters
       real(DP),                     intent(in)    :: dt     !! Stepsize
       ! Internals
+      integer(I4B), parameter :: NSTACK = 64
       integer(I4B) :: m
-      integer(I4B), dimension(:), allocatable :: jlist
+      integer(I4B), dimension(NSTACK)         :: jlist_s
+      integer(I4B), dimension(:), allocatable :: jlist_h
       class(symba_nbody_system), pointer :: sys
 
       if (self%nbody == 0) return
@@ -91,9 +116,16 @@ contains
                return
             end if
 
-            call symba_util_tp_at_level(tp, nbody_system%pltp_encounter, nbody_system%irec, .true., jlist, m)
-            if (m == 0) return
-            call symba_drift_list(tp, nbody_system, param, dt, jlist, m)
+            if (nbody_system%pltp_encounter%nenc == 0_I8B) return
+            if (nbody_system%pltp_encounter%nenc <= int(NSTACK, kind=I8B)) then
+               call symba_util_tp_at_level_buf(tp, nbody_system%pltp_encounter, nbody_system%irec, .true., jlist_s, m)
+               if (m == 0) return
+               call symba_drift_list(tp, nbody_system, param, dt, jlist_s, m)
+            else
+               call symba_util_tp_at_level(tp, nbody_system%pltp_encounter, nbody_system%irec, .true., jlist_h, m)
+               if (m == 0) return
+               call symba_drift_list(tp, nbody_system, param, dt, jlist_h, m)
+            end if
          end associate
       end associate
 
@@ -122,33 +154,56 @@ contains
       integer(I4B),                 intent(in)    :: n
          !! Number of bodies to drift
       ! Internals
-      integer(I4B) :: i
-      integer(I4B), dimension(:),   allocatable :: iflag, iflag_all
-      real(DP),     dimension(:),   allocatable :: mu
-      real(DP),     dimension(:,:), allocatable :: rh, vb
-      logical,      dimension(:),   allocatable :: lmask
+      integer(I4B), parameter :: NSTACK = 64
+      integer(I4B), dimension(NSTACK)         :: iflag_s
+      real(DP),     dimension(NSTACK)         :: mu_s
+      real(DP),     dimension(NDIM, NSTACK)   :: rh_s, vb_s
+      logical,      dimension(NSTACK)         :: lmask_s
+      integer(I4B), dimension(:),   allocatable :: iflag_h
+      real(DP),     dimension(:),   allocatable :: mu_h
+      real(DP),     dimension(:,:), allocatable :: rh_h, vb_h
+      logical,      dimension(:),   allocatable :: lmask_h
 
-      allocate(mu(n), rh(NDIM, n), vb(NDIM, n), lmask(n), iflag(n))
-      mu(:) = nbody_system%cb%Gmass
-      lmask(:) = .true.
-      iflag(:) = 0
-      do i = 1, n
-         rh(:, i) = body%rh(:, list(i))
-         vb(:, i) = body%vb(:, list(i))
-      end do
-      call swiftest_drift_all(mu, rh, vb, n, param, dt, lmask, iflag)
-      do i = 1, n
-         body%rh(:, list(i)) = rh(:, i)
-         body%vb(:, list(i)) = vb(:, i)
-      end do
-      if (any(iflag(:) /= 0)) then
-         allocate(iflag_all(body%nbody))
-         iflag_all(:) = 0
-         iflag_all(list(1:n)) = iflag(:)
-         call swiftest_drift_discard_errors(body, nbody_system, iflag_all)
+      if (n <= NSTACK) then
+         call drift_packed(mu_s, rh_s, vb_s, lmask_s, iflag_s)
+      else
+         allocate(mu_h(n), rh_h(NDIM, n), vb_h(NDIM, n), lmask_h(n), iflag_h(n))
+         call drift_packed(mu_h, rh_h, vb_h, lmask_h, iflag_h)
       end if
 
       return
+
+   contains
+
+      subroutine drift_packed(mu, rh, vb, lmask, iflag)
+         implicit none
+         real(DP),     dimension(:),   intent(inout) :: mu
+         real(DP),     dimension(:,:), intent(inout) :: rh, vb
+         logical,      dimension(:),   intent(inout) :: lmask
+         integer(I4B), dimension(:),   intent(inout) :: iflag
+         integer(I4B), dimension(:),   allocatable   :: iflag_all
+         integer(I4B) :: i
+
+         mu(1:n) = nbody_system%cb%Gmass
+         lmask(1:n) = .true.
+         iflag(1:n) = 0
+         do i = 1, n
+            rh(1, i) = body%rh(1, list(i)); rh(2, i) = body%rh(2, list(i)); rh(3, i) = body%rh(3, list(i))
+            vb(1, i) = body%vb(1, list(i)); vb(2, i) = body%vb(2, list(i)); vb(3, i) = body%vb(3, list(i))
+         end do
+         call swiftest_drift_all(mu(1:n), rh(:, 1:n), vb(:, 1:n), n, param, dt, lmask(1:n), iflag(1:n))
+         do i = 1, n
+            body%rh(1, list(i)) = rh(1, i); body%rh(2, list(i)) = rh(2, i); body%rh(3, list(i)) = rh(3, i)
+            body%vb(1, list(i)) = vb(1, i); body%vb(2, list(i)) = vb(2, i); body%vb(3, list(i)) = vb(3, i)
+         end do
+         if (any(iflag(1:n) /= 0)) then
+            allocate(iflag_all(body%nbody))
+            iflag_all(:) = 0
+            iflag_all(list(1:n)) = iflag(1:n)
+            call swiftest_drift_discard_errors(body, nbody_system, iflag_all)
+         end if
+      end subroutine drift_packed
+
    end subroutine symba_drift_list
 
 end submodule s_symba_drift

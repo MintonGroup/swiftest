@@ -2181,6 +2181,91 @@ contains
    end subroutine truncate_collision_streams
 
 
+   subroutine truncate_closest_stream(closest_path, tcut, tol, tdir)
+      !! Cuts a closest_encounters stream back to entries at or before a cut time.
+      implicit none
+      character(len=*), intent(in) :: closest_path
+      real(DP),         intent(in) :: tcut, tol, tdir
+      type(arrow_reader) :: reader
+      logical :: lexists
+      integer(I8B) :: nbatches, nrows, b, r, keep_closest
+      integer(I4B) :: ncols
+      real(DP), dimension(:), allocatable :: t_col
+
+      inquire(file=closest_path, exist=lexists)
+      if (.not. lexists) return
+      keep_closest = 0_I8B
+      call reader%open(closest_path, nbatches, ncols, "prepare_restart closest")
+      outer_closest: do b = 1_I8B, nbatches
+         call reader%read_batch(b, nrows, "prepare_restart closest")
+         if (nrows <= 0_I8B) cycle
+         allocate(t_col(nrows))
+         call reader%get_col("time", t_col, "prepare_restart closest")
+         do r = 1_I8B, nrows
+            if (tdir * (t_col(r) - tcut) <= tol) then
+               keep_closest = keep_closest + 1_I8B
+            else
+               deallocate(t_col)
+               exit outer_closest
+            end if
+         end do
+         deallocate(t_col)
+      end do outer_closest
+      call reader%close()
+      call arrow_io_truncate_rows(closest_path, keep_closest, "truncate " // closest_path)
+   end subroutine truncate_closest_stream
+
+
+   subroutine truncate_encounter_streams(ef_path, epl_path, etp_path, tcut, tol, tdir, keep_ef, keep_epl, keep_etp)
+      !! Cuts an encounter_frames stream and its encounter_pl_states / encounter_tp_states streams back to a cut time.
+      implicit none
+      character(len=*), intent(in)  :: ef_path, epl_path, etp_path
+      real(DP),         intent(in)  :: tcut, tol, tdir
+      integer(I8B),     intent(out) :: keep_ef, keep_epl, keep_etp
+      type(arrow_reader) :: reader
+      logical :: lexists
+      integer(I8B) :: nbatches, nrows, b, r
+      integer(I4B) :: ncols
+      real(DP),     dimension(:), allocatable :: t_col
+      integer(I4B), dimension(:), allocatable :: npl_col, ntp_col
+      integer(I8B), dimension(:), allocatable :: pl_off_col, tp_off_col
+
+      keep_ef  = 0_I8B
+      keep_epl = 0_I8B
+      keep_etp = 0_I8B
+      inquire(file=ef_path, exist=lexists)
+      if (.not. lexists) return
+      call reader%open(ef_path, nbatches, ncols, "prepare_restart enc_frames")
+      outer_ef: do b = 1_I8B, nbatches
+         call reader%read_batch(b, nrows, "prepare_restart enc_frames")
+         if (nrows <= 0_I8B) cycle
+         allocate(t_col(nrows), npl_col(nrows), ntp_col(nrows), pl_off_col(nrows), tp_off_col(nrows))
+         call reader%get_col("time",      t_col,      "prepare_restart enc_frames")
+         call reader%get_col("npl",       npl_col,    "prepare_restart enc_frames")
+         call reader%get_col("ntp",       ntp_col,    "prepare_restart enc_frames")
+         call reader%get_col("pl_offset", pl_off_col, "prepare_restart enc_frames")
+         call reader%get_col("tp_offset", tp_off_col, "prepare_restart enc_frames")
+         do r = 1_I8B, nrows
+            if (tdir * (t_col(r) - tcut) <= tol) then
+               keep_ef  = keep_ef + 1_I8B
+               keep_epl = pl_off_col(r) + int(npl_col(r), I8B)
+               keep_etp = tp_off_col(r) + int(ntp_col(r), I8B)
+            else
+               deallocate(t_col, npl_col, ntp_col, pl_off_col, tp_off_col)
+               exit outer_ef
+            end if
+         end do
+         deallocate(t_col, npl_col, ntp_col, pl_off_col, tp_off_col)
+      end do outer_ef
+      call reader%close()
+      call arrow_io_truncate_rows(ef_path, keep_ef, "truncate " // ef_path)
+      inquire(file=epl_path, exist=lexists)
+      if (lexists) call arrow_io_truncate_rows(epl_path, keep_epl, "truncate " // epl_path)
+      inquire(file=etp_path, exist=lexists)
+      if (lexists) call arrow_io_truncate_rows(etp_path, keep_etp, "truncate " // etp_path)
+   end subroutine truncate_encounter_streams
+
+
    subroutine read_max_collision_id(outdir, t_cut, dt, max_cid)
       !! author: David A. Minton
       !!
@@ -2564,13 +2649,29 @@ contains
             call init_empty_stream(join_path(outdir, "tp_states" // trim(part_suffix)), schema, "init tp_states shard")
             call build_bodies_schema(schema, param)
             call init_empty_stream(join_path(outdir, "bodies_tp" // trim(part_suffix)), schema, "init bodies_tp shard")
-            ! The other images save their test particle collisions in shards of their own (swiftest_arrow_dump_collisions)
+            ! The other images save their test particle collisions and encounters in shards of their own
             if (this_image() /= 1) then
                call build_collisions_schema(schema, param)
                call init_empty_stream(join_path(outdir, "collisions" // trim(part_suffix)), schema, "init collisions shard")
                call build_coll_bodies_schema(schema, param)
                call init_empty_stream(join_path(outdir, "collision_bodies" // trim(part_suffix)), schema, &
                                       "init collision_bodies shard")
+               if (param%lenc_save_closest) then
+                  call build_closest_schema(schema, param)
+                  call init_empty_stream(join_path(outdir, "closest_encounters" // trim(part_suffix)), schema, &
+                                         "init closest_encounters shard")
+               end if
+               if (param%lenc_save_trajectory) then
+                  call build_enc_frames_schema(schema, param)
+                  call init_empty_stream(join_path(outdir, "encounter_frames" // trim(part_suffix)), schema, &
+                                         "init encounter_frames shard")
+                  call build_enc_pl_schema(schema, param)
+                  call init_empty_stream(join_path(outdir, "encounter_pl_states" // trim(part_suffix)), schema, &
+                                         "init encounter_pl_states shard")
+                  call build_enc_tp_schema(schema, param)
+                  call init_empty_stream(join_path(outdir, "encounter_tp_states" // trim(part_suffix)), schema, &
+                                         "init encounter_tp_states shard")
+               end if
             end if
             call schema%destroy()
          end if
@@ -2597,7 +2698,7 @@ contains
       type(arrow_reader) :: reader
       logical :: lexists
       integer(I8B) :: nbatches, nrows, b, r, keep_frames, keep_pl, keep_tp
-      integer(I8B) :: keep_coll_bodies, keep_closest, keep_ef, keep_epl, keep_etp
+      integer(I8B) :: keep_coll_bodies, keep_ef, keep_epl, keep_etp
       integer(I4B) :: ncols, max_cid
       real(DP) :: tol, tcut, tdir
       real(DP), dimension(:), allocatable :: t_col
@@ -2706,68 +2807,13 @@ contains
          end if
 
          ! 3. Truncate closest_encounters.arrows to time <= tstart + tol
-         fpath = join_path(outdir, "closest_encounters.arrows")
-         inquire(file=fpath, exist=lexists)
-         if (lexists) then
-            keep_closest = 0_I8B
-            call reader%open(fpath, nbatches, ncols, "prepare_restart closest")
-            outer_closest: do b = 1_I8B, nbatches
-               call reader%read_batch(b, nrows, "prepare_restart closest")
-               if (nrows <= 0_I8B) cycle
-               allocate(t_col(nrows))
-               call reader%get_col("time", t_col, "prepare_restart closest")
-               do r = 1_I8B, nrows
-                  if (tdir * (t_col(r) - tcut) <= tol) then
-                     keep_closest = keep_closest + 1_I8B
-                  else
-                     deallocate(t_col)
-                     exit outer_closest
-                  end if
-               end do
-               deallocate(t_col)
-            end do outer_closest
-            call reader%close()
-            call arrow_io_truncate_rows(fpath, keep_closest, "truncate closest_encounters.arrows")
-         end if
+         call truncate_closest_stream(join_path(outdir, "closest_encounters.arrows"), tcut, tol, tdir)
 
          ! 4. Truncate encounter_frames.arrows & encounter_*_states.arrows to time <= tstart + tol
-         fpath = join_path(outdir, "encounter_frames.arrows")
-         keep_ef  = 0_I8B
-         keep_epl = 0_I8B
-         keep_etp = 0_I8B
-         inquire(file=fpath, exist=lexists)
-         if (lexists) then
-            call reader%open(fpath, nbatches, ncols, "prepare_restart enc_frames")
-            outer_ef: do b = 1_I8B, nbatches
-               call reader%read_batch(b, nrows, "prepare_restart enc_frames")
-               if (nrows <= 0_I8B) cycle
-               allocate(t_col(nrows), npl_col(nrows), ntp_col(nrows), pl_off_col(nrows), tp_off_col(nrows))
-               call reader%get_col("time",      t_col,      "prepare_restart enc_frames")
-               call reader%get_col("npl",       npl_col,    "prepare_restart enc_frames")
-               call reader%get_col("ntp",       ntp_col,    "prepare_restart enc_frames")
-               call reader%get_col("pl_offset", pl_off_col, "prepare_restart enc_frames")
-               call reader%get_col("tp_offset", tp_off_col, "prepare_restart enc_frames")
-               do r = 1_I8B, nrows
-                  if (tdir * (t_col(r) - tcut) <= tol) then
-                     keep_ef  = keep_ef + 1_I8B
-                     keep_epl = pl_off_col(r) + int(npl_col(r), I8B)
-                     keep_etp = tp_off_col(r) + int(ntp_col(r), I8B)
-                  else
-                     deallocate(t_col, npl_col, ntp_col, pl_off_col, tp_off_col)
-                     exit outer_ef
-                  end if
-               end do
-               deallocate(t_col, npl_col, ntp_col, pl_off_col, tp_off_col)
-            end do outer_ef
-            call reader%close()
-            call arrow_io_truncate_rows(fpath, keep_ef, "truncate encounter_frames.arrows")
-            fpath = join_path(outdir, "encounter_pl_states.arrows")
-            inquire(file=fpath, exist=lexists)
-            if (lexists) call arrow_io_truncate_rows(fpath, keep_epl, "truncate encounter_pl_states.arrows")
-            fpath = join_path(outdir, "encounter_tp_states.arrows")
-            inquire(file=fpath, exist=lexists)
-            if (lexists) call arrow_io_truncate_rows(fpath, keep_etp, "truncate encounter_tp_states.arrows")
-         end if
+         call truncate_encounter_streams(join_path(outdir, "encounter_frames.arrows"), &
+                                         join_path(outdir, "encounter_pl_states.arrows"), &
+                                         join_path(outdir, "encounter_tp_states.arrows"), &
+                                         tcut, tol, tdir, keep_ef, keep_epl, keep_etp)
          if (allocated(nbody_system%encounter_history)) then
             nbody_system%encounter_history%arrow_enc_frame_count = keep_ef
             nbody_system%encounter_history%arrow_enc_pl_offset   = keep_epl
@@ -2810,8 +2856,7 @@ contains
          system_history%arrow_frame_count = keep_tp_frames
          system_history%arrow_tp_offset   = keep_tp_local
 
-         ! Each image's shard of test particle collisions (see swiftest_arrow_dump_collisions), and Image 1 cuts the shards
-         ! left by a run with more images. Every image then hands out collision ids above the largest one in any of them
+         ! Each image's shard of test particle collisions and encounters, plus leftover shards from a run with more images
          if (this_image() /= 1) then
             call truncate_collision_streams(join_path(outdir, "collisions" // trim(part_suffix)), &
                                             join_path(outdir, "collision_bodies" // trim(part_suffix)), tcut, tol, &
@@ -2819,17 +2864,42 @@ contains
             if (allocated(nbody_system%collision_history)) then
                nbody_system%collision_history%arrow_coll_body_offset = keep_shard_bodies
             end if
+            call truncate_closest_stream(join_path(outdir, "closest_encounters" // trim(part_suffix)), tcut, tol, tdir)
+            call truncate_encounter_streams(join_path(outdir, "encounter_frames" // trim(part_suffix)), &
+                                            join_path(outdir, "encounter_pl_states" // trim(part_suffix)), &
+                                            join_path(outdir, "encounter_tp_states" // trim(part_suffix)), &
+                                            tcut, tol, tdir, keep_ef, keep_epl, keep_etp)
+            if (allocated(nbody_system%encounter_history)) then
+               nbody_system%encounter_history%arrow_enc_frame_count = keep_ef
+               nbody_system%encounter_history%arrow_enc_pl_offset   = keep_epl
+               nbody_system%encounter_history%arrow_enc_tp_offset   = keep_etp
+            end if
          else
             k = num_images()
             do
                k = k + 1
                write(part_suffix, '(".part_",I0.4,".arrows")') k
                inquire(file=join_path(outdir, "collisions" // trim(part_suffix)), exist=lexists)
-               if (.not. lexists) exit
-               call truncate_collision_streams(join_path(outdir, "collisions" // trim(part_suffix)), &
-                                               join_path(outdir, "collision_bodies" // trim(part_suffix)), tcut, tol, &
-                                               tdir, keep_shard_bodies, max_cid_shard)
-               max_cid = max(max_cid, max_cid_shard)
+               if (lexists) then
+                  call truncate_collision_streams(join_path(outdir, "collisions" // trim(part_suffix)), &
+                                                  join_path(outdir, "collision_bodies" // trim(part_suffix)), tcut, tol, &
+                                                  tdir, keep_shard_bodies, max_cid_shard)
+                  max_cid = max(max_cid, max_cid_shard)
+               end if
+               inquire(file=join_path(outdir, "closest_encounters" // trim(part_suffix)), exist=lexists)
+               if (lexists) call truncate_closest_stream(join_path(outdir, "closest_encounters" // trim(part_suffix)), &
+                                                         tcut, tol, tdir)
+               inquire(file=join_path(outdir, "encounter_frames" // trim(part_suffix)), exist=lexists)
+               if (lexists) then
+                  call truncate_encounter_streams(join_path(outdir, "encounter_frames" // trim(part_suffix)), &
+                                                  join_path(outdir, "encounter_pl_states" // trim(part_suffix)), &
+                                                  join_path(outdir, "encounter_tp_states" // trim(part_suffix)), &
+                                                  tcut, tol, tdir, keep_ef, keep_epl, keep_etp)
+               end if
+               if (.not. lexists) then
+                  inquire(file=join_path(outdir, "collisions" // trim(part_suffix)), exist=lexists)
+                  if (.not. lexists) exit
+               end if
             end do
          end if
          call co_max(max_cid)
@@ -4059,9 +4129,13 @@ contains
          !! Current run configuration parameters
       type(arrow_schema) :: schema
       type(arrow_writer) :: writer
-      character(len=:), allocatable :: outdir
+      character(len=:), allocatable :: outdir, closest_file, ef_file, epl_file, etp_file
+      logical :: lexists
       integer(I4B) :: i, j, c, nclosest, ntraj, npl_s, ntp_s, ic, it
       integer(I8B) :: tot_epl, tot_etp, pos_epl, pos_etp
+#ifdef COARRAY
+      character(len=32) :: part_suffix
+#endif
 
       ! Closest encounter flat buffers
       real(DP), dimension(:), allocatable :: c_time, c_dmin, c_gm1, c_gm2, c_rad1, c_rad2
@@ -4078,16 +4152,21 @@ contains
       real(DP), dimension(:,:), allocatable :: ep_rh, ep_vh, ep_Ip, ep_rot, et_rh, et_vh
 
       if (encounter_history%iframe <= 0) return
-#ifdef COARRAY
-      ! Only SyMBA records encounters, and a SyMBA run drops Coarrays and runs on Image 1 alone, so the other images never
-      ! have any to write. (Collisions, which do happen on every image, go to shards: see swiftest_arrow_dump_collisions)
-      if (param%lcoarray .and. this_image() /= 1) then
-         call encounter_history%reset()
-         return
-      end if
-#endif
 
       outdir = trim(adjustl(param%outfile))
+      closest_file = "closest_encounters.arrows"
+      ef_file      = "encounter_frames.arrows"
+      epl_file     = "encounter_pl_states.arrows"
+      etp_file     = "encounter_tp_states.arrows"
+#ifdef COARRAY
+      if (param%lcoarray .and. this_image() /= 1) then
+         write(part_suffix, '(".part_",I0.4,".arrows")') this_image()
+         closest_file = "closest_encounters" // trim(part_suffix)
+         ef_file      = "encounter_frames" // trim(part_suffix)
+         epl_file     = "encounter_pl_states" // trim(part_suffix)
+         etp_file     = "encounter_tp_states" // trim(part_suffix)
+      end if
+#endif
       nclosest = 0
       ntraj    = 0
       tot_epl  = 0_I8B
@@ -4252,7 +4331,9 @@ contains
 
       if (nclosest > 0 .and. param%lenc_save_closest) then
          call build_closest_schema(schema, param)
-         call writer%open(join_path(outdir, "closest_encounters.arrows"), schema, lappend=.true., &
+         inquire(file=join_path(outdir, closest_file), exist=lexists)
+         if (.not. lexists) call init_empty_stream(join_path(outdir, closest_file), schema, "init " // closest_file)
+         call writer%open(join_path(outdir, closest_file), schema, lappend=.true., &
                           call_identifier="dump closest_encounters.arrows")
          call writer%begin_batch(int(nclosest, I8B), "dump closest_encounters.arrows")
          c = 0
@@ -4283,7 +4364,9 @@ contains
 
       if (ntraj > 0 .and. param%lenc_save_trajectory) then
          call build_enc_frames_schema(schema, param)
-         call writer%open(join_path(outdir, "encounter_frames.arrows"), schema, lappend=.true., &
+         inquire(file=join_path(outdir, ef_file), exist=lexists)
+         if (.not. lexists) call init_empty_stream(join_path(outdir, ef_file), schema, "init " // ef_file)
+         call writer%open(join_path(outdir, ef_file), schema, lappend=.true., &
                           call_identifier="dump encounter_frames.arrows")
          call writer%begin_batch(int(ntraj, I8B), "dump encounter_frames.arrows")
          call writer%set_col(1_I4B, ef_id,     "dump encounter_frames.arrows")
@@ -4299,7 +4382,9 @@ contains
 
          if (tot_epl > 0_I8B) then
             call build_enc_pl_schema(schema, param)
-            call writer%open(join_path(outdir, "encounter_pl_states.arrows"), schema, lappend=.true., &
+            inquire(file=join_path(outdir, epl_file), exist=lexists)
+            if (.not. lexists) call init_empty_stream(join_path(outdir, epl_file), schema, "init " // epl_file)
+            call writer%open(join_path(outdir, epl_file), schema, lappend=.true., &
                              call_identifier="dump encounter_pl_states.arrows")
             call writer%begin_batch(tot_epl, "dump encounter_pl_states.arrows")
             c = 0
@@ -4320,7 +4405,9 @@ contains
 
          if (tot_etp > 0_I8B) then
             call build_enc_tp_schema(schema, param)
-            call writer%open(join_path(outdir, "encounter_tp_states.arrows"), schema, lappend=.true., &
+            inquire(file=join_path(outdir, etp_file), exist=lexists)
+            if (.not. lexists) call init_empty_stream(join_path(outdir, etp_file), schema, "init " // etp_file)
+            call writer%open(join_path(outdir, etp_file), schema, lappend=.true., &
                              call_identifier="dump encounter_tp_states.arrows")
             call writer%begin_batch(tot_etp, "dump encounter_tp_states.arrows")
             call writer%set_col(1_I4B, et_id, "dump encounter_tp_states.arrows")

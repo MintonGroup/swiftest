@@ -365,7 +365,9 @@ contains
          do concurrent(i = 1:ntp)
 #endif
             if (tp%lmask(i)) then
-               tp%vh(:, i) = tp%vh(:, i) + tp%ah(:, i) * dt
+               tp%vh(1, i) = tp%vh(1, i) + tp%ah(1, i) * dt
+               tp%vh(2, i) = tp%vh(2, i) + tp%ah(2, i) * dt
+               tp%vh(3, i) = tp%vh(3, i) + tp%ah(3, i) * dt
             end if
          end do
       end associate

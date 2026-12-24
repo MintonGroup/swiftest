@@ -192,6 +192,8 @@ module base
          !! Save big bodies on every discard
       logical :: lclose         = .true.
          !! Turn on close encounters
+      logical :: lclose_plpl    = .true.
+         !! Check for close encounters and collisions between massive bodies in SyMBA
       logical :: lenergy        = .true.
          !! Track the total energy of the system
       logical :: lnon_spherical_cb = .false.

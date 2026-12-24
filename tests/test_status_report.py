@@ -95,7 +95,11 @@ def _log_without_timing(path: Path) -> list[str]:
 
     lines = []
     for line in path.read_text().splitlines():
-        line = re.sub(r"(Serial pair interaction cost =|Total wall time:|Wall time of the steps:).*", r"\1", line)
+        line = re.sub(
+            r"(Effective thread team cost =|Serial pair interaction cost =|Total wall time:|Wall time of the steps:).*",
+            r"\1",
+            line,
+        )
         fields = line.split()
         if len(fields) > 2 and fields[1].endswith("%"):
             # A table row: the main table ends with wall/step, elapsed and ETA, an external perturber's with wall/step

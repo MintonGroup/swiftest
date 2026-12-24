@@ -524,15 +524,21 @@ contains
          !! Swiftest test particle object
       real(DP), dimension(:), intent(in)    :: vbcb
          !! Barycentric velocity of the central body
+      ! Internals
+      integer(I4B) :: i
+      real(DP)     :: vx0, vy0, vz0
 
       if (self%nbody == 0) return
 
       associate(tp => self, ntp => self%nbody)
-         where (tp%lmask(1:ntp))
-            tp%vh(1, 1:ntp) = tp%vb(1, 1:ntp) - vbcb(1)
-            tp%vh(2, 1:ntp) = tp%vb(2, 1:ntp) - vbcb(2)
-            tp%vh(3, 1:ntp) = tp%vb(3, 1:ntp) - vbcb(3)
-         end where
+         vx0 = vbcb(1); vy0 = vbcb(2); vz0 = vbcb(3)
+         do i = 1, ntp
+            if (tp%lmask(i)) then
+               tp%vh(1, i) = tp%vb(1, i) - vx0
+               tp%vh(2, i) = tp%vb(2, i) - vy0
+               tp%vh(3, i) = tp%vb(3, i) - vz0
+            end if
+         end do
       end associate
 
       return
@@ -595,15 +601,21 @@ contains
          !! Swiftest test particle object
       real(DP), dimension(:), intent(in)    :: vbcb
          !! Barycentric velocity of the central body
+      ! Internals
+      integer(I4B) :: i
+      real(DP)     :: vx0, vy0, vz0
 
       if (self%nbody == 0) return
 
       associate(tp => self, ntp => self%nbody)
-         where (tp%lmask(1:ntp))
-            tp%vb(1, 1:ntp) = tp%vh(1, 1:ntp) + vbcb(1)
-            tp%vb(2, 1:ntp) = tp%vh(2, 1:ntp) + vbcb(2)
-            tp%vb(3, 1:ntp) = tp%vh(3, 1:ntp) + vbcb(3)
-         end where
+         vx0 = vbcb(1); vy0 = vbcb(2); vz0 = vbcb(3)
+         do i = 1, ntp
+            if (tp%lmask(i)) then
+               tp%vb(1, i) = tp%vh(1, i) + vx0
+               tp%vb(2, i) = tp%vh(2, i) + vy0
+               tp%vb(3, i) = tp%vh(3, i) + vz0
+            end if
+         end do
       end associate
 
       return
@@ -2185,6 +2197,11 @@ contains
             return
          end if
 
+         ! Massive body membership changed: cached kick accelerations must be recomputed on the next step
+         pl%lfirst = .true.
+         tp%lfirst = .true.
+         param%lfirstkick = .true.
+
          ! Reset all of the status flags for the remaining bodies
          pl%status(1:npl) = ACTIVE
          do i = 1, npl
@@ -2362,6 +2379,9 @@ contains
             if (allocated(nbody_system%pltp_encounter)) call nbody_system%pltp_encounter%setup(0_I8B)
             return
          end if
+
+         ! Test particle membership changed: cached kick accelerations must be recomputed on the next step
+         tp%lfirst = .true.
 
          ! Reset all of the status flags for the remaining bodies
          tp%status(1:ntp) = ACTIVE
@@ -3622,8 +3642,8 @@ contains
          end if
          call pl%flatten(param)
          if (.not.param%lrhill_present) call pl%set_rhill(cb)
-         pl%lfirst = param%lfirstkick
-         tp%lfirst = param%lfirstkick
+         pl%lfirst = .true.
+         tp%lfirst = .true.
 
          if (.not.param%lrestart) then
             call nbody_system%init_particle_info(param)

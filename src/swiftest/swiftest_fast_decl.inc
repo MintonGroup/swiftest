@@ -96,8 +96,10 @@
       real(DP) :: pend, pend0, spin_dt, coef, omega
       integer(I4B) :: id_prec
       ! The central body's spin when the bodies' torque on its zonal field turns it (lturn), and the state of the
-      ! central body at the start of the step being taken
-      logical :: lturn, lkbeg0, lkend0, lfirst
+      ! central body at the start of the step being taken; when neither oblateness, spin precession nor tides need
+      ! per-step central-body phase updates, cb%rotphase advances once at batch write-back
+      logical :: lturn, lkbeg0, lkend0, lfirst, lrotphase, lsave_cb
+      real(DP) :: omega_cb
       real(DP) :: icb, rotphase0, rotphase_end0, rotphase_t0, rotphase_end_t0, tkbeg0, tkend0
       real(DP), dimension(NDIM) :: rot0, dl0, rotaxis0, rotkbeg0, rotkend0, aoblbeg0, aoblend0
       real(DP) :: dlmag0
