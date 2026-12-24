@@ -1284,6 +1284,78 @@ class SwiftestArrowStore:
         self._collision_tree_cache = ak.Array(ak.contents.RecordArray(contents, fields, length=nev))
         return self._collision_tree_cache
 
+    def _encounter_closest_table(self) -> Any | None:
+        """Merge ``closest_encounters.arrows`` and any Coarray ``closest_encounters.part_XXXX.arrows`` shards."""
+        base_tbl = self._read_stream_table("closest_encounters.arrows")
+        shards = self._discover_shards("closest_encounters")
+        if not shards:
+            return base_tbl
+
+        parts = [] if base_tbl is None else [base_tbl]
+        for name in shards:
+            st = self._read_stream_table(name)
+            if st is not None and st.num_rows > 0:
+                parts.append(st)
+        if not parts:
+            return base_tbl
+        merged = pa.concat_tables(parts)
+        if merged.num_rows > 0:
+            merged = merged.sort_by([("time", "ascending"), ("iloop", "ascending"), ("id1", "ascending"), ("id2", "ascending")])
+        return merged
+
+    def _encounter_trajectory_tables(self) -> tuple[Any | None, Any | None, Any | None]:
+        """Merge ``encounter_frames.arrows`` and state tables across Coarray shards, shifting offsets cleanly."""
+        ef_tbl = self._read_stream_table("encounter_frames.arrows")
+        epl_tbl = self._read_stream_table("encounter_pl_states.arrows")
+        etp_tbl = self._read_stream_table("encounter_tp_states.arrows")
+        shards = self._discover_shards("encounter_frames")
+        if not shards:
+            return ef_tbl, epl_tbl, etp_tbl
+
+        ef_parts = [] if ef_tbl is None else [ef_tbl]
+        epl_parts = [] if epl_tbl is None else [epl_tbl]
+        etp_parts = [] if etp_tbl is None else [etp_tbl]
+        npl_rows = 0 if epl_tbl is None else epl_tbl.num_rows
+        ntp_rows = 0 if etp_tbl is None else etp_tbl.num_rows
+
+        for name in shards:
+            shard_ef = self._read_stream_table(name)
+            if shard_ef is None or shard_ef.num_rows == 0:
+                continue
+            suffix = name[len("encounter_frames") :]
+            shard_epl = self._read_stream_table("encounter_pl_states" + suffix)
+            shard_etp = self._read_stream_table("encounter_tp_states" + suffix)
+
+            idx_pl = shard_ef.schema.get_field_index("pl_offset")
+            shifted_pl = pc.add(shard_ef["pl_offset"], pa.scalar(npl_rows, type=shard_ef.schema.field("pl_offset").type))
+            shard_ef = shard_ef.set_column(idx_pl, shard_ef.schema.field("pl_offset"), shifted_pl)
+
+            idx_tp = shard_ef.schema.get_field_index("tp_offset")
+            shifted_tp = pc.add(shard_ef["tp_offset"], pa.scalar(ntp_rows, type=shard_ef.schema.field("tp_offset").type))
+            shard_ef = shard_ef.set_column(idx_tp, shard_ef.schema.field("tp_offset"), shifted_tp)
+
+            ef_parts.append(shard_ef)
+            if shard_epl is not None and shard_epl.num_rows > 0:
+                epl_parts.append(shard_epl)
+                npl_rows += shard_epl.num_rows
+            if shard_etp is not None and shard_etp.num_rows > 0:
+                etp_parts.append(shard_etp)
+                ntp_rows += shard_etp.num_rows
+
+        if not ef_parts:
+            return ef_tbl, epl_tbl, etp_tbl
+
+        merged_ef = pa.concat_tables(ef_parts)
+        if merged_ef.num_rows > 0:
+            merged_ef = merged_ef.sort_by([("time", "ascending"), ("iloop", "ascending"), ("irec", "ascending")])
+            id_idx = merged_ef.schema.get_field_index("enc_frame_id")
+            if id_idx >= 0:
+                seq_ids = pa.array(np.arange(merged_ef.num_rows, dtype=np.int64), type=merged_ef.schema.field(id_idx).type)
+                merged_ef = merged_ef.set_column(id_idx, merged_ef.schema.field(id_idx), seq_ids)
+        merged_epl = pa.concat_tables(epl_parts) if epl_parts else epl_tbl
+        merged_etp = pa.concat_tables(etp_parts) if etp_parts else etp_tbl
+        return merged_ef, merged_epl, merged_etp
+
     @property
     def encounter_log(self) -> SwiftestEncounterLog:
         """
@@ -1297,7 +1369,7 @@ class SwiftestArrowStore:
         cb_param = self._get_cb_gmass_param(frames_tbl)
 
         # 1. Flat pairwise closest approaches
-        closest_tbl = self._read_stream_table("closest_encounters.arrows")
+        closest_tbl = self._encounter_closest_table()
         if closest_tbl is None:
             closest_tbl = pa.Table.from_pydict(
                 {
@@ -1311,7 +1383,7 @@ class SwiftestArrowStore:
         closest_arr = ak.Array(_table_to_record_layout(closest_tbl))
 
         # 2. Ragged active-only encounter trajectory snapshots
-        ef_tbl = self._read_stream_table("encounter_frames.arrows")
+        ef_tbl, epl_tbl, etp_tbl = self._encounter_trajectory_tables()
         if ef_tbl is None:
             empty_ef = pa.Table.from_pydict(
                 {
@@ -1335,9 +1407,6 @@ class SwiftestArrowStore:
             traj_arr = ak.Array(ak.contents.RecordArray(ef_contents, [*empty_ef.schema.names, "pl", "tp"], length=0))
         else:
             nef = ef_tbl.num_rows
-            epl_tbl = self._read_stream_table("encounter_pl_states.arrows")
-            etp_tbl = self._read_stream_table("encounter_tp_states.arrows")
-
             if epl_tbl is None:
                 epl_tbl = pa.Table.from_pydict({"id": pa.array([], type=pa.int32())})
             if etp_tbl is None:
@@ -1346,21 +1415,10 @@ class SwiftestArrowStore:
             epl_rec = _table_to_record_layout(epl_tbl, record_name="SwiftestBodyState", extra_params=cb_param)
             etp_rec = _table_to_record_layout(etp_tbl, record_name="SwiftestBodyState", extra_params=cb_param)
 
-            if nef == 0:
-                pl_offs = np.array([0], dtype=np.int64)
-                tp_offs = np.array([0], dtype=np.int64)
-            else:
-                pl_o = ef_tbl["pl_offset"].to_numpy(zero_copy_only=False).astype(np.int64, copy=False)
-                npl = ef_tbl["npl"].to_numpy(zero_copy_only=False).astype(np.int64, copy=False)
-                pl_offs = np.empty(nef + 1, dtype=np.int64)
-                pl_offs[:-1] = pl_o
-                pl_offs[-1] = pl_o[-1] + npl[-1]
-
-                tp_o = ef_tbl["tp_offset"].to_numpy(zero_copy_only=False).astype(np.int64, copy=False)
-                ntp = ef_tbl["ntp"].to_numpy(zero_copy_only=False).astype(np.int64, copy=False)
-                tp_offs = np.empty(nef + 1, dtype=np.int64)
-                tp_offs[:-1] = tp_o
-                tp_offs[-1] = tp_o[-1] + ntp[-1]
+            pl_o = ef_tbl["pl_offset"].to_numpy(zero_copy_only=False).astype(np.int64, copy=False)
+            npl = ef_tbl["npl"].to_numpy(zero_copy_only=False).astype(np.int64, copy=False)
+            tp_o = ef_tbl["tp_offset"].to_numpy(zero_copy_only=False).astype(np.int64, copy=False)
+            ntp = ef_tbl["ntp"].to_numpy(zero_copy_only=False).astype(np.int64, copy=False)
 
             ef_contents = []
             ef_fields = []
@@ -1369,8 +1427,8 @@ class SwiftestArrowStore:
                     continue
                 ef_contents.append(_arrow_col_to_layout(ef_tbl[col_name]))
                 ef_fields.append(col_name)
-            ef_contents.append(ak.contents.ListOffsetArray(ak.index.Index64(pl_offs), epl_rec))
-            ef_contents.append(ak.contents.ListOffsetArray(ak.index.Index64(tp_offs), etp_rec))
+            ef_contents.append(ak.contents.ListArray(ak.index.Index64(pl_o), ak.index.Index64(pl_o + npl), epl_rec))
+            ef_contents.append(ak.contents.ListArray(ak.index.Index64(tp_o), ak.index.Index64(tp_o + ntp), etp_rec))
             ef_fields.extend(["pl", "tp"])
             traj_arr = ak.Array(ak.contents.RecordArray(ef_contents, ef_fields, length=nef))
 

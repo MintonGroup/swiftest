@@ -100,6 +100,31 @@ contains
          !! Time at the start of the step
       real(DP),                     intent(in)    :: dt
          !! Stepsize
+
+      call helio_step_pl_begin_kick(self, nbody_system, param, t, dt)
+      call helio_step_pl_begin_drift(self, nbody_system, param, dt)
+
+      return
+   end subroutine helio_step_pl_begin
+
+
+   module subroutine helio_step_pl_begin_kick(self, nbody_system, param, t, dt)
+      !! author: David A. Minton
+      !!
+      !! Pre-drift part of the opening half-step of the massive bodies (barycentric conversion, velocity-dependent radiation
+      !! step, opening kick, and opening linear drift).
+      implicit none
+      ! Arguments
+      class(helio_pl),              intent(inout) :: self
+         !! Helio massive body particle data structure
+      class(swiftest_nbody_system), target, intent(inout) :: nbody_system
+         !! Swiftest nbody system
+      class(swiftest_parameters),   intent(inout) :: param
+         !! Current run configuration parameters
+      real(DP),                     intent(in)    :: t
+         !! Time at the start of the step
+      real(DP),                     intent(in)    :: dt
+         !! Stepsize
       ! Internals
       real(DP) :: dth   !! Half step size
       class(helio_cb), pointer :: cb
@@ -117,12 +142,35 @@ contains
             call swiftest_radiation_velocity_step_pl(pl, nbody_system, param, t, dth, lbary=.true.)
          call pl%kick(nbody_system, param, t, dth, lbeg=.true.)
          call pl%lindrift(cb, dth, lbeg=.true.)
-         if (param%lgr) call pl%gr_pos_kick(nbody_system, param, dth)
-         call pl%drift(nbody_system, param, dt)
       end associate
 
       return
-   end subroutine helio_step_pl_begin
+   end subroutine helio_step_pl_begin_kick
+
+
+   module subroutine helio_step_pl_begin_drift(self, nbody_system, param, dt)
+      !! author: David A. Minton
+      !!
+      !! Opening GR position kick (if active) and Kepler drift of the massive bodies.
+      implicit none
+      ! Arguments
+      class(helio_pl),              intent(inout) :: self
+         !! Helio massive body particle data structure
+      class(swiftest_nbody_system), target, intent(inout) :: nbody_system
+         !! Swiftest nbody system
+      class(swiftest_parameters),   intent(inout) :: param
+         !! Current run configuration parameters
+      real(DP),                     intent(in)    :: dt
+         !! Stepsize
+      ! Internals
+      real(DP) :: dth   !! Half step size
+
+      dth = 0.5_DP * dt
+      if (param%lgr) call self%gr_pos_kick(nbody_system, param, dth)
+      call self%drift(nbody_system, param, dt)
+
+      return
+   end subroutine helio_step_pl_begin_drift
 
 
    module subroutine helio_step_pl_end(self, nbody_system, param, t, dt)

@@ -39,7 +39,11 @@ contains
       ! Both checks build encounter lists, so both must run: Fortran may skip the second operand of .or. once
       ! the first is true (gfortran does), which would leave every pl-tp encounter undetected whenever a pl-pl
       ! encounter exists.
-      lplenc = pl%encounter_check(param, self, dt, 0)
+      if (param%lclose_plpl) then
+         lplenc = pl%encounter_check(param, self, dt, 0)
+      else
+         lplenc = .false.
+      end if
       ltpenc = tp%encounter_check(param, self, dt, 0)
       lencounter = lplenc .or. ltpenc
       if (lencounter) then
@@ -75,27 +79,103 @@ contains
       real(DP),                   intent(in)    :: dt
          !! Current stepsize
       ! Internals
+      integer(I4B), parameter :: NSTACK = 64
+      integer(I4B) :: i, npl
+      integer(I4B), dimension(NSTACK)         :: level_pre_s, status_full_s
+      logical,      dimension(NSTACK)         :: lpltp_only_s
+      real(DP),     dimension(NDIM, NSTACK)   :: rh_pre_s, vb_pre_s, rh_full_s, vb_full_s
+      integer(I4B), dimension(:),   allocatable :: level_pre_h, status_full_h
+      logical,      dimension(:),   allocatable :: lpltp_only_h
+      real(DP),     dimension(:,:), allocatable :: rh_pre_h, vb_pre_h, rh_full_h, vb_full_h
       class(symba_pl), pointer :: pl
       class(symba_tp), pointer :: tp
 
       call symba_parts(self, pl=pl, tp=tp)
+      npl = pl%nbody
       associate(nbody_system => self)
          ! Helio's step with the recursion between its halves. Unlike Helio, the flags lfirst are left as they are.
          nbody_system%irec = -1
-         call helio_step_pl_begin(pl, nbody_system, param, t, dt)
-         if (tp%nbody > 0) call helio_step_tp_begin(tp, nbody_system, param, t, dt)
-
-         call nbody_system%recursive_step(param, t, 0)
-         nbody_system%irec = -1
-         ! Inside the recursion only the bodies in encounters are touched, so the masks of the bodies are set here
-         if (pl%nbody > 0) pl%lmask(1:pl%nbody) = pl%status(1:pl%nbody) /= INACTIVE
-         if (tp%nbody > 0) tp%lmask(1:tp%nbody) = tp%status(1:tp%nbody) /= INACTIVE
-
-         call helio_step_pl_end(pl, nbody_system, param, t, dt)
-         if (tp%nbody > 0) call helio_step_tp_end(tp, nbody_system, param, t, dt)
+         if (npl <= NSTACK) then
+            call run_interp(lpltp_only_s, level_pre_s, status_full_s, rh_pre_s, vb_pre_s, rh_full_s, vb_full_s)
+         else
+            allocate(lpltp_only_h(npl), level_pre_h(npl), status_full_h(npl), &
+                     rh_pre_h(NDIM, npl), vb_pre_h(NDIM, npl), rh_full_h(NDIM, npl), vb_full_h(NDIM, npl))
+            call run_interp(lpltp_only_h, level_pre_h, status_full_h, rh_pre_h, vb_pre_h, rh_full_h, vb_full_h)
+         end if
       end associate
 
       return
+
+   contains
+
+      subroutine run_interp(lpltp_only, level_pre, status_full, rh_pre, vb_pre, rh_full, vb_full)
+         implicit none
+         logical,      dimension(*),       intent(out) :: lpltp_only
+         integer(I4B), dimension(*),       intent(out) :: level_pre, status_full
+         real(DP),     dimension(NDIM, *), intent(out) :: rh_pre, vb_pre, rh_full, vb_full
+         logical :: has_pltp_only
+
+         has_pltp_only = .false.
+         do i = 1, npl
+            lpltp_only(i) = (pl%status(i) /= INACTIVE) .and. (pl%nplenc(i) == 0) .and. (pl%levelg(i) >= 0)
+            if (lpltp_only(i)) has_pltp_only = .true.
+         end do
+
+         if (has_pltp_only) then
+            ! Massive bodies that only encounter test particles execute the exact canonical top-level step (kick,
+            ! lindrift, full-step GR p4 + Kepler drift) so their trajectories are bit-identical to runs without those
+            ! test particles, while recursion sees a substepped copy saved from the pre-drift state.
+            call helio_step_pl_begin_kick(pl, self, param, t, dt)
+            do i = 1, npl
+               if (.not. lpltp_only(i)) cycle
+               level_pre(i) = pl%levelg(i)
+               rh_pre(:, i) = pl%rh(:, i)
+               vb_pre(:, i) = pl%vb(:, i)
+               pl%levelg(i) = -1
+            end do
+            call helio_step_pl_begin_drift(pl, self, param, dt)
+            do i = 1, npl
+               if (.not. lpltp_only(i)) cycle
+               rh_full(:, i) = pl%rh(:, i)
+               vb_full(:, i) = pl%vb(:, i)
+               status_full(i) = pl%status(i)
+               pl%rh(:, i) = rh_pre(:, i)
+               pl%vb(:, i) = vb_pre(:, i)
+               pl%status(i) = ACTIVE
+               pl%levelg(i) = level_pre(i)
+            end do
+         else
+            call helio_step_pl_begin(pl, self, param, t, dt)
+         end if
+
+         if (tp%nbody > 0) call helio_step_tp_begin(tp, self, param, t, dt)
+
+         call self%recursive_step(param, t, 0)
+         self%irec = -1
+         ! Inside the recursion only the bodies in encounters are touched, so the masks of the bodies are set here
+         if (npl > 0) pl%lmask(1:npl) = pl%status(1:npl) /= INACTIVE
+         if (tp%nbody > 0) tp%lmask(1:tp%nbody) = tp%status(1:tp%nbody) /= INACTIVE
+
+         if (has_pltp_only) then
+            do i = 1, npl
+               if (.not. lpltp_only(i)) cycle
+               pl%rh(:, i) = rh_full(:, i)
+               pl%vb(:, i) = vb_full(:, i)
+               pl%status(i) = status_full(i)
+               pl%lmask(i) = (status_full(i) /= INACTIVE)
+               pl%levelg(i) = -1
+            end do
+         end if
+
+         call helio_step_pl_end(pl, self, param, t, dt)
+         if (has_pltp_only) then
+            do i = 1, npl
+               if (lpltp_only(i)) pl%levelg(i) = level_pre(i)
+            end do
+         end if
+         if (tp%nbody > 0) call helio_step_tp_end(tp, self, param, t, dt)
+      end subroutine run_interp
+
    end subroutine symba_step_interp_system
 
 

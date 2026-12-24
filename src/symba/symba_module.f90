@@ -825,4 +825,118 @@ module symba
       end subroutine symba_util_spill_tp
    end interface
 
+#ifdef COARRAY
+   interface coclone
+      module procedure symba_coarray_coclone_tp
+   end interface
+
+   interface cocollect
+      module procedure symba_coarray_cocollect_tp
+   end interface
+
+contains
+
+   subroutine symba_coarray_coclone_tp(tp)
+      !! author: David A. Minton
+      !!
+      !! Broadcasts the image 1 symba_tp object to all other images
+      implicit none
+      type(symba_tp), intent(inout) :: tp !! SyMBA test particle object
+
+      call co_broadcast(tp%lfirst, 1)
+      call co_broadcast(tp%nbody, 1)
+      call coclone(tp%levelg)
+      call coclone(tp%levelm)
+      if (allocated(tp%ltaken)) deallocate(tp%ltaken)
+      call coclone(tp%id)
+      call coclone(tp%info)
+      call coclone(tp%lmask)
+      call coclone(tp%status)
+      call coclone(tp%ldiscard)
+      call coclone(tp%lcollision)
+      call coclone(tp%lencounter)
+      call coclone(tp%mu)
+      call coclone(tp%rh)
+      call coclone(tp%vh)
+      call coclone(tp%rb)
+      call coclone(tp%vb)
+      call coclone(tp%ah)
+      call coclone(tp%aobl)
+      call coclone(tp%agr)
+      call coclone(tp%ir3h)
+      call coclone(tp%isperi)
+      call coclone(tp%peri)
+      call coclone(tp%atp)
+      call coclone(tp%a)
+      call coclone(tp%e)
+      call coclone(tp%inc)
+      call coclone(tp%capom)
+      call coclone(tp%omega)
+      call coclone(tp%capm)
+      call coclone(tp%radius)
+      call coclone(tp%density)
+      call coclone(tp%albedo)
+      call coclone(tp%emissivity)
+      call coclone(tp%rot_k)
+      call coclone(tp%gamma)
+      call coclone(tp%heat_capacity)
+      call coclone(tp%rot)
+      call coclone(tp%thermal)
+      call coclone(tp%tau_a)
+      call coclone(tp%nplenc)
+      return
+   end subroutine symba_coarray_coclone_tp
+
+   subroutine symba_coarray_cocollect_tp(tp)
+      !! author: David A. Minton
+      !!
+      !! Collects all symba_tp array components from all images into image 1
+      implicit none
+      type(symba_tp), intent(inout) :: tp !! SyMBA test particle object
+
+      call cocollect(tp%levelg)
+      call cocollect(tp%levelm)
+      if (allocated(tp%ltaken)) deallocate(tp%ltaken)
+      call co_sum(tp%npltp, 1)
+      call cocollect(tp%nplenc)
+      call co_sum(tp%nbody, 1)
+      call cocollect(tp%id)
+      call cocollect(tp%info)
+      call cocollect(tp%lmask)
+      call cocollect(tp%status)
+      call cocollect(tp%ldiscard)
+      call cocollect(tp%lcollision)
+      call cocollect(tp%lencounter)
+      call cocollect(tp%mu)
+      call cocollect(tp%rh)
+      call cocollect(tp%vh)
+      call cocollect(tp%rb)
+      call cocollect(tp%vb)
+      call cocollect(tp%ah)
+      call cocollect(tp%aobl)
+      call cocollect(tp%agr)
+      call cocollect(tp%ir3h)
+      call cocollect(tp%isperi)
+      call cocollect(tp%peri)
+      call cocollect(tp%atp)
+      call cocollect(tp%a)
+      call cocollect(tp%e)
+      call cocollect(tp%inc)
+      call cocollect(tp%capom)
+      call cocollect(tp%omega)
+      call cocollect(tp%capm)
+      call cocollect(tp%radius)
+      call cocollect(tp%density)
+      call cocollect(tp%albedo)
+      call cocollect(tp%emissivity)
+      call cocollect(tp%rot_k)
+      call cocollect(tp%gamma)
+      call cocollect(tp%heat_capacity)
+      call cocollect(tp%rot)
+      call cocollect(tp%thermal)
+      call cocollect(tp%tau_a)
+      return
+   end subroutine symba_coarray_cocollect_tp
+#endif
+
 end module symba

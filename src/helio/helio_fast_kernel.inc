@@ -113,7 +113,10 @@
 
          cgr(:) = 2 * (-mu(:)**2 * param%inv_c2) * w(:)
          if (LSYMBA .and. (.not. ltide)) then
-            if (lencounter()) return
+            call set_renc()
+            if (param%lclose_plpl) then
+               if (lencounter()) return
+            end if
             if (ntp > 0) then
                if (tp_encounter_raw()) return
             end if
@@ -141,9 +144,12 @@
             ! radius, is left to the normal path (symba_step_orbits)
             if (LSYMBA) then
                if ((k > 1) .or. ltide) then
-                  if (lencounter()) then
-                     call undo()
-                     exit
+                  call set_renc()
+                  if (param%lclose_plpl) then
+                     if (lencounter()) then
+                        call undo()
+                        exit
+                     end if
                   end if
                   if (ntp > 0) then
                      if (tp_encounter()) then
@@ -395,6 +401,17 @@
       end subroutine to_vb_h2b
 
 
+      subroutine set_renc()
+         !! Compute the SyMBA encounter shell radius renc(1:n) from the current heliocentric positions.
+         implicit none
+         integer(I4B) :: l
+
+         do l = 1, n
+            renc(l) = max(rff(l), SYMBA_RHSCALE * sqrt(rx(l) * rx(l) + ry(l) * ry(l) + rz(l) * rz(l)) * hfac(l))
+         end do
+      end subroutine set_renc
+
+
       function lencounter() result(lany)
          !! Whether a pair of bodies may come within the sum of their encounter radii over the step, as
          !! symba_encounter_check_pl and encounter_check_one find it, with the margin of the discard tests on the radii
@@ -404,9 +421,6 @@
          integer(I4B) :: l, m
 
          lany = .false.
-         do l = 1, n
-            renc(l) = max(rff(l), SYMBA_RHSCALE * sqrt(rx(l) * rx(l) + ry(l) * ry(l) + rz(l) * rz(l)) * hfac(l))
-         end do
          do l = 1, min(n, nplm)
             do m = l + 1, n
                lany = lmeet(rx(m) - rx(l), ry(m) - ry(l), rz(m) - rz(l), vbx(m) - vbx(l), vby(m) - vby(l), &

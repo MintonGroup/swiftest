@@ -232,6 +232,13 @@ parameters:
     default: true
     section: checks
     description: Check for close encounters between bodies; massive bodies then need radii
+  - key: CHK_PLPL
+    argument: plpl_encounter_check
+    type: bool
+    default: true
+    section: checks
+    integrators: [symba]
+    description: Check for close encounters and collisions between massive bodies in SyMBA; disable for test-particle-only encounter runs (required false with COARRAY)
   - key: CHK_RMIN
     swifter: true
     argument: rmin
@@ -529,7 +536,7 @@ parameters:
     type: bool
     default: false
     section: algorithms
-    integrators: [whm, rmvs, helio]
+    integrators: [whm, rmvs, helio, symba]
     description: Distribute the test particles over coarray images
 
   # random

@@ -142,6 +142,7 @@ contains
       call co_broadcast(param%lextra_force, 1)
       call co_broadcast(param%lbig_discard, 1)
       call co_broadcast(param%lclose, 1)
+      call co_broadcast(param%lclose_plpl, 1)
       call co_broadcast(param%lenergy, 1)
       call co_broadcast(param%lnon_spherical_cb, 1)
       call co_broadcast(param%lrotation, 1)
@@ -534,6 +535,7 @@ contains
       use whm, only: whm_tp, whm_coarray_cocollect_tp
       use helio, only: helio_tp, helio_coarray_cocollect_tp
       use rmvs, only: rmvs_tp, rmvs_coarray_cocollect_tp
+      use symba, only: symba_tp, symba_coarray_cocollect_tp
       implicit none
       ! Arguments
       class(swiftest_nbody_system), target, intent(inout) :: self
@@ -552,6 +554,8 @@ contains
       end if
 
       select type(tp => self%tp)
+      type is (symba_tp)
+         call symba_coarray_cocollect_tp(tp)
       type is (rmvs_tp)
          call rmvs_coarray_cocollect_tp(tp)
       type is (helio_tp)
@@ -626,6 +630,7 @@ contains
       use whm, only: whm_tp
       use helio, only: helio_tp
       use rmvs, only: rmvs_tp
+      use symba, only: symba_tp
       implicit none
       ! Arguments
       class(swiftest_nbody_system), target, intent(inout) :: self
@@ -660,6 +665,11 @@ contains
          counts(1:nremaining) = counts(1:nremaining) + 1
 
          select type(tp => nbody_system%tp)
+         type is (symba_tp)
+            call coscatter(tp%levelg, counts)
+            call coscatter(tp%levelm, counts)
+            if (allocated(tp%ltaken)) deallocate(tp%ltaken)
+            call swiftest_coarray_scatter_tp(tp, counts)
          type is (rmvs_tp)
             call coscatter(tp%lperi, counts)
             call coscatter(tp%plperP, counts)
