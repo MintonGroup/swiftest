@@ -698,16 +698,14 @@ ELSEIF (COMPILER_OPTIONS STREQUAL "GNU")
     SET_COMPILE_FLAG(IEEEMATH_FLAGS "${IEEEMATH_FLAGS}"
         Fortran "-fno-unsafe-math-optimizations" # GNU
     )
-    # The rest may drop errno and the exception flags, which none of it reads: that lets the compiler inline the math
-    # functions and vectorize loops with branches (the test particle checks, for one) without changing any value.
+    # The rest may drop errno and signaling NaNs, which none of it uses; neither changes any value. They keep GCC's
+    # trapping math: -fno-trapping-math changes results in the last bit. A loop that should vectorize is written without
+    # branches around operations that may trap instead (lmeet in swiftest_fast_procs.inc, for one).
     SET_COMPILE_FLAG(STRICTMATH_FLAGS "${STRICTMATH_FLAGS}"
         Fortran "-fno-unsafe-math-optimizations" # GNU
     )
     SET_COMPILE_FLAG(STRICTMATH_FLAGS "${STRICTMATH_FLAGS}"
         Fortran "-fno-math-errno"
-    )
-    SET_COMPILE_FLAG(STRICTMATH_FLAGS "${STRICTMATH_FLAGS}"
-        Fortran "-fno-trapping-math"
     )
     SET_COMPILE_FLAG(STRICTMATH_FLAGS "${STRICTMATH_FLAGS}"
         Fortran "-fno-signaling-nans"
@@ -752,8 +750,7 @@ ELSEIF (COMPILER_OPTIONS STREQUAL "LLVMFlang")
     )
 ENDIF ()
 
-# Debug mode always uses strict math, with the exception semantics its floating point traps need: STRICTMATH_FLAGS lets
-# GCC assume no operation traps, so it could move one out of a region that turns the traps off
+# Debug mode always uses strict math, with GCC's default exception semantics, which its floating point traps need
 SET_COMPILE_FLAG(CMAKE_Fortran_FLAGS_DEBUG "${CMAKE_Fortran_FLAGS_DEBUG}" 
     Fortran ${IEEEMATH_FLAGS}
 )
