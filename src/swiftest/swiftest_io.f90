@@ -2209,7 +2209,8 @@ contains
          if (lall .or. lcollide .or. (lsymba .and. param%lclose)) call io_param_writer_one("ENCOUNTER_SAVE", param%encounter_save, unit)
          ! Coarray test particles are for WHM, RMVS, Helio, and SyMBA (when CHK_PLPL is disabled)
          if (lall .or. param%lcoarray .or. (param%integrator == INT_WHM) .or. (param%integrator == INT_RMVS) &
-                  .or. (param%integrator == INT_HELIO) .or. (param%integrator == INT_SYMBA)) &
+                  .or. (param%integrator == INT_HELIO) &
+                  .or. ((param%integrator == INT_SYMBA) .and. (.not. param%lclose_plpl))) &
             call io_param_writer_one("COARRAY", param%lcoarray, unit)
 
          if (param%lenergy) then
