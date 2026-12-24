@@ -514,6 +514,9 @@ contains
          return
       end if
 
+      ! A process that writes no output never writes the encounter history either (see param%lno_output)
+      if (param%lno_output) return
+
       call swiftest_parts(nbody_system, sys=sys, pl=pl, tp=tp)
       select type(param)
       class is (swiftest_parameters)
@@ -744,6 +747,11 @@ contains
                end select
             end select
          end associate
+
+         ! Deep SyMBA recursion takes millions of snapshots between dumps, so a large buffer is written out early. The rows
+         ! are the same as one write at the dump would give.
+         if (self%lflush .and. ((self%iframe >= ENC_FLUSH_NFRAMES) .or. (self%nid >= ENC_FLUSH_NBODIES))) &
+            call self%dump(param)
       end select
 
       return
