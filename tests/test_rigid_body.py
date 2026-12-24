@@ -699,9 +699,10 @@ def test_a_high_degree_field_conserves_angular_momentum_and_energy(tmp_path, int
 def test_a_restart_with_a_field_is_exact(tmp_path):
     """The field of a body with an attitude is saved with the output, and a restart takes the same steps."""
     full = _massive_tumbler_sim(tmp_path / "full", "whm", 0.004, tstop=1.0, c_lm=_high_degree_field())
+    # The restart rewrites the output of the full run, so that is read first
+    a = full.to_xarray("data")
     restart = swiftest.Simulation(simdir=tmp_path / "full", read_data=True, verbose=False)
     restart.run(restart_from=5)
-    a = full.to_xarray("data")
     b = restart.to_xarray("data")
     np.testing.assert_array_equal(b.rh.values[-1], a.rh.values[-1])
     np.testing.assert_array_equal(b.attitude.values[-1], a.attitude.values[-1])
@@ -832,9 +833,10 @@ def test_the_old_tides_leave_a_figure_that_responds_alone(tmp_path):
 def test_a_restart_with_a_figure_that_responds_is_exact(tmp_path, integrator):
     """The relaxing part of the deformation and the equilibrium it relaxes to are saved, and a restart takes the same steps."""
     full = _responding_moon_sim(tmp_path / "full", tstop=1.0, integrator=integrator)
+    # The restart rewrites the output of the full run, so that is read first
+    a = full.to_xarray("data")
     restart = swiftest.Simulation(simdir=tmp_path / "full", read_data=True, verbose=False)
     restart.run(restart_from=5)
-    a = full.to_xarray("data")
     b = restart.to_xarray("data")
     for var in ("rh", "rot", "Ip", "attitude"):
         np.testing.assert_array_equal(b[var].values[-1], a[var].values[-1])
@@ -1112,9 +1114,10 @@ def test_the_friction_of_a_core_keeps_angular_momentum_and_books_its_energy_to_t
 def test_a_restart_with_a_fluid_core_is_exact(tmp_path, integrator):
     """The angular velocity of the core is saved with each frame, and a restart takes the same steps."""
     full, _ = _core_moon_sim(tmp_path / "full", core_rot=[0.0, 0.0, 0.0], tstop=0.5, integrator=integrator)
+    # The restart rewrites the output of the full run, so that is read first
+    a = full.to_xarray("data")
     restart = swiftest.Simulation(simdir=tmp_path / "full", read_data=True, verbose=False)
     restart.run(restart_from=4)
-    a = full.to_xarray("data")
     b = restart.to_xarray("data")
     for var in ("rh", "rot", "Ip", "attitude", "core_rot"):
         np.testing.assert_array_equal(b[var].values[..., -1, :], a[var].values[..., -1, :])
@@ -1294,9 +1297,10 @@ def test_a_central_body_that_responds_keeps_angular_momentum_and_books_its_work(
 def test_a_restart_with_a_central_body_that_responds_is_exact(tmp_path, integrator):
     """The central body's deformation is saved with each frame, and a restart takes the same steps."""
     full = _responding_primary_sim(tmp_path / "full", integrator, tstop=1.0)
+    # The restart rewrites the output of the full run, so that is read first
+    a = full.to_xarray("data")
     restart = swiftest.Simulation(simdir=tmp_path / "full", read_data=True, verbose=False)
     restart.run(restart_from=5)
-    a = full.to_xarray("data")
     b = restart.to_xarray("data")
     for var in ("rh", "rot", "Ip", "attitude", "deformation"):
         np.testing.assert_array_equal(b[var].values[..., -1, :], a[var].values[..., -1, :])
@@ -1371,9 +1375,10 @@ def test_the_core_of_a_central_body_keeps_angular_momentum_and_books_its_energy_
 def test_a_restart_with_a_core_in_the_central_body_is_exact(tmp_path, integrator):
     """The angular velocity of the central body's core is saved with each frame, and a restart takes the same steps."""
     full = _core_primary_sim(tmp_path / "full", integrator, tstop=0.5)
+    # The restart rewrites the output of the full run, so that is read first
+    a = full.to_xarray("data")
     restart = swiftest.Simulation(simdir=tmp_path / "full", read_data=True, verbose=False)
     restart.run(restart_from=4)
-    a = full.to_xarray("data")
     b = restart.to_xarray("data")
     for var in ("rh", "rot", "Ip", "attitude", "core_rot"):
         np.testing.assert_array_equal(b[var].values[..., -1, :], a[var].values[..., -1, :])

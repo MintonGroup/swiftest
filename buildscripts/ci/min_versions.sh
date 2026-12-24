@@ -42,8 +42,10 @@ SOLVER_PHYSICS=(
     test_radiation.py
     test_radiation_forces.py
     test_regression.py
+    test_rigid_body.py
     test_ringmoons.py
     test_rmin.py
+    test_rubble_pile.py
     test_spin_evolution.py
     test_tides.py
     test_tp_damping.py

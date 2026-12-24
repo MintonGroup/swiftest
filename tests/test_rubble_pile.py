@@ -243,9 +243,10 @@ def test_ias15_follows_the_friction_of_the_splitting(tmp_path):
 def test_a_restart_with_modes_that_slip_by_friction_is_exact(tmp_path, integrator):
     """The modes that slip by friction are saved with each frame, and a restart takes the same steps."""
     full, _ = _librating_dimorphos(tmp_path / "full", 0.01, integrator=integrator, **_iwan([2.0, 4.0]))
+    # The restart rewrites the output that full has mapped, so full is read first
+    a = full.to_xarray("data")
     restart = swiftest.Simulation(simdir=tmp_path / "full", read_data=True, verbose=False)
     restart.run(restart_from=10)
-    a = full.to_xarray("data")
     b = restart.to_xarray("data")
     for var in ("rh", "rot", "Ip", "attitude"):
         np.testing.assert_array_equal(b[var].values[-1], a[var].values[-1])
