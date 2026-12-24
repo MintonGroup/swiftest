@@ -104,7 +104,7 @@ module collision
          !! Two-body equivalent mass of the collider bodies prior to the collision
       real(DP),     dimension(2)                   :: radius
          !! Two-body equivalent radii of the collider bodies prior to the collision
-      real(DP)                                     :: Qloss
+      real(DP)                                     :: Qloss = 0.0_DP
          !! Energy lost during the collision
       real(DP),     dimension(3)                   :: hr_orbit = 0.0_DP
          !! Relative orbit of the two bodies if they leave as a hit and run (Cambioni et al. 2019): the specific orbital energy
@@ -278,21 +278,21 @@ module collision
       ! For the following variables, index 1 re
          !! Before/after orbital angular momentum  fers to the *entire* n-body system in its pre-collisional state and index 2
          !! refers to the system in its post-collisional state
-      real(DP), dimension(NDIM, 2) :: L_orbit
+      real(DP), dimension(NDIM, 2) :: L_orbit = 0.0_DP
          !! Before/after rotational angular momentum
-      real(DP), dimension(NDIM, 2) :: L_rot
+      real(DP), dimension(NDIM, 2) :: L_rot = 0.0_DP
          !! Before/after total nbody_system angular momentum
-      real(DP), dimension(NDIM, 2) :: L_total
+      real(DP), dimension(NDIM, 2) :: L_total = 0.0_DP
          !! Before/after orbital kinetic energy
-      real(DP), dimension(2)      :: ke_orbit
+      real(DP), dimension(2)      :: ke_orbit = 0.0_DP
          !! Before/after rotational kinetic energy
-      real(DP), dimension(2)      :: ke_rot
+      real(DP), dimension(2)      :: ke_rot = 0.0_DP
          !! Before/after potential energy
-      real(DP), dimension(2)      :: pe
+      real(DP), dimension(2)      :: pe = 0.0_DP
          !! Before/after binding energy
-      real(DP), dimension(2)      :: be
+      real(DP), dimension(2)      :: be = 0.0_DP
          !! Before/after total system energy
-      real(DP), dimension(2)      :: te
+      real(DP), dimension(2)      :: te = 0.0_DP
 
    contains
       procedure :: generate                   => collision_generate_basic
