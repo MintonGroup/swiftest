@@ -212,6 +212,8 @@ Choose each level's integrator independently. WHM, RMVS, Helio, SyMBA, TU4 and I
 children. RingMoons can run in the innermost simulation. For a comparison of WHM and IAS15 in a lunar
 orbiter, Earth–Moon and Solar System hierarchy, see
 :ref:`sphx_glr_auto_examples_04-ringmoons_and_planetocentric_4.5-lunar_frozen_orbit.py`.
+For a 180-day comparison with a published polar orbit, see
+:ref:`sphx_glr_auto_examples_04-ringmoons_and_planetocentric_4.6-lunar_perilune_sequence.py`.
 
 Energy and angular momentum
 ---------------------------
