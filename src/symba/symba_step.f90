@@ -81,10 +81,10 @@ contains
       ! Internals
       integer(I4B), parameter :: NSTACK = 64
       integer(I4B) :: i, npl
-      integer(I4B), dimension(NSTACK)         :: level_pre_s, status_full_s
+      integer(I4B), dimension(NSTACK)         :: level_pre_s, status_full_s, id_pre_s, inew_s
       logical,      dimension(NSTACK)         :: lpltp_only_s
       real(DP),     dimension(NDIM, NSTACK)   :: rh_pre_s, vb_pre_s, rh_full_s, vb_full_s
-      integer(I4B), dimension(:),   allocatable :: level_pre_h, status_full_h
+      integer(I4B), dimension(:),   allocatable :: level_pre_h, status_full_h, id_pre_h, inew_h
       logical,      dimension(:),   allocatable :: lpltp_only_h
       real(DP),     dimension(:,:), allocatable :: rh_pre_h, vb_pre_h, rh_full_h, vb_full_h
       class(symba_pl), pointer :: pl
@@ -96,11 +96,13 @@ contains
          ! Helio's step with the recursion between its halves. Unlike Helio, the flags lfirst are left as they are.
          nbody_system%irec = -1
          if (npl <= NSTACK) then
-            call run_interp(lpltp_only_s, level_pre_s, status_full_s, rh_pre_s, vb_pre_s, rh_full_s, vb_full_s)
+            call run_interp(lpltp_only_s, level_pre_s, status_full_s, id_pre_s, inew_s, rh_pre_s, vb_pre_s, &
+                            rh_full_s, vb_full_s)
          else
-            allocate(lpltp_only_h(npl), level_pre_h(npl), status_full_h(npl), &
+            allocate(lpltp_only_h(npl), level_pre_h(npl), status_full_h(npl), id_pre_h(npl), inew_h(npl), &
                      rh_pre_h(NDIM, npl), vb_pre_h(NDIM, npl), rh_full_h(NDIM, npl), vb_full_h(NDIM, npl))
-            call run_interp(lpltp_only_h, level_pre_h, status_full_h, rh_pre_h, vb_pre_h, rh_full_h, vb_full_h)
+            call run_interp(lpltp_only_h, level_pre_h, status_full_h, id_pre_h, inew_h, rh_pre_h, vb_pre_h, &
+                            rh_full_h, vb_full_h)
          end if
       end associate
 
@@ -108,17 +110,19 @@ contains
 
    contains
 
-      subroutine run_interp(lpltp_only, level_pre, status_full, rh_pre, vb_pre, rh_full, vb_full)
+      subroutine run_interp(lpltp_only, level_pre, status_full, id_pre, inew, rh_pre, vb_pre, rh_full, vb_full)
          implicit none
          logical,      dimension(*),       intent(out) :: lpltp_only
-         integer(I4B), dimension(*),       intent(out) :: level_pre, status_full
+         integer(I4B), dimension(*),       intent(out) :: level_pre, status_full, id_pre, inew
          real(DP),     dimension(NDIM, *), intent(out) :: rh_pre, vb_pre, rh_full, vb_full
-         logical :: has_pltp_only
+         logical :: has_pltp_only, lsame
+         integer(I4B) :: j, nplnow
 
          has_pltp_only = .false.
          do i = 1, npl
             lpltp_only(i) = (pl%status(i) /= INACTIVE) .and. (pl%nplenc(i) == 0) .and. (pl%levelg(i) >= 0)
             if (lpltp_only(i)) has_pltp_only = .true.
+            id_pre(i) = pl%id(i)
          end do
 
          if (has_pltp_only) then
@@ -152,25 +156,39 @@ contains
 
          call self%recursive_step(param, t, 0)
          self%irec = -1
+         ! A collision in the recursion rearranges the massive bodies (pl%rearray): it removes and adds bodies and sorts
+         ! them again, so the body count and indices from before the recursion no longer hold
+         nplnow = pl%nbody
          ! Inside the recursion only the bodies in encounters are touched, so the masks of the bodies are set here
-         if (npl > 0) pl%lmask(1:npl) = pl%status(1:npl) /= INACTIVE
+         if (nplnow > 0) pl%lmask(1:nplnow) = pl%status(1:nplnow) /= INACTIVE
          if (tp%nbody > 0) tp%lmask(1:tp%nbody) = tp%status(1:tp%nbody) /= INACTIVE
 
          if (has_pltp_only) then
+            ! A body with only pl-tp encounters is in no collision, so it is found again by its id
+            lsame = (nplnow == npl)
+            if (lsame) lsame = all(pl%id(1:npl) == id_pre(1:npl))
             do i = 1, npl
+               inew(i) = 0
                if (.not. lpltp_only(i)) cycle
-               pl%rh(:, i) = rh_full(:, i)
-               pl%vb(:, i) = vb_full(:, i)
-               pl%status(i) = status_full(i)
-               pl%lmask(i) = (status_full(i) /= INACTIVE)
-               pl%levelg(i) = -1
+               if (lsame) then
+                  inew(i) = i
+               else
+                  inew(i) = findloc(pl%id(1:nplnow), id_pre(i), dim=1)
+               end if
+               j = inew(i)
+               if (j == 0) cycle
+               pl%rh(:, j) = rh_full(:, i)
+               pl%vb(:, j) = vb_full(:, i)
+               pl%status(j) = status_full(i)
+               pl%lmask(j) = (status_full(i) /= INACTIVE)
+               pl%levelg(j) = -1
             end do
          end if
 
          call helio_step_pl_end(pl, self, param, t, dt)
          if (has_pltp_only) then
             do i = 1, npl
-               if (lpltp_only(i)) pl%levelg(i) = level_pre(i)
+               if (inew(i) > 0) pl%levelg(inew(i)) = level_pre(i)
             end do
          end if
          if (tp%nbody > 0) call helio_step_tp_end(tp, self, param, t, dt)

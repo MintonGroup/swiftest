@@ -919,6 +919,7 @@ contains
       character(len=:), allocatable   :: token          !! Returned token string
       ! Internals
       integer(I4B) :: i, ilength
+      logical      :: lblank
 
       ilength = len(buffer)
 
@@ -931,7 +932,10 @@ contains
       do i = ifirst, ilength
          if (buffer(i:i) /= ' ') exit
       end do
-      if ((i > ilength) .or. (buffer(i:i) == '!')) then
+      ! Fortran may evaluate both operands of .or., so the character is read only when i is inside the buffer
+      lblank = (i > ilength)
+      if (.not. lblank) lblank = (buffer(i:i) == '!')
+      if (lblank) then
          ifirst = i
          ilast = i
          ierr = -2 !! No valid token
