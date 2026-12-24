@@ -1447,7 +1447,12 @@ contains
          end if
 
          kecb = cb%mass * dot_product(cb%vb(:), cb%vb(:))
-         nbody_system%be_cb = -3*cb%Gmass * cb%mass / (5 * cb%radius)
+         ! A point-mass central body (radius 0, as in TU runs) has no binding energy to report
+         if (cb%radius > 0.0_DP) then
+            nbody_system%be_cb = -3*cb%Gmass * cb%mass / (5 * cb%radius)
+         else
+            nbody_system%be_cb = 0.0_DP
+         end if
          nbody_system%dbe_cb = swiftest_util_binding_energy_change(cb%GM0, cb%R0, cb%dGM, cb%dR, param%GU)
          Lcborbit(:) = cb%mass * (cb%rb(:) .cross. cb%vb(:))
          if (npl > 0) then

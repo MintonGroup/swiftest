@@ -299,7 +299,13 @@ contains
          end if
       end if
 
-      tfrac = (self%t - param%t0) / (param%tstop - param%t0)
+      ! The fraction of the way from t0 to tstop, in either direction of time. A run that ends at t0 (a backward run back
+      ! to the start) has no way to go, so it is all done
+      if (param%tstop /= param%t0) then
+         tfrac = (self%t - param%t0) / (param%tstop - param%t0)
+      else
+         tfrac = 1.0_DP
+      end if
       tunit = time_unit_label(param%TU2S)
       ! An external perturber simulation steps inside the run that drives it, which has the run's elapsed time and ETA
       lchild = param%display_style == "NESTED"
