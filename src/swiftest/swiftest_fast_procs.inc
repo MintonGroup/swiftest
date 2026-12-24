@@ -514,17 +514,17 @@
          !! other over a step of length adt in the direction of time tdir in a straight line: within it now, or approaching
          !! and within it at their closest over the step. It finds every pair that encounter_check_one or the closest-
          !! approach test of swiftest_discard_pl_tp finds, and, of the pairs that barely move relative to each other, also
-         !! those within it at the end of the step. Written without branches, so that a loop over pairs vectorizes.
+         !! those within it at the end of the step. Written without branches, so that a loop over pairs vectorizes: a merge
+         !! with the division in one of its arms compiles to a branch, which GCC keeps under its default trapping math.
          implicit none
          real(DP), intent(in) :: xr, yr, zr, vxr, vyr, vzr, q2crit, tdir, adt
          logical :: lhit
-         real(DP) :: q2, vdotr, v2, q2min
+         real(DP) :: q2, vdotr, v2, tc
 
          q2 = xr * xr + yr * yr + zr * zr
          vdotr = tdir * (vxr * xr + vyr * yr + vzr * zr)
          v2 = vxr * vxr + vyr * vyr + vzr * vzr
-         ! Approaching: closest within the step, or at its end; receding: no closer than now
-         q2min = merge(q2 - vdotr**2 / max(v2, tiny(1.0_DP)), q2 + 2 * vdotr * adt + v2 * adt**2, -vdotr < adt * v2)
-         q2min = merge(min(q2, q2min), q2, vdotr <= 0.0_DP)
-         lhit = (q2min <= q2crit)
+         ! The time of closest approach, clamped to the step: zero when receding, adt when still approaching at its end
+         tc = min(max(-vdotr / max(v2, tiny(1.0_DP)), 0.0_DP), adt)
+         lhit = (min(q2, q2 + tc * (2 * vdotr + v2 * tc)) <= q2crit)
       end function lmeet

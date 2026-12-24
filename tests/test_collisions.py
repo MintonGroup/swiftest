@@ -75,10 +75,19 @@ class TestCollisions(unittest.TestCase):
             dEtot = float(ev.TE_after - ev.TE_before) + dbe_cb
             self.assertLess(dEtot, 0, msg=f"Energy not lost: {dEtot}")
 
+            # A discard runs no collision model, so it records no collisional energy loss
+            self.assertEqual(float(ev.Qloss), 0.0, msg=f"SyMBA central body impact Qloss: {float(ev.Qloss)}")
+
         # Test that massive bodies can be discarded in RMVS
         sim.run(**runargs, integrator="rmvs")
         # Check that the collision actually happened
         self.assertEqual(len(sim.collision_tree), 1, msg="Collision not detected in RMVS")
+        # RMVS records a particle-style discard, which neither loses energy to a collision model nor measures the system's
+        # energy: these used to be whatever memory held, different on every run
+        ev = sim.collision_tree[0]
+        self.assertEqual(float(ev.Qloss), 0.0, msg=f"RMVS central body impact Qloss: {float(ev.Qloss)}")
+        for name in ["KE_orbit_before", "PE_before", "BE_before", "TE_before", "TE_after"]:
+            self.assertTrue(np.isnan(float(getattr(ev, name))), msg=f"RMVS central body impact {name}: {getattr(ev, name)}")
 
         # Test that test particles are discarded in RMVS and SyMBA
         sim = swiftest.Simulation(simdir=self.simdir)
@@ -94,6 +103,7 @@ class TestCollisions(unittest.TestCase):
                 "Central Body Impact",
                 msg=f"{integrator}: Wrong regime: {ctree[0].regime}",
             )
+            self.assertEqual(float(ctree[0].Qloss), 0.0, msg=f"{integrator}: Qloss {float(ctree[0].Qloss)}")
 
         return
 
@@ -167,6 +177,7 @@ class TestCollisions(unittest.TestCase):
                 "Ejected",
                 msg=f"{integrator}: Wrong regime: {ctree[0].regime}",
             )
+            self.assertEqual(float(ctree[0].Qloss), 0.0, msg=f"{integrator}: Qloss {float(ctree[0].Qloss)}")
 
         return
 

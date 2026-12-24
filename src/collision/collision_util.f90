@@ -9,6 +9,7 @@
 
 submodule (collision) s_collision_util
    use swiftest
+   use, intrinsic :: ieee_arithmetic, only: ieee_value, IEEE_QUIET_NAN
 contains
 
    module subroutine collision_util_add_fragments_to_collider(self, nbody_system, param)
@@ -838,10 +839,28 @@ contains
             allocate(collision_snapshot :: snapshot)
             allocate(snapshot%collider, source=sys%collider)
             snapshot%t = snapshot_time
+            ! A particle's discard does not measure the system's energy or momentum: mark them as not recorded, rather than
+            ! keep what the collider held from the last collision
+            associate(c => snapshot%collider)
+               c%L_orbit(:, :) = ieee_value(0.0_DP, IEEE_QUIET_NAN)
+               c%L_rot(:, :) = ieee_value(0.0_DP, IEEE_QUIET_NAN)
+               c%L_total(:, :) = ieee_value(0.0_DP, IEEE_QUIET_NAN)
+               c%ke_orbit(:) = ieee_value(0.0_DP, IEEE_QUIET_NAN)
+               c%ke_rot(:) = ieee_value(0.0_DP, IEEE_QUIET_NAN)
+               c%pe(:) = ieee_value(0.0_DP, IEEE_QUIET_NAN)
+               c%be(:) = ieee_value(0.0_DP, IEEE_QUIET_NAN)
+               c%te(:) = ieee_value(0.0_DP, IEEE_QUIET_NAN)
+            end associate
          case default
             write(*,*) "collision_util_take_snapshot requies either 'before', 'after', or 'particle' passed to 'arg'"
             return
          end select
+
+         ! A discard (a hit on the central body, or an ejection) runs no collision model, so it loses no energy to one; the
+         ! collider would otherwise still hold the loss of the last collision
+         associate(regime => snapshot%collider%impactors%regime)
+            if ((regime == REGIME_CB_IMPACT) .or. (regime == REGIME_EJECTED)) snapshot%collider%impactors%Qloss = 0.0_DP
+         end associate
 
          if (stage /= "particle" ) then
             if (stage == "after") then
