@@ -12,9 +12,11 @@ This example gives the Moon everything needed to reproduce those motions:
 
 * the gravity field measured by GRAIL, to degree 3, turned with the Moon by its ``attitude``,
 * its moments of inertia from LLR,
-* a figure that responds to the tides with the layered rheology of Gevorgyan, Matsuyama & Ragazzo (2023): an elastic
-  part and nine relaxation modes, from hours to tens of millions of years (``k2_elastic``, ``k2_mode``,
-  ``relaxation_time``), each started in the steady state of the present motion,
+* a figure that responds to the tides with a layered rheology tuned to LLR: the slow mantle modes of Gevorgyan,
+  Matsuyama & Ragazzo (2023), which set the Moon's fluid shape, and a band of fast modes fit to the tidal Love number
+  and Q that LLR measures (Williams et al. 2014; Williams & Boggs 2015), fourteen relaxation modes in all, from hours
+  to tens of millions of years (``k2_elastic``, ``k2_mode``, ``relaxation_time``), each started in the steady state of
+  the present motion,
 * a spherical fluid core that keeps its own spin, coupled to the mantle by friction (``core_inertia``,
   ``core_friction``), with the values from LLR (Williams et al. 2014).
 
@@ -35,7 +37,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pyshtools
 from astroquery.jplhorizons import Horizons
-from scipy.optimize import brentq, minimize_scalar
+from scipy.optimize import brentq, minimize_scalar, nnls
 from scipy.spatial.transform import Rotation
 
 import swiftest
@@ -65,8 +67,8 @@ C_moon = I_mean * 3 * (1 + beta) / (3 + beta + gamma - beta * gamma)
 print(f"J2 = {J2:.4e}, C22 = {C22:.4e}, C/(m R^2) = {C_moon:.5f}")
 
 # %%
-# The Layered Rheology
-# --------------------
+# The Layered Rheology, Tuned to LLR
+# ----------------------------------
 #
 # A figure that responds to the tides has a Love number that depends on the period of the tide. Gevorgyan, Matsuyama
 # & Ragazzo (2023) showed that the five-layer interior model of the Moon (crust, mantle, a low-viscosity zone at the
@@ -77,36 +79,79 @@ print(f"J2 = {J2:.4e}, C22 = {C22:.4e}, C/(m R^2) = {C_moon:.5f}")
 #    k_2(\omega) = k_E + \sum_i \frac{k_i}{1 + i \omega \tau_i},
 #
 # and listed the modes in their Table 2: for each, :math:`s_i = -1/\tau_i` and :math:`r_i`, with :math:`k_i = r_i
-# \tau_i`. Modes 1 to 4 relax in ten seconds and have :math:`k_i < 10^{-14}`, so they are part of the elastic response;
-# modes 5 to 13 are given to Swiftest. The amplitudes are computed from the first two columns of the table: its third
-# column, the rounded :math:`\tau_i r_i`, prints 1.05 for mode 9, where :math:`r_9 / |s_9| = 1.12`.
+# \tau_i`. Modes 1 to 4 relax in ten seconds and have :math:`k_i < 10^{-14}`, so they are part of the elastic response.
+# The amplitudes are computed from the first two columns of the table: its third column, the rounded
+# :math:`\tau_i r_i`, prints 1.05 for mode 9, where :math:`r_9 / |s_9| = 1.12`.
 #
-# The figure below compares this Love number with LLR: the monthly :math:`k_2` of GRAIL and LLR, and the monthly and
-# annual :math:`k_2/Q` (Williams et al. 2014). Dissipation at those periods comes from the two fast modes in the
-# low-viscosity zone, and almost all of the fluid response, :math:`k_f = k_E + \sum k_i`, from slow mantle modes.
+# Their modes 7 to 13, which relax over 60 years to millions of years, carry almost all of the fluid response,
+# :math:`k_f = k_E + \sum k_i`, and so the Moon's shape under its spin and the Earth's tide. At the periods of the
+# tides, from weeks to years, the dissipation comes from the two modes of the low-viscosity zone, which relax in 12 and
+# 18 days. Two Maxwell modes make a peak of dissipation: their Q is 42 at a month, against 38 from LLR, rises to 79 at
+# the fortnightly tide and falls to 28 at half a year. LLR finds instead a Q that hardly depends on the period: 38 ± 4
+# at a month and 41 ± 9 at a year (Williams & Boggs 2015).
+#
+# So the slow modes are kept, and the two fast ones are replaced by a band of modes whose lag :math:`-\mathrm{Im}\,k_2
+# = k_2/Q` follows LLR's Q, a power law through 38 at a month and 41 at a year, from 10 days to 1000 days: relaxation
+# times spaced evenly in log, two per decade, and amplitudes from a nonnegative least-squares fit of the lag, less that
+# of the slow modes (as ``swiftest.flat_q_modes`` fits a flat Q). The elastic part then gives the monthly
+# :math:`k_2 = 0.02416` of GRAIL and LLR (Williams et al. 2014).
 
 s_i = np.array([-9.4591261374e-7, -6.3419112927e-7, -5.0230520036e-10, -1.7092727755e-12, -1.3953038400e-12,
                 -1.2295875216e-13, -2.4641040361e-14, -2.4038824848e-14, -7.9022589544e-17])  # 1/s  # fmt: skip
 r_i = np.array([8.1074541438e-10, 8.5289052773e-10, 2.8740137719e-14, 6.2186426095e-15, 1.5631724063e-12,
                 3.4739850530e-14, 8.1522986569e-17, 2.1438046989e-17, 4.0680469600e-20])  # fmt: skip
-tau_s = -1 / s_i
-k_mode = r_i * tau_s
-tau_d = tau_s / 86400
-k_E = 0.024068
-print(f"k_f = {k_E + k_mode.sum():.4f}")
+tau_gmr = -1 / s_i / 86400  # d
+k_gmr = r_i * tau_gmr * 86400
+k_E_gmr = 0.024068
+month, year = 27.212, 365.25  # d
+k2_month = 0.02416
+
+
+def lag(k, tau, period):
+    """The lag -Im k2 of relaxation modes with Love numbers k and times tau, at the periods of the tide."""
+    wt = (2 * np.pi / period)[:, None] * tau
+    return np.sum(k * wt / (1 + wt**2), axis=1)
+
+
+def q_llr(period):
+    """LLR's Q: the power law through 38 at a month and 41 at a year."""
+    return 38.0 * (period / month) ** (np.log(41.0 / 38.0) / np.log(year / month))
+
+
+k_slow, tau_slow = k_gmr[2:], tau_gmr[2:]
+band = np.geomspace(10.0, 1000.0, 300)
+tau_fit = 10.0 ** np.arange(np.log10(band[0] / (2 * np.pi)) - 0.5, np.log10(band[-1] / (2 * np.pi)) + 0.5 + 1e-9, 0.5)
+target = k2_month / q_llr(band) - lag(k_slow, tau_slow, band)
+wt = (2 * np.pi / band)[:, None] * tau_fit
+k_fit, _ = nnls(wt / (1 + wt**2) / target[:, None], np.ones(len(band)))
+k_mode = np.append(k_fit[k_fit > 0], k_slow)
+tau_d = np.append(tau_fit[k_fit > 0], tau_slow)
+k_E = k2_month - np.sum(k_mode / (1 + (2 * np.pi / month * tau_d) ** 2))
+print(f"{len(k_mode)} modes, k_E = {k_E:.5f}, k_f = {k_E + k_mode.sum():.4f}")
+
+# %%
+# The figure compares the two Love numbers with LLR: the monthly :math:`k_2` of GRAIL and LLR, and :math:`k_2/Q` at a
+# month and a year (Williams & Boggs 2015).
 
 period = np.logspace(-0.5, 9, 400)  # d
-k2 = k_E + np.sum(k_mode / (1 + 1j * (2 * np.pi / period[:, None]) * tau_d), axis=1)
-month, year = 27.212, 365.25
 
+
+def love(ke, k, tau):
+    return ke + np.sum(k / (1 + 1j * (2 * np.pi / period[:, None]) * tau), axis=1)
+
+
+k2_gmr, k2 = love(k_E_gmr, k_gmr, tau_gmr), love(k_E, k_mode, tau_d)
 fig, (ax1, ax2) = plt.subplots(2, 1, figsize=(7, 6.5), sharex=True)
-ax1.semilogx(period, k2.real, lw=2, label="Gevorgyan et al. (2023) modes")
-ax1.errorbar([month], [0.02416], yerr=[0.00022], fmt="o", ms=8, color="k", label="GRAIL and LLR, 1 month")
+ax1.semilogx(period, k2_gmr.real, lw=1, ls="--", color="C7", label="Gevorgyan et al. (2023)")
+ax1.semilogx(period, k2.real, lw=2, label="Tuned to LLR")
+ax1.errorbar([month], [k2_month], yerr=[0.00022], fmt="o", ms=8, color="k", label="GRAIL and LLR, 1 month")
 ax1.set_ylabel(r"Re $k_2$")
 ax1.set_yscale("log")
 ax1.legend()
+ax2.loglog(period, -k2_gmr.imag, lw=1, ls="--", color="C7")
 ax2.loglog(period, -k2.imag, lw=2)
-ax2.errorbar([month, year], [6.4e-4, 6.4e-4], yerr=[0.6e-4, 1.5e-4], fmt="o", ms=8, color="k", label="LLR")
+q_obs, dq = np.array([38.0, 41.0]), np.array([4.0, 9.0])
+ax2.errorbar([month, year], k2_month / q_obs, yerr=k2_month * dq / q_obs**2, fmt="o", ms=8, color="k", label="LLR")
 ax2.set_ylabel(r"$k_2 / Q = -$Im $k_2$")
 ax2.set_xlabel("Period of the tide (days)")
 ax2.legend()
