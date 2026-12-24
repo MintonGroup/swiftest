@@ -919,6 +919,7 @@ contains
       character(len=:), allocatable   :: token          !! Returned token string
       ! Internals
       integer(I4B) :: i, ilength
+      logical      :: lblank
 
       ilength = len(buffer)
 
@@ -931,7 +932,10 @@ contains
       do i = ifirst, ilength
          if (buffer(i:i) /= ' ') exit
       end do
-      if ((i > ilength) .or. (buffer(i:i) == '!')) then
+      ! Fortran may evaluate both operands of .or., so the character is read only when i is inside the buffer
+      lblank = (i > ilength)
+      if (.not. lblank) lblank = (buffer(i:i) == '!')
+      if (lblank) then
          ifirst = i
          ilast = i
          ierr = -2 !! No valid token
@@ -993,6 +997,8 @@ contains
          what = "the " // trim(param%integrator) // " integrator (only WHM, HELIO and TU4 can run backward)"
       else if (param%ltides) then
          what = "tides"
+      else if (param%lfigure_response) then
+         what = "figures that respond to their spin and the tides"
       else if (param%lradiation) then
          what = "radiation forces"
       else if (param%lyarkovsky .or. param%lyarkovsky_pl .or. param%lyarkovsky_schach) then
@@ -1274,6 +1280,10 @@ contains
                case ("ROTATION")
                   call swiftest_io_toupper(param_value)
                   call set_flag(param%lrotation)
+                  if (lbad_flag) go to 667
+               case ("RIGID_ROTATION")
+                  call swiftest_io_toupper(param_value)
+                  call set_flag(param%lrigid_rotation)
                   if (lbad_flag) go to 667
                case ("TIDES")
                   call swiftest_io_toupper(param_value)
@@ -1626,6 +1636,11 @@ contains
          end if
          if (param%ltides .and. .not. param%lrotation) then
             write(iomsg, *) 'Tides require rotation to be turned on'
+            iostat = -1
+            return
+         end if
+         if (param%lrigid_rotation .and. .not. param%lrotation) then
+            write(iomsg, *) 'Rigid-body rotation requires rotation to be turned on'
             iostat = -1
             return
          end if
@@ -2175,6 +2190,7 @@ contains
          call io_param_writer_one("ENERGY", param%lenergy, unit)
          call io_param_writer_one("GR", param%lgr, unit)
          call io_param_writer_one("ROTATION", param%lrotation, unit)
+         if (lall .or. param%lrigid_rotation) call io_param_writer_one("RIGID_ROTATION", param%lrigid_rotation, unit)
          call io_param_writer_one("TIDES", param%ltides, unit)
          if (lall .or. param%ltides) call io_param_writer_one("TIDE_MODEL", param%tide_model, unit)
          call io_param_writer_one("RADIATION", param%lradiation, unit)
@@ -2608,11 +2624,18 @@ contains
          ierr = swiftest_arrow_read_frame_system(self, param%nc_in, tmp_param)
          param%ltp_physical = tmp_param%ltp_physical ! Found in the input: test particles carry physical properties
          param%ltp_migration = tmp_param%ltp_migration ! Found in the input: test particles carry a migration timescale
+         param%lfigure_response = tmp_param%lfigure_response ! Found in the input: figures that respond (figures.arrows)
+         param%nfigure_mode = tmp_param%nfigure_mode
+         param%lfigure_core = tmp_param%lfigure_core
+         ! Their deformation is booked to the tides, whose ledger entry must exist before a restart reads its totals
+         if (param%lfigure_response .and. param%lenergy) i = self%register_ledger("tides")
          deallocate(tmp_param)
          if (ierr /= 0) call base_util_exit(FAILURE, param%display_unit)
          if (param%lrestart) call swiftest_arrow_read_run_state(param%nc_in, param)
       end if
 
+      ! The inertia tensors of the bodies with an attitude and a field are those their fields give (#291)
+      call swiftest_figure_setup(self, param)
       param%lnon_spherical_cb = (self%cb%j2rp2 /= 0.0_DP) .or. (self%cb%j4rp4 /= 0.0_DP) .or. allocated(self%cb%c_lm)
       if (.not.param%lnon_spherical_cb) then
          if (allocated(self%pl%aobl)) deallocate(self%pl%aobl)

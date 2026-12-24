@@ -47,10 +47,15 @@ module swiftest
    use io_progress_bar
    use solver
    use laplace_coefficients
+   use rigid_body
    !use advisor_annotate
    !$ use omp_lib
    implicit none
    public
+
+   integer(I4B), parameter :: ROT_ODE_NRATES = 5
+      !! What swiftest_rotation_ode_rates gives the ledgers: the power of the tides, and the power and the torque of the
+      !! external perturbers on the figures
 
    type, extends(base_storage) :: swiftest_storage
       integer(I8B) :: arrow_frame_count = 0_I8B
@@ -99,6 +104,89 @@ module swiftest
       real(DP), allocatable :: rate(:,:)    !! Axial and obliquity torque coefficients, in units of F R^3 / c
       real(DP), allocatable :: slope(:,:)   !! Derivative of rate with respect to obliquity
    end type swiftest_yorp_table
+
+   type :: swiftest_figure
+      !! The spherical harmonic field of a massive body with an attitude (#291), in its body frame. Its degree-2 terms are
+      !! those of the body's inertia tensor, which gives the body's principal moments and frame
+      integer(I4B)                               :: id = 0
+         !! Identifier of the body
+      real(DP), dimension(:,:,:), allocatable    :: c_lm
+         !! Spherical harmonic coefficients as given, 4-pi normalized, (m+1, l+1, cosine/sine), with the body's radius as
+         !! the reference radius
+      real(DP), dimension(:,:,:), allocatable    :: c_lm_high
+         !! The coefficients of degree 3 and up (the degree-2 field is that of the inertia tensor); unallocated if none
+      real(DP), dimension(4)                     :: principal = 0.0_DP
+         !! Quaternion of the principal frame in the body frame, zero if they are the same
+      ! The response of the figure to the body's spin and the tides, by a linear viscoelastic rheology given as an elastic
+      ! response and relaxation modes (swiftest_figure_deform)
+      logical                                    :: lresponse = .false.
+         !! The figure responds
+      real(DP)                                   :: k2_fluid = 0.0_DP
+         !! Fluid (secular) degree-2 Love number k_f = k_e + sum of mode_love, the response to a steady forcing
+      real(DP)                                   :: k2_elastic = 0.0_DP
+         !! Elastic degree-2 Love number k_e, the instantaneous response
+      real(DP), dimension(:), allocatable        :: mode_love
+         !! The degree-2 Love number each relaxation mode adds once it has relaxed
+      real(DP), dimension(:), allocatable        :: mode_time
+         !! The relaxation time of each mode (zero: it follows the equilibrium at once)
+      real(DP), dimension(:), allocatable        :: mode_yield
+         !! The yield of each mode that slips by friction instead of relaxing (zero for none): it holds until its share of
+         !! the equilibrium departs from it by more than this, per M R^2 (Frobenius norm), then slides with it (play)
+      real(DP), dimension(NDIM, NDIM)            :: frozen = 0.0_DP
+         !! The inertia tensor that does not respond (the fossil figure and anything else frozen in), per M R^2, body frame
+      logical                                    :: lfrozen = .false.
+         !! frozen is known: given, or worked out from the figure at the start
+      real(DP), dimension(:,:,:), allocatable    :: viscous
+         !! The relaxing part of each mode, X_i in I = frozen + (k_e / k_f) E + sum of X_i, per M R^2, body frame
+      logical                                    :: lviscous = .false.
+         !! viscous is known: read, or set at the start
+      real(DP), dimension(:,:,:), allocatable    :: friction_start
+         !! The modes that slip by friction at the start of the sub-step, for an integrator that integrates the response
+         !! with the orbits (swiftest_rotation_ode_put)
+      real(DP), dimension(NDIM, NDIM)            :: equilibrium = 0.0_DP
+         !! The equilibrium response E at time t_response, per M R^2, body frame: mode i relaxes to (mode_love / k_f) E
+      logical                                    :: lequilibrium = .false.
+         !! equilibrium is known: read on a restart, or set at the start
+      real(DP)                                   :: t_response = 0.0_DP
+         !! Time at which viscous and equilibrium hold
+      real(DP), dimension(NDIM)                  :: spin_eq = 0.0_DP
+         !! Angular velocity of the mantle at which equilibrium was taken (rad / TU, body frame): the kicks take the change
+         !! of the instantaneous response from it to the spin in the middle of the kick (figure_spin_change)
+      logical                                    :: lspin_eq = .false.
+         !! spin_eq is known: taken with equilibrium, or read on a restart
+      real(DP), dimension(NDIM)                  :: l_response = 0.0_DP
+         !! Spin angular momentum of the mantle per M R^2 (inertial frame) when the modes last relaxed, before the kick
+         !! that ends that step: the kicks since then turned it by about twice what the kick that ends this step will
+         !! (respond_at_spin)
+      logical                                    :: ll_response = .false.
+         !! l_response is known: set at the start, taken by each relaxation, or read on a restart. Without it (a frame
+         !! written before it was saved) the first relaxation takes no turn of the kick
+      ! The frame in which the body turns freely between its kicks (figure_drift_frame): that of the lagging part,
+      ! with the instantaneous part's moment about the spin axis added in every direction
+      logical                                    :: ldrift = .false.
+         !! The figure has an instantaneous part, and the body turns in the drift frame
+      real(DP), dimension(NDIM, NDIM)            :: lag_tensor = 0.0_DP
+         !! The lagging part the drift frame was found for, frozen plus the modes that do not follow at once, per M R^2
+      real(DP), dimension(NDIM)                  :: lag_moments = 0.0_DP
+         !! Its principal moments, per M R^2
+      real(DP)                                   :: drift_mu = 0.0_DP
+         !! The instantaneous part's moment about the spin axis, per M R^2, less that of its part that follows the spin
+      real(DP)                                   :: drift_kspin = 0.0_DP
+         !! The moment of the part that follows the spin, per M R^2 and per square of the spin (rad / TU)
+      real(DP), dimension(4)                     :: drift_principal = 0.0_DP
+         !! Quaternion of the principal frame of the lagging part in the body frame
+      ! A spherical fluid core, which turns on its own inside the mantle, coupled to it by friction at their boundary
+      ! (Ragazzo et al. 2022, CeMDA 134, 10): only the mantle rotates as a rigid body, with the moments Ip - core_inertia
+      real(DP)                                   :: core_inertia = 0.0_DP
+         !! Moment of inertia of the core per M R^2, zero for none
+      real(DP)                                   :: core_friction = 0.0_DP
+         !! Friction coefficient k_c of the core-mantle boundary per M R^2 (1 / TU): the torque on the core is
+         !! k_c (w_mantle - w_core)
+      real(DP), dimension(NDIM)                  :: core_rot = 0.0_DP
+         !! Angular velocity of the core in the inertial frame (deg / TU)
+      logical                                    :: lcore_rot = .false.
+         !! core_rot is known: given, or read on a restart
+   end type swiftest_figure
 
    ! The following extended types or their children should be used, where possible, as the base of any types defined in additional
    ! modules, such as new integrators.
@@ -368,6 +456,45 @@ module swiftest
          !! Time at which the central body has rotphase (the start of the step or substep being taken)
       real(DP)                                    :: rotphase_end_t = 0.0_DP
          !! Time at which the central body has rotphase_end (the end of the step or substep being taken)
+      real(DP), dimension(4)                      :: attitude = 0.0_DP
+         !! Attitude quaternion (body frame to inertial frame) at time attitude_t, or zero if the central body does not
+         !! rotate as a rigid body (#291). With an attitude, its field turns with its body frame, not with its spin axis
+         !! and rotation phase (see swiftest_obl_cb_field_frame)
+      real(DP)                                    :: attitude_t = 0.0_DP
+         !! Time at which the central body has attitude: that of the last change to its spin (see
+         !! swiftest_obl_cb_drift_attitude)
+      real(DP), dimension(4)                      :: principal = 0.0_DP
+         !! Quaternion of the principal frame in the body frame of a central body with an attitude, zero if they are the
+         !! same: the frame of its field is the body frame, and its degree-2 terms give the principal frame and moments
+         !! (swiftest_figure_setup)
+      logical                                     :: ldrift = .false.
+         !! Its figure has an instantaneous part, and it turns freely in the drift frame of its figure
+         !! (figure_drift_frame), whose moments and frame these are
+      real(DP), dimension(NDIM)                   :: drift_Ip = 0.0_DP
+         !! Principal moments per M R^2 of the part of its figure that lags (figure_drift_frame)
+      real(DP), dimension(4)                      :: drift_principal = 0.0_DP
+         !! Quaternion of their principal frame in the body frame, zero if they are the same
+      real(DP)                                    :: drift_mu = 0.0_DP
+         !! The moment per M R^2 added in every direction to drift_Ip that does not follow the spin
+      real(DP)                                    :: drift_kspin = 0.0_DP
+         !! The moment per M R^2 added in every direction to drift_Ip per square of the spin (rad / TU)
+      real(DP), dimension(NDIM)                   :: rest_spin = 0.0_DP
+         !! The angular velocity its figure's response was last found with, in the principal frame of its tensor, at which
+         !! the part of its tensor that follows the spin was taken (cb_tisserand_spin in swiftest_obl)
+      real(DP)                                    :: turn_dt = 0.0_DP
+         !! The time the kick that started the step turned it by the angular velocity that its drift leaves out, for which
+         !! it turns again at the end of the step, zero when no turn is left (swiftest_obl_kick_cb_spin,
+         !! swiftest_figure_deform_cb)
+      real(DP)                                    :: core_inertia = 0.0_DP
+         !! Moment of inertia per M R^2 of the spherical fluid core of a central body with an attitude whose figure responds,
+         !! zero for none: only its mantle rotates as a rigid body, with the moments Ip - core_inertia, and L0 + dL is the
+         !! spin angular momentum of mantle and core together (the core of the figure of id 0, see swiftest_figure)
+      real(DP)                                    :: core_friction = 0.0_DP
+         !! Friction coefficient k_c of its core-mantle boundary per M R^2 (1 / TU)
+      real(DP), dimension(NDIM)                   :: core_rot = 0.0_DP
+         !! Angular velocity of the core in the inertial frame (deg / TU)
+      logical                                     :: lcore_rot = .false.
+         !! core_rot is known: given, or read on a restart
       real(DP)                                    :: k2       = 0.0_DP
          !! Tidal Love number
       real(DP)                                    :: Q        = 0.0_DP
@@ -399,6 +526,14 @@ module swiftest
          !! Rotation phase at a given time
       procedure :: rot_at          => swiftest_obl_cb_rot_at
          !! Spin whose axis the field takes at a given time: that of the massive bodies' kick at that time, if any
+      procedure :: is_rigid        => swiftest_obl_cb_is_rigid
+         !! Whether the central body rotates as a rigid body, with an attitude
+      procedure :: attitude_at     => swiftest_obl_cb_attitude_at
+         !! Attitude at a given time, by free rotation from attitude_t
+      procedure :: drift_attitude  => swiftest_obl_cb_drift_attitude
+         !! Rotates the central body freely to a given time, before its spin changes there
+      procedure :: field_frame     => swiftest_obl_cb_field_frame
+         !! Pole and rotation phase of the central body's field at a given time
       procedure :: phase_twist     => swiftest_drift_cb_phase_twist
          !! Change in the rotation phase as the spin axis moves from rotaxis to that of rot
       procedure :: rotphase_commit => swiftest_drift_cb_rotphase_commit
@@ -451,6 +586,12 @@ module swiftest
          !! Unitless principal moments of inertia (I1, I2, I3) / (MR**2). Principal axis rotation assumed.
       real(DP),                dimension(:,:), allocatable :: rot
          !! Body rotation vector in inertial coordinate frame (units deg / TU)
+      real(DP),                dimension(:,:), allocatable :: attitude
+         !! Attitude quaternion (q0, q1, q2, q3) taking body-frame vectors to the inertial frame, (4, n). Allocated only when
+         !! param%lrigid_rotation is set; zero for a body without an attitude (NaN in the output files), which keeps
+         !! rotating about its third principal axis. A body with one rotates as a free rigid body (see
+         !! swiftest_spin_rigid_drift). Its body frame is its principal frame unless it has a spherical harmonic field
+         !! (swiftest_figure)
       real(DP),                dimension(:,:), allocatable :: thermal
          !! Thermal state for the Yarkovsky force, (YARKOVSKY_NTHERMAL, n): the layout is given by the THERMAL_* rows. Allocated
          !! only for the VOKROUHLICKY model
@@ -933,6 +1074,23 @@ module swiftest
          !! Cached ledger index of "spin_precession"
       integer(I4B), dimension(:), allocatable :: yorp_table_of_id
          !! YORP table of each body id (0: none, -1: not looked up yet), filled as the spin step meets each body
+      type(swiftest_figure), dimension(:), allocatable :: figures
+         !! Spherical harmonic fields of the massive bodies with an attitude that have one (#291)
+      integer(I4B), dimension(:), allocatable :: figure_of_id
+         !! Index in figures of each body id (0: none)
+      integer(I4B) :: figure_cb = 0
+         !! Index in figures of the figure of the central body, the entry of id 0, if it responds (0: none)
+      logical :: lrotation_in_orbits = .false.
+         !! The orbital step integrates the rotation of the bodies with an attitude and the response of the figures with the
+         !! orbits (IAS15, see swiftest_rotation_ode_rates), so the kicks and drifts of the rotation that bracket it in
+         !! swiftest_step_system are left out
+      integer(I4B), dimension(:), allocatable :: rot_ode_offset
+         !! Offset of the rotation of each body (0: the central body) in the vector that such an integrator integrates
+         !! (swiftest_rotation_ode_layout), -1 for none
+      integer(I4B) :: rot_ode_n = 0
+         !! Length of that vector
+      integer(I4B), dimension(:), allocatable :: rot_ode_modes
+         !! Offset in that vector of each relaxation mode of the figures that respond, whose six components are a group
       type(swiftest_ext_pert), allocatable :: ext_pert
          !! Tidal field of an external perturber simulation (param%lext_pert)
       integer(I4B) :: ledger_id_ext_pert = 0
@@ -1028,6 +1186,10 @@ module swiftest
       procedure :: record_tp               => swiftest_util_record_tp_system
          !! Upserts test particle metadata into body_registry
       procedure :: mark_state_changed      => swiftest_util_mark_state_changed_system
+      procedure :: figure_index            => swiftest_figure_index
+         !! Index in figures of a body's spherical harmonic field
+      procedure :: figure_principal        => swiftest_figure_principal
+         !! Quaternion of a body's principal frame in its body frame
          !! Tells the integrator that an operator outside its step changed the heliocentric state of the bodies
       procedure :: register_ledger_entries => swiftest_util_register_ledger_entries_system
          !! Registers the ledger entries of every process active in this run. Extended integrators override it to add or
@@ -2078,6 +2240,70 @@ module swiftest
             !! Swiftest central body object
       end subroutine swiftest_obl_set_cb_rot
 
+      pure module function swiftest_obl_cb_drift_rot(cb) result(w)
+         implicit none
+         class(swiftest_cb), intent(in) :: cb
+            !! Swiftest central body object
+         real(DP), dimension(NDIM)      :: w
+            !! Its angular velocity in its drift, inertial frame (rad / TU)
+      end function swiftest_obl_cb_drift_rot
+
+      pure module function swiftest_obl_cb_instant_rot(cb) result(w)
+         implicit none
+         class(swiftest_cb), intent(in) :: cb
+            !! Swiftest central body object
+         real(DP), dimension(NDIM)      :: w
+            !! The angular velocity that its drift leaves out, inertial frame (rad / TU)
+      end function swiftest_obl_cb_instant_rot
+
+      pure module function swiftest_obl_cb_spin_at(cb, dL) result(w)
+         implicit none
+         class(swiftest_cb),        intent(in) :: cb
+            !! Swiftest central body object
+         real(DP), dimension(NDIM), intent(in) :: dL
+            !! Change of its spin angular momentum since the start, in place of dL
+         real(DP), dimension(NDIM)             :: w
+            !! Its angular velocity with that change, inertial frame (rad / TU)
+      end function swiftest_obl_cb_spin_at
+
+      pure module function swiftest_obl_cb_mantle_momentum(cb, dL) result(l)
+         implicit none
+         class(swiftest_cb),        intent(in)           :: cb
+            !! Swiftest central body object
+         real(DP), dimension(NDIM), intent(in), optional :: dL
+            !! Change of its spin angular momentum since the start, in place of dL
+         real(DP), dimension(NDIM)                       :: l
+            !! Mantle spin angular momentum / (mass * radius**2), inertial frame (rad / TU)
+      end function swiftest_obl_cb_mantle_momentum
+
+      pure module subroutine swiftest_obl_cb_copy_field(self, src)
+         implicit none
+         class(swiftest_cb), intent(inout) :: self
+            !! Central body that takes the field
+         class(swiftest_cb), intent(in)    :: src
+            !! Central body whose field it takes
+      end subroutine swiftest_obl_cb_copy_field
+
+      pure module function swiftest_obl_cb_takes_torque(cb, lrigid) result(ltakes)
+         implicit none
+         class(swiftest_cb), intent(in) :: cb
+            !! Swiftest central body object
+         logical,            intent(in) :: lrigid
+            !! It has an attitude (cb%is_rigid)
+         logical                        :: ltakes
+            !! Its spin takes the torque
+      end function swiftest_obl_cb_takes_torque
+
+      module subroutine swiftest_obl_cb_turn(cb, dw, h)
+         implicit none
+         class(swiftest_cb),        intent(inout) :: cb
+            !! Swiftest central body object
+         real(DP), dimension(NDIM), intent(in)    :: dw
+            !! Angular velocity of the turn, inertial frame (rad / TU)
+         real(DP),                  intent(in)    :: h
+            !! Its time
+      end subroutine swiftest_obl_cb_turn
+
       module subroutine swiftest_obl_keep_cb_spin_length(cb, dLbefore)
          implicit none
          class(swiftest_cb),        intent(inout) :: cb
@@ -2133,6 +2359,48 @@ module swiftest
          real(DP), dimension(NDIM) :: rot
             !! Spin (deg / TU) whose axis the field takes at t
       end function swiftest_obl_cb_rot_at
+
+      pure module function swiftest_obl_cb_is_rigid(self) result(lrigid)
+         implicit none
+         class(swiftest_cb), intent(in) :: self
+            !! Swiftest central body object
+         logical                        :: lrigid
+            !! True if the central body has an attitude
+      end function swiftest_obl_cb_is_rigid
+
+      pure module function swiftest_obl_cb_attitude_at(self, t) result(q)
+         implicit none
+         class(swiftest_cb), intent(in) :: self
+            !! Swiftest central body object
+         real(DP),           intent(in) :: t
+            !! Time
+         real(DP), dimension(4)         :: q
+            !! Attitude quaternion at t
+      end function swiftest_obl_cb_attitude_at
+
+      module subroutine swiftest_obl_cb_drift_attitude(self, t)
+         implicit none
+         class(swiftest_cb), intent(inout) :: self
+            !! Swiftest central body object
+         real(DP),           intent(in)    :: t
+            !! Time to rotate to
+      end subroutine swiftest_obl_cb_drift_attitude
+
+      pure module subroutine swiftest_obl_cb_field_frame(self, t, axis_spin, phase_spin, axis, phase)
+         implicit none
+         class(swiftest_cb),        intent(in)  :: self
+            !! Swiftest central body object
+         real(DP),                  intent(in)  :: t
+            !! Time
+         real(DP), dimension(NDIM), intent(in)  :: axis_spin
+            !! Pole of the field of a central body without an attitude (its spin, any units)
+         real(DP),                  intent(in)  :: phase_spin
+            !! Rotation phase of the field of a central body without an attitude (degrees)
+         real(DP), dimension(NDIM), intent(out) :: axis
+            !! Pole of the field (any units)
+         real(DP),                  intent(out) :: phase
+            !! Rotation phase of the field about the pole, from the node of its equator (degrees)
+      end subroutine swiftest_obl_cb_field_frame
 
       pure module subroutine swiftest_obl_cb_spin_torque(nbody_system, param, torque, lactive)
          implicit none
@@ -2921,6 +3189,218 @@ module swiftest
          real(DP),                     intent(in)    :: dt
             !! Time over which the spins evolve
       end subroutine swiftest_spin_step_system
+
+      module subroutine swiftest_figure_kick_system(self, param, dt)
+         implicit none
+         class(swiftest_nbody_system), target, intent(inout) :: self
+            !! Swiftest nbody system object
+         class(swiftest_parameters),   intent(inout) :: param
+            !! Current run configuration parameters
+         real(DP),                     intent(in)    :: dt
+            !! Time over which the figures act
+      end subroutine swiftest_figure_kick_system
+
+      module subroutine swiftest_figure_cb_core_friction(self, t, h)
+         implicit none
+         class(swiftest_nbody_system), intent(inout) :: self
+            !! Swiftest nbody system object
+         real(DP),                     intent(in)    :: t
+            !! Time
+         real(DP),                     intent(in)    :: h
+            !! Time over which the friction acts
+      end subroutine swiftest_figure_cb_core_friction
+
+      module subroutine swiftest_rotation_ode_layout(self, param, t)
+         implicit none
+         class(swiftest_nbody_system), intent(inout) :: self
+            !! Swiftest nbody system object
+         class(swiftest_parameters),   intent(in)    :: param
+            !! Current run configuration parameters
+         real(DP),                     intent(in)    :: t
+            !! Time of the state
+      end subroutine swiftest_rotation_ode_layout
+
+      module subroutine swiftest_rotation_ode_commit(self)
+         implicit none
+         class(swiftest_nbody_system), intent(inout) :: self
+            !! Swiftest nbody system object
+      end subroutine swiftest_rotation_ode_commit
+
+      module subroutine swiftest_rotation_ode_get(self, param, y)
+         implicit none
+         class(swiftest_nbody_system), intent(in)  :: self
+            !! Swiftest nbody system object
+         class(swiftest_parameters),   intent(in)  :: param
+            !! Current run configuration parameters
+         real(DP), dimension(:),       intent(out) :: y
+            !! The rotation
+      end subroutine swiftest_rotation_ode_get
+
+      module subroutine swiftest_rotation_ode_put(self, param, t, y)
+         implicit none
+         class(swiftest_nbody_system), intent(inout) :: self
+            !! Swiftest nbody system object
+         class(swiftest_parameters),   intent(in)    :: param
+            !! Current run configuration parameters
+         real(DP),                     intent(in)    :: t
+            !! Time of the state
+         real(DP), dimension(:),       intent(in)    :: y
+            !! The rotation
+      end subroutine swiftest_rotation_ode_put
+
+      module subroutine swiftest_rotation_ode_rates(self, param, t, dydt, rates)
+         implicit none
+         class(swiftest_nbody_system), intent(inout) :: self
+            !! Swiftest nbody system object
+         class(swiftest_parameters),   intent(inout) :: param
+            !! Current run configuration parameters
+         real(DP),                     intent(in)    :: t
+            !! Time of the state
+         real(DP), dimension(:),       intent(out)   :: dydt
+            !! Its rates of change
+         real(DP), dimension(ROT_ODE_NRATES), intent(out) :: rates
+            !! Power of the tides, power and torque of the external perturbers on the figures
+      end subroutine swiftest_rotation_ode_rates
+
+      module subroutine swiftest_figure_acc_points(self, t, rpl, n, r, lmask, acc)
+         implicit none
+         class(swiftest_nbody_system), intent(in)    :: self
+            !! Swiftest nbody system object
+         real(DP),                     intent(in)    :: t
+            !! Time within the current step
+         real(DP), dimension(:,:),     intent(in)    :: rpl
+            !! Positions of the massive bodies at t
+         integer(I4B),                 intent(in)    :: n
+            !! Number of points
+         real(DP), dimension(:,:),     intent(in)    :: r
+            !! Positions of the points at t
+         logical,  dimension(:),       intent(in)    :: lmask
+            !! Points to accelerate
+         real(DP), dimension(:,:),     intent(inout) :: acc
+            !! Accelerations, to which those of the figures are added
+      end subroutine swiftest_figure_acc_points
+
+      module function swiftest_figure_potential(self) result(U)
+         implicit none
+         class(swiftest_nbody_system), intent(in) :: self
+            !! Swiftest nbody system object
+         real(DP)                                 :: U
+            !! Potential energy
+      end function swiftest_figure_potential
+
+      module subroutine swiftest_figure_setup(self, param)
+         implicit none
+         class(swiftest_nbody_system), intent(inout) :: self
+            !! Swiftest nbody system object
+         class(swiftest_parameters),   intent(in)    :: param
+            !! Current run configuration parameters
+      end subroutine swiftest_figure_setup
+
+      module subroutine swiftest_figure_start(self, param)
+         implicit none
+         class(swiftest_nbody_system), intent(inout) :: self
+            !! Swiftest nbody system object
+         class(swiftest_parameters),   intent(in)    :: param
+            !! Current run configuration parameters
+      end subroutine swiftest_figure_start
+
+      pure module function swiftest_figure_principal(self, id) result(pq)
+         implicit none
+         class(swiftest_nbody_system), intent(in) :: self
+            !! Swiftest nbody system object
+         integer(I4B),                 intent(in) :: id
+            !! Identifier of a massive body
+         real(DP), dimension(4)                   :: pq
+            !! Quaternion of its principal frame in its body frame, zero if they are the same
+      end function swiftest_figure_principal
+
+      pure module function swiftest_figure_index(self, id) result(k)
+         implicit none
+         class(swiftest_nbody_system), intent(in) :: self
+            !! Swiftest nbody system object
+         integer(I4B),                 intent(in) :: id
+            !! Identifier of a massive body
+         integer(I4B)                             :: k
+            !! Its index in self%figures, zero if it has no field
+      end function swiftest_figure_index
+
+      module subroutine swiftest_figure_deform(self, param)
+         implicit none
+         class(swiftest_nbody_system), intent(inout) :: self
+            !! Swiftest nbody system object
+         class(swiftest_parameters),   intent(inout) :: param
+            !! Current run configuration parameters
+      end subroutine swiftest_figure_deform
+
+      module subroutine swiftest_figure_deform_cb(self, t)
+         implicit none
+         class(swiftest_nbody_system), intent(inout) :: self
+            !! Swiftest nbody system object
+         real(DP),                     intent(in)    :: t
+            !! Time of the accelerations
+      end subroutine swiftest_figure_deform_cb
+
+      module subroutine swiftest_figure_cb_kick_midpoint(self, param, dt, lbodies, rpert, torque, torque_ext, dtensor, &
+                                                         lchange)
+         implicit none
+         class(swiftest_nbody_system), intent(inout) :: self
+            !! Swiftest nbody system object
+         class(swiftest_parameters),   intent(in)    :: param
+            !! Current run configuration parameters
+         real(DP),                     intent(in)    :: dt
+            !! Length of the kick
+         logical,                      intent(in)    :: lbodies
+            !! The massive bodies' torque turns the spin in this kick
+         real(DP), dimension(:,:),     intent(in)    :: rpert
+            !! Positions relative to the central body of the perturbers whose torque turns it in this kick (none: size 0)
+         real(DP), dimension(NDIM),    intent(inout) :: torque
+            !! The massive bodies' torque: at the figure as it is, then at the middle of the kick
+         real(DP), dimension(NDIM),    intent(inout) :: torque_ext
+            !! The perturbers' torque: at the figure as it is, then at the middle of the kick
+         real(DP), dimension(3,3),     intent(out)   :: dtensor
+            !! Change of the inertia tensor at the middle of the kick, per M R^2, inertial frame
+         logical,                      intent(out)   :: lchange
+            !! The figure has an instantaneous part, which the middle of the kick changes
+      end subroutine swiftest_figure_cb_kick_midpoint
+
+      module subroutine swiftest_figure_cb_kick_pull(self, dtensor, lreflex, ltp)
+         implicit none
+         class(swiftest_nbody_system), intent(inout) :: self
+            !! Swiftest nbody system object
+         real(DP), dimension(3,3),     intent(in)    :: dtensor
+            !! Change of the central body's inertia tensor, per M R^2, inertial frame
+         logical,                      intent(in)    :: lreflex
+            !! The field accelerations are relative to the central body (see swiftest_non_spherical_cb_acc_pl)
+         logical,                      intent(in)    :: ltp
+            !! The test particles' field accelerations change too
+      end subroutine swiftest_figure_cb_kick_pull
+
+      module subroutine swiftest_figure_index_build(self)
+         implicit none
+         class(swiftest_nbody_system), intent(inout) :: self
+            !! Swiftest nbody system object
+      end subroutine swiftest_figure_index_build
+
+      pure module subroutine swiftest_figure_frame(a, axis, phase)
+         implicit none
+         real(DP), dimension(NDIM, NDIM), intent(in)  :: a
+            !! Rotation matrix from a body frame to the inertial frame
+         real(DP), dimension(NDIM),       intent(out) :: axis
+            !! Pole of the frame: its third axis
+         real(DP),                        intent(out) :: phase
+            !! Angle of its first axis from the node of its equator (degrees)
+      end subroutine swiftest_figure_frame
+
+      module subroutine swiftest_spin_rigid_drift(self, dt)
+         !! author: David A. Minton
+         !!
+         !! Free rigid-body rotation over dt of the massive bodies that have an attitude
+         implicit none
+         class(swiftest_nbody_system), intent(inout) :: self
+            !! Swiftest nbody system object
+         real(DP),           intent(in)    :: dt
+            !! Step size
+      end subroutine swiftest_spin_rigid_drift
 
       module subroutine swiftest_spin_finish_pending(self, param)
          !! author: David A. Minton
@@ -4021,6 +4501,18 @@ module swiftest
          real(DP),                 intent(in),   optional :: tend
             !! Time of rend (required with rend)
       end subroutine swiftest_util_set_beg_end_pl
+
+      pure module function swiftest_util_nsteps(t0, tstop, dt) result(n)
+         implicit none
+         real(DP), intent(in) :: t0
+            !! Time of the grid's origin
+         real(DP), intent(in) :: tstop
+            !! Time to reach
+         real(DP), intent(in) :: dt
+            !! Step
+         integer(I8B)         :: n
+            !! Number of steps
+      end function swiftest_util_nsteps
 
       module function swiftest_util_r_at_pl(self, t) result(r)
          implicit none

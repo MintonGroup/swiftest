@@ -71,7 +71,7 @@ contains
 
       ndone = 0
       ! WHM itself: RMVS, built on it, has its own (rmvs_fast_steps), with its encounter check and unfused spin half-steps
-      lnever = (param%integrator /= INT_WHM) .or. (param%lyarkovsky .or. param%lyarkovsky_schach .or. param%lyorp &
+      lnever = (param%integrator /= INT_WHM) .or. (param%lyarkovsky .or. param%lyarkovsky_schach .or. param%lyorp .or. param%lrigid_rotation &
                 .or. param%lradiation .or. param%lextra_force &
                 .or. param%ltp_damping .or. param%lcoarray &
                 .or. ((param%qmin >= 0.0_DP) .and. param%lqmin_bary) .or. allocated(self%addons))

@@ -48,6 +48,7 @@ from .constants import IntegratorName
 from .data import _held
 from .migrate import MigrationReport, detect_legacy_simulation, migrate_simulation
 from .physical_properties import get_physical_properties
+from .rheology import RUBBLE_PILE_RHEOLOGIES, rubble_pile_modes
 
 FloatLike = float | int | np.number
 
@@ -190,6 +191,140 @@ def _called_from_outside_package() -> bool:
         return True
     module = str(caller.f_globals.get("__name__", ""))
     return module != "swiftest" and not module.startswith("swiftest.")
+
+
+def _relaxation_modes(
+    k2_fluid: npt.NDArray[np.float64] | None,
+    k2_elastic: npt.NDArray[np.float64] | None,
+    k2_mode: Any,
+    relaxation_time: Any,
+    nbodies: int | None,
+    friction_yield: Any = None,
+) -> tuple[Any, Any, Any, Any, int | None]:
+    """
+    The relaxation modes of the figures that respond (#291) from the arguments of ``add_body`` and ``modify_body``: the
+    Love number, time and frictional yield of each, as ``(n, nmode)`` arrays, and the fluid Love number k2_elastic + sum
+    of k2_mode. Without ``k2_mode``, ``relaxation_time`` and ``friction_yield`` have one value per body and ``k2_fluid``
+    gives the one mode.
+    """
+
+    def per_mode(val: Any, label: str) -> npt.NDArray[np.float64]:
+        val = np.array(val, dtype=np.float64, ndmin=1)
+        if val.ndim == 1:
+            val = val[np.newaxis]
+        if val.ndim != 2:
+            raise ValueError(f"{label} must have one value per mode, (nmode,) or (n, nmode), not shape {val.shape}")
+        return val
+
+    def check_count(n: int) -> int:
+        if nbodies is not None and n != nbodies:
+            raise ValueError(f"Mismatched array lengths. Got {n} when expecting {nbodies}")
+        return n
+
+    if k2_fluid is not None and np.any(np.isfinite(k2_fluid) & (k2_fluid <= 0)):
+        raise ValueError("k2_fluid must be positive")
+    if k2_elastic is not None and np.any(k2_elastic < 0):
+        raise ValueError("k2_elastic must be nonnegative")
+    elastic = 0.0 if k2_elastic is None else np.nan_to_num(k2_elastic)
+    if k2_mode is None:
+        if relaxation_time is not None:
+            relaxation_time = np.array(relaxation_time, dtype=np.float64, ndmin=1)
+            if relaxation_time.ndim != 1:
+                raise ValueError(f"Expected one relaxation_time per body without k2_mode, not shape {relaxation_time.shape}")
+            nbodies = check_count(len(relaxation_time))
+            relaxation_time = relaxation_time[:, np.newaxis]
+        if k2_fluid is not None:
+            k2_mode = (k2_fluid - elastic)[:, np.newaxis]
+            if np.any(k2_mode < 0):
+                raise ValueError("k2_elastic must not exceed k2_fluid")
+    else:
+        k2_mode = per_mode(k2_mode, "k2_mode")
+        relaxation_time = np.zeros_like(k2_mode) if relaxation_time is None else per_mode(relaxation_time, "relaxation_time")
+        if relaxation_time.shape != k2_mode.shape:
+            raise ValueError(f"relaxation_time {relaxation_time.shape} and k2_mode {k2_mode.shape} must match")
+        nbodies = check_count(k2_mode.shape[0])
+        if np.any(k2_mode < 0):
+            raise ValueError("k2_mode must be nonnegative")
+        relaxation_time = np.where(np.isnan(k2_mode), np.nan, relaxation_time)
+        total = np.where(np.isnan(k2_mode).all(axis=1), np.nan, elastic + np.nansum(k2_mode, axis=1))
+        if k2_fluid is not None and not np.allclose(k2_fluid, total, rtol=1e-12, atol=0, equal_nan=True):
+            raise ValueError("k2_fluid must be k2_elastic plus the sum of k2_mode")
+        k2_fluid = total
+    if relaxation_time is not None and np.any(relaxation_time < 0):
+        raise ValueError("relaxation_time must be nonnegative")
+    if friction_yield is not None:
+        if k2_mode is None:
+            raise ValueError("friction_yield needs relaxation modes: k2_mode or k2_fluid")
+        friction_yield = np.array(friction_yield, dtype=np.float64, ndmin=1)
+        if friction_yield.ndim == 1 and k2_mode.shape[1] == 1 and friction_yield.shape[0] == k2_mode.shape[0]:
+            friction_yield = friction_yield[:, np.newaxis]
+        friction_yield = per_mode(friction_yield, "friction_yield")
+        if friction_yield.shape != k2_mode.shape:
+            raise ValueError(f"friction_yield {friction_yield.shape} and k2_mode {k2_mode.shape} must match")
+        if np.any(friction_yield < 0):
+            raise ValueError("friction_yield must be nonnegative")
+        friction_yield = np.where(np.isnan(k2_mode), np.nan, np.nan_to_num(friction_yield))
+        if relaxation_time is not None and np.any((friction_yield > 0) & (np.nan_to_num(relaxation_time) > 0)):
+            raise ValueError("A mode that slips by friction (friction_yield > 0) has no relaxation_time")
+    return k2_fluid, k2_mode, relaxation_time, friction_yield, nbodies
+
+
+def _rubble_pile_arguments(
+    rheology: str,
+    radius: npt.NDArray[np.float64] | None,
+    rot: npt.NDArray[np.float64] | None,
+    q_over_k2: npt.NDArray[np.float64] | None,
+    tidal_band: Any,
+    du2m: float,
+    nbodies: int | None,
+) -> tuple[npt.NDArray[np.float64], npt.NDArray[np.float64], npt.NDArray[np.float64], int]:
+    """
+    The elastic Love number, and the Love numbers and times of the relaxation modes padded with NaN, of the bodies given
+    a ``rheology`` preset (``swiftest.rheology.rubble_pile_modes``), from their radii (DU) and spins (deg / TU) or bands
+    of forcing periods (TU).
+    """
+    if rheology not in RUBBLE_PILE_RHEOLOGIES:
+        raise ValueError(f"rheology must be one of {', '.join(RUBBLE_PILE_RHEOLOGIES)}, not {rheology!r}")
+    if radius is None:
+        raise ValueError(f"The {rheology} rheology needs the radius of the body")
+    n = len(radius)
+    if nbodies is not None and n != nbodies:
+        raise ValueError(f"Mismatched array lengths. Got {n} when expecting {nbodies}")
+    if tidal_band is None:
+        if rot is None:
+            raise ValueError(f"The {rheology} rheology needs the spin of the body (rot) or a tidal_band")
+        spin = np.linalg.norm(np.asarray(rot, dtype=np.float64).reshape(n, 3), axis=1)
+        if np.any(~(spin > 0)):
+            raise ValueError(f"The {rheology} rheology needs a spinning body (rot) or a tidal_band")
+        band = np.column_stack([36.0 / spin, 3600.0 / spin])
+    else:
+        band = np.broadcast_to(np.asarray(tidal_band, dtype=np.float64), (n, 2))
+    q_over_k2 = np.full(n, np.nan) if q_over_k2 is None else np.broadcast_to(q_over_k2, (n,))
+    modes = [
+        rubble_pile_modes(
+            float(radius[i]) * du2m,
+            float(band[i, 0]),
+            float(band[i, 1]),
+            q_over_k2=None if np.isnan(q_over_k2[i]) else float(q_over_k2[i]),
+            excited=rheology == "rubble_pile_excited",
+        )
+        for i in range(n)
+    ]
+    nmode = max(len(m.k2_mode) for m in modes)
+    k2_mode = np.full((n, nmode), np.nan)
+    relaxation_time = np.full((n, nmode), np.nan)
+    for i, m in enumerate(modes):
+        k2_mode[i, : len(m.k2_mode)] = m.k2_mode
+        relaxation_time[i, : len(m.k2_mode)] = m.relaxation_time
+    return np.array([m.k2_elastic for m in modes]), k2_mode, relaxation_time, n
+
+
+def _union_relaxation_modes(old: xr.Dataset, new: xr.Dataset) -> tuple[xr.Dataset, xr.Dataset]:
+    """Both datasets with the same relaxation modes (``relaxation_mode``), NaN for those a body does not have."""
+    if "relaxation_mode" not in old.dims or "relaxation_mode" not in new.dims:
+        return old, new
+    coords = {"relaxation_mode": np.union1d(old["relaxation_mode"], new["relaxation_mode"])}
+    return old.reindex(coords), new.reindex(coords)
 
 
 def _central_body_name(ds: xr.Dataset) -> str | None:
@@ -4210,6 +4345,7 @@ class Simulation:
         rhill: float | list[float] | npt.NDArray[np.float64] | None = None,
         rot: list[float] | list[npt.NDArray[np.float64]] | npt.NDArray[np.float64] | None = None,
         Ip: list[float] | npt.NDArray[np.float64] | None = None,
+        attitude: list[float] | npt.NDArray[np.float64] | None = None,
         rotphase: float | list[float] | npt.NDArray[np.float64] | None = None,
         j2rp2: float | list[float] | npt.NDArray[np.float64] | None = None,
         j4rp4: float | list[float] | npt.NDArray[np.float64] | None = None,
@@ -4222,6 +4358,18 @@ class Simulation:
         k2: float | list[float] | npt.NDArray[np.float64] | None = None,
         Q: float | list[float] | npt.NDArray[np.float64] | None = None,
         tidal_time_lag: float | list[float] | npt.NDArray[np.float64] | None = None,
+        k2_fluid: float | list[float] | npt.NDArray[np.float64] | None = None,
+        k2_elastic: float | list[float] | npt.NDArray[np.float64] | None = None,
+        relaxation_time: float | list[float] | npt.NDArray[np.float64] | None = None,
+        k2_mode: list[float] | list[list[float]] | npt.NDArray[np.float64] | None = None,
+        friction_yield: float | list[float] | list[list[float]] | npt.NDArray[np.float64] | None = None,
+        rheology: str | None = None,
+        q_over_k2: float | list[float] | npt.NDArray[np.float64] | None = None,
+        tidal_band: list[float] | npt.NDArray[np.float64] | None = None,
+        core_inertia: float | list[float] | npt.NDArray[np.float64] | None = None,
+        core_friction: float | list[float] | npt.NDArray[np.float64] | None = None,
+        core_rot: list[float] | list[npt.NDArray[np.float64]] | npt.NDArray[np.float64] | None = None,
+        frozen_inertia: list[float] | npt.NDArray[np.float64] | None = None,
         luminosity: float | list[float] | npt.NDArray[np.float64] | None = None,
         density: float | list[float] | npt.NDArray[np.float64] | None = None,
         tau_a: float | list[float] | npt.NDArray[np.float64] | None = None,
@@ -4283,7 +4431,9 @@ class Simulation:
         j4rp4 : float, optional
             Non-normalized J4 values (e.g. J4*R**4, where R is the body radius) for a massive body (applied only while it is central)
         c_lm : (2,l_max+1,l_max+1) array-like of float, optional
-            Spherical harmonics coefficients for a massive body (applied only while it is central)
+            Spherical harmonics coefficients for a massive body, 4-pi normalized as from pyshtools, with the body's radius as
+            the reference radius, in its body frame. They apply while it is central, and to a massive body with an attitude
+            at any time, whose field then pulls on the other bodies and is torqued by them.
         align_to_central_body_rotation : bool, default False
             If True, the cartesian coordinates will be aligned to the rotation pole of the central body. This is only valid for when
             rotation is enabled.
@@ -4309,6 +4459,63 @@ class Simulation:
         tidal_time_lag : float or array-like of float, optional
             Constant tidal time lag in simulation time units. A positive lag enables
             dissipation in this massive body when using tides and rotation.
+        k2_fluid : float or array-like of float, optional
+            Fluid (secular) Love number of a body with an attitude, the central body included, which makes its figure
+            respond to its spin and to the tides of the other massive bodies as a Maxwell body (Correia et al. 2014): its
+            inertia tensor is a frozen part plus a part that relaxes, with ``relaxation_time``, toward the hydrostatic
+            shape. A body with one is left out of the constant-time-lag tides. A central body that responds carries its
+            field as ``c_lm`` (its ``j2rp2`` and ``j4rp4`` become one), whose degree-2 terms follow its figure. For a
+            uniform fluid body k2_fluid = 1.5. With ``k2_mode`` it is their sum with ``k2_elastic``, and need not be given.
+        k2_elastic : float or array-like of float, optional
+            Elastic Love number of such a body, the part of the response that is instantaneous, with
+            0 <= k2_elastic <= k2_fluid. Default 0.
+        relaxation_time : float or array-like of float, optional
+            Maxwell relaxation time of such a body, in simulation time units. Zero makes it a fluid. Default 0. With
+            ``k2_mode``, the time of each of its relaxation modes: ``(nmode,)`` for one body or ``(n, nmode)``.
+        k2_mode : array-like of float, optional
+            The Love number of each relaxation mode of a body whose figure responds, ``(nmode,)`` for one body or
+            ``(n, nmode)`` (NaN pads a body with fewer), with its time in ``relaxation_time``. The Love number of the body
+            is then k(s) = k2_elastic + sum of k2_mode / (1 + s relaxation_time), the form of any linear viscoelastic
+            body, such as the layered Maxwell models of Gevorgyan, Matsuyama & Ragazzo (2023, MNRAS 523, 1822). One mode
+            is the Maxwell body of ``k2_fluid`` and ``relaxation_time``.
+        friction_yield : float or array-like of float, optional
+            The yield of each mode of ``k2_mode`` that slips by friction instead of relaxing, ``(nmode,)`` for one body
+            or ``(n, nmode)``, zero for a mode that relaxes; such a mode has no ``relaxation_time``. It is a spring in
+            series with a slider (a Jenkins element): it holds while its share ``k2_mode / k2_fluid`` of the equilibrium
+            figure departs from it by less than its yield, a size of the inertia tensor per mass times radius squared
+            (Frobenius norm), and slides with it beyond that. The energy it takes does not depend on the frequency of the
+            tide, and grows with its amplitude, as the granular friction in a rubble pile (Nimmo & Matsuyama 2019, Icarus
+            321, 715); modes with a spread of yields make an Iwan model. A tide that sweeps less than the yield, such as
+            a small libration, is not damped by it. Such a mode starts at the mean tide.
+        rheology : str, optional
+            A preset for the response of a body whose figure responds, in place of ``k2_elastic``, ``k2_mode`` and
+            ``relaxation_time`` (``swiftest.rheology.rubble_pile_modes``). ``"rubble_pile"`` has the elastic Love number
+            k2 = 1e-5 (R / 1 km) of Goldreich & Sari (2009, ApJ 691, 54) and the Q / k2 = 3e5 (R / 1 km) of binary
+            asteroids (Nimmo & Matsuyama 2019, Eq. 8), flat over ``tidal_band``; ``"rubble_pile_excited"`` has the
+            Q / k2 = 50 of a secondary in an excited spin state (Burnett et al. 2026, arXiv 2410.09266). It needs the
+            body's ``radius``, and its ``rot`` unless ``tidal_band`` is given.
+        q_over_k2 : float or array-like of float, optional
+            Q / k2 of a ``rheology`` preset in place of its own.
+        tidal_band : (2) or (n,2) array-like of float, optional
+            The shortest and longest forcing periods over which a ``rheology`` preset has a flat Q, in simulation time
+            units. Default from 0.1 to 10 times the spin period.
+        core_inertia : float or array-like of float, optional
+            Moment of inertia of a spherical fluid core of a body with an attitude whose figure responds, the central body
+            included, per mass times radius squared. The core turns on its own inside the mantle, which alone rotates as a rigid body with the moments
+            ``Ip`` less this, and the two are coupled by friction at their boundary (Ragazzo et al. 2022, CeMDA 134, 10).
+            Default 0, no core.
+        core_friction : float or array-like of float, optional
+            Friction coefficient k_c of the core-mantle boundary per mass times radius squared, in inverse simulation time
+            units: the torque on the core is k_c (w_mantle - w_core). Lunar laser ranging gives the Moon's as K / C times
+            its C / (M R^2) (Williams et al. 2001, JGR 106, 27933). Default 0.
+        core_rot : (3) or (n,3) array-like of float, optional
+            Angular velocity of the core in the inertial frame, in degrees per simulation time unit. By default it starts
+            turning with the mantle.
+        frozen_inertia : (3,3) or (n,3,3) array-like of float, optional
+            Frozen (fossil) part of the inertia tensor of such a body, per mass times radius squared, in its body frame.
+            By default it is worked out at the start as the observed tensor (from ``Ip`` and ``c_lm``) less its
+            response in the steady state of its spin and orbit, which for a body in synchronous rotation such as the Moon
+            holds the mean tide in its frame. NaN leaves it so.
         luminosity : float or array-like of float, optional
             Luminosity of a massive body or the central body, in system units (MU DU**2 / TU**3). A body with a
             positive luminosity is a light source for the radiation forces, which take its position and radius from the
@@ -4416,8 +4623,29 @@ class Simulation:
         rh, nbodies = input_to_array_3d(rh, nbodies)
         vh, nbodies = input_to_array_3d(vh, nbodies)
         rot, nbodies = input_to_array_3d(rot, nbodies)
+        core_rot, nbodies = input_to_array_3d(core_rot, nbodies)
+        core_inertia, nbodies = input_to_array(core_inertia, "f", nbodies)
+        core_friction, nbodies = input_to_array(core_friction, "f", nbodies)
+        if core_inertia is not None and np.any(core_inertia < 0):
+            raise ValueError("core_inertia must be nonnegative")
+        if core_friction is not None and np.any(core_friction < 0):
+            raise ValueError("core_friction must be nonnegative")
         Ip, nbodies = input_to_array_3d(Ip, nbodies)
         rotphase, nbodies = input_to_array(rotphase, "f", nbodies)
+        if attitude is not None:
+            attitude = np.array(attitude, dtype=np.float64)
+            if attitude.shape == (4,):
+                attitude = attitude[np.newaxis, :]
+            if attitude.ndim != 2 or attitude.shape[1] != 4:
+                raise ValueError(f"attitude must be a (4,) or (n, 4) quaternion array, not {attitude.shape}")
+            if nbodies is not None and attitude.shape[0] != nbodies:
+                raise ValueError(f"Mismatched array lengths. Got {attitude.shape[0]} attitudes when expecting {nbodies}")
+            nbodies = attitude.shape[0]
+            given = np.all(np.isfinite(attitude), axis=1)
+            norms = np.linalg.norm(np.where(given[:, np.newaxis], attitude, 1.0), axis=1)
+            if np.any(given & (norms == 0.0)):
+                raise ValueError("An attitude quaternion must not be zero")
+            attitude = np.where(given[:, np.newaxis], attitude / norms[:, np.newaxis], np.nan)
 
         j2rp2, nbodies = input_to_array(j2rp2, "f", nbodies)
         j4rp4, nbodies = input_to_array(j4rp4, "f", nbodies)
@@ -4435,6 +4663,33 @@ class Simulation:
         tidal_time_lag, nbodies = input_to_array(tidal_time_lag, "f", nbodies)
         if tidal_time_lag is not None and np.any(~np.isfinite(tidal_time_lag) | (tidal_time_lag < 0)):
             raise ValueError("tidal_time_lag must be finite and nonnegative")
+        k2_fluid, nbodies = input_to_array(k2_fluid, "f", nbodies)
+        k2_elastic, nbodies = input_to_array(k2_elastic, "f", nbodies)
+        if rheology is not None:
+            if any(v is not None for v in (k2_fluid, k2_elastic, k2_mode, relaxation_time)):
+                raise ValueError("A rheology preset replaces k2_fluid, k2_elastic, k2_mode and relaxation_time")
+            q_over_k2, nbodies = input_to_array(q_over_k2, "f", nbodies)
+            k2_elastic, k2_mode, relaxation_time, nbodies = _rubble_pile_arguments(
+                rheology, radius, rot, q_over_k2, tidal_band, self.DU2M, nbodies
+            )
+        elif q_over_k2 is not None or tidal_band is not None:
+            raise ValueError("q_over_k2 and tidal_band go with a rheology preset")
+        k2_fluid, k2_mode, relaxation_time, friction_yield, nbodies = _relaxation_modes(
+            k2_fluid, k2_elastic, k2_mode, relaxation_time, nbodies, friction_yield
+        )
+        if frozen_inertia is not None:
+            frozen_inertia = np.array(frozen_inertia, dtype=np.float64)
+            if frozen_inertia.shape == (3, 3):
+                frozen_inertia = frozen_inertia[np.newaxis]
+            if frozen_inertia.ndim != 3 or frozen_inertia.shape[1:] != (3, 3):
+                raise ValueError(f"frozen_inertia must be a (3, 3) or (n, 3, 3) array, not {frozen_inertia.shape}")
+            if nbodies is not None and frozen_inertia.shape[0] != nbodies:
+                raise ValueError(
+                    f"Mismatched array lengths. Got {frozen_inertia.shape[0]} frozen_inertia when expecting {nbodies}"
+                )
+            nbodies = frozen_inertia.shape[0]
+            if not np.allclose(frozen_inertia, np.swapaxes(frozen_inertia, 1, 2), equal_nan=True):
+                raise ValueError("frozen_inertia must be symmetric")
         luminosity, nbodies = input_to_array(luminosity, "f", nbodies)
         if luminosity is not None and np.any(~np.isfinite(luminosity) | (luminosity < 0)):
             raise ValueError("luminosity must be finite and nonnegative")
@@ -4500,6 +4755,7 @@ class Simulation:
             "rhill": rhill,
             "rot": rot,
             "Ip": Ip,
+            "attitude": attitude,
             "rotphase": rotphase,
             "j2rp2": j2rp2,
             "j4rp4": j4rp4,
@@ -4512,6 +4768,15 @@ class Simulation:
             "k2": k2,
             "Q": Q,
             "tidal_time_lag": tidal_time_lag,
+            "k2_fluid": k2_fluid,
+            "k2_elastic": k2_elastic,
+            "relaxation_time": relaxation_time,
+            "k2_mode": k2_mode,
+            "friction_yield": friction_yield,
+            "core_inertia": core_inertia,
+            "core_friction": core_friction,
+            "core_rot": core_rot,
+            "frozen_inertia": frozen_inertia,
             "luminosity": luminosity,
             "nbodies": nbodies,
             "kwargs": kwargs,
@@ -4535,6 +4800,7 @@ class Simulation:
         rhill: float | list[float] | npt.NDArray[np.float64] | None = None,
         rot: list[float] | list[npt.NDArray[np.float64]] | npt.NDArray[np.float64] | None = None,
         Ip: list[float] | npt.NDArray[np.float64] | None = None,
+        attitude: list[float] | npt.NDArray[np.float64] | None = None,
         rotphase: float | list[float] | npt.NDArray[np.float64] | None = None,
         j2rp2: float | list[float] | npt.NDArray[np.float64] | None = None,
         j4rp4: float | list[float] | npt.NDArray[np.float64] | None = None,
@@ -4547,6 +4813,18 @@ class Simulation:
         k2: float | list[float] | npt.NDArray[np.float64] | None = None,
         Q: float | list[float] | npt.NDArray[np.float64] | None = None,
         tidal_time_lag: float | list[float] | npt.NDArray[np.float64] | None = None,
+        k2_fluid: float | list[float] | npt.NDArray[np.float64] | None = None,
+        k2_elastic: float | list[float] | npt.NDArray[np.float64] | None = None,
+        relaxation_time: float | list[float] | npt.NDArray[np.float64] | None = None,
+        k2_mode: list[float] | list[list[float]] | npt.NDArray[np.float64] | None = None,
+        friction_yield: float | list[float] | list[list[float]] | npt.NDArray[np.float64] | None = None,
+        rheology: str | None = None,
+        q_over_k2: float | list[float] | npt.NDArray[np.float64] | None = None,
+        tidal_band: list[float] | npt.NDArray[np.float64] | None = None,
+        core_inertia: float | list[float] | npt.NDArray[np.float64] | None = None,
+        core_friction: float | list[float] | npt.NDArray[np.float64] | None = None,
+        core_rot: list[float] | list[npt.NDArray[np.float64]] | npt.NDArray[np.float64] | None = None,
+        frozen_inertia: list[float] | npt.NDArray[np.float64] | None = None,
         luminosity: float | list[float] | npt.NDArray[np.float64] | None = None,
         *,
         obliquity: npt.ArrayLike | None = None,
@@ -4622,6 +4900,16 @@ class Simulation:
         Ip : (3) or (n,3) array-like of float, optional
             Principal moments of inertia, normalized by mass times radius squared, if these are massive bodies with
             rotation enabled. Defaults to (0.4, 0.4, 0.4), a uniform-density sphere.
+        attitude : (4) or (n,4) array-like of float, optional
+            Attitude of a massive body as a unit quaternion (q0, q1, q2, q3) that takes vectors in the body's frame to
+            the inertial frame. A body given one rotates as a free rigid body, so it can precess freely and tumble,
+            instead of about a fixed principal axis; ``rot`` is then its angular velocity in the inertial frame. Its
+            figure has gravity: it pulls on the other bodies, which torque it in return. Without a field the body frame is
+            its principal frame (the axes of ``Ip``). With one (``c_lm``, or ``j2rp2`` and ``j4rp4`` for a central body)
+            the field is given in the body frame, and its degree-2 terms set the inertia tensor: they give the principal
+            frame and the differences of the principal moments, and the largest moment of ``Ip`` (the polar moment
+            C / (M R^2) of a body in principal-axis rotation) is kept. The quaternion is normalized. NaN leaves a body without an attitude.
+            Requires rotation.
         rotphase : float, optional
             Rotation phase angle in degrees if these are massive bodies with rotation enabled. Defaults to zero.
         j2rp2 : float, optional
@@ -4629,7 +4917,9 @@ class Simulation:
         j4rp4 : float, optional
             Non-normalized J4 values (e.g. J4*R**4, where R is the body radius) for a massive body (applied only while it is central)
         c_lm : (2,l_max+1,l_max+1) array-like of float, optional
-            Spherical harmonics coefficients for a massive body (applied only while it is central)
+            Spherical harmonics coefficients for a massive body, 4-pi normalized as from pyshtools, with the body's radius as
+            the reference radius, in its body frame. They apply while it is central, and to a massive body with an attitude
+            at any time, whose field then pulls on the other bodies and is torqued by them.
         align_to_central_body_rotation : bool, default False
             If True, the cartesian coordinates will be aligned to the rotation pole of the central body. This is only valid for when
             rotation is enabled.
@@ -4650,6 +4940,63 @@ class Simulation:
         tidal_time_lag : float or array-like of float, optional
             Constant tidal time lag in simulation time units. A positive lag enables
             dissipation in this massive body when using tides and rotation.
+        k2_fluid : float or array-like of float, optional
+            Fluid (secular) Love number of a body with an attitude, the central body included, which makes its figure
+            respond to its spin and to the tides of the other massive bodies as a Maxwell body (Correia et al. 2014): its
+            inertia tensor is a frozen part plus a part that relaxes, with ``relaxation_time``, toward the hydrostatic
+            shape. A body with one is left out of the constant-time-lag tides. A central body that responds carries its
+            field as ``c_lm`` (its ``j2rp2`` and ``j4rp4`` become one), whose degree-2 terms follow its figure. For a
+            uniform fluid body k2_fluid = 1.5. With ``k2_mode`` it is their sum with ``k2_elastic``, and need not be given.
+        k2_elastic : float or array-like of float, optional
+            Elastic Love number of such a body, the part of the response that is instantaneous, with
+            0 <= k2_elastic <= k2_fluid. Default 0.
+        relaxation_time : float or array-like of float, optional
+            Maxwell relaxation time of such a body, in simulation time units. Zero makes it a fluid. Default 0. With
+            ``k2_mode``, the time of each of its relaxation modes: ``(nmode,)`` for one body or ``(n, nmode)``.
+        k2_mode : array-like of float, optional
+            The Love number of each relaxation mode of a body whose figure responds, ``(nmode,)`` for one body or
+            ``(n, nmode)`` (NaN pads a body with fewer), with its time in ``relaxation_time``. The Love number of the body
+            is then k(s) = k2_elastic + sum of k2_mode / (1 + s relaxation_time), the form of any linear viscoelastic
+            body, such as the layered Maxwell models of Gevorgyan, Matsuyama & Ragazzo (2023, MNRAS 523, 1822). One mode
+            is the Maxwell body of ``k2_fluid`` and ``relaxation_time``.
+        friction_yield : float or array-like of float, optional
+            The yield of each mode of ``k2_mode`` that slips by friction instead of relaxing, ``(nmode,)`` for one body
+            or ``(n, nmode)``, zero for a mode that relaxes; such a mode has no ``relaxation_time``. It is a spring in
+            series with a slider (a Jenkins element): it holds while its share ``k2_mode / k2_fluid`` of the equilibrium
+            figure departs from it by less than its yield, a size of the inertia tensor per mass times radius squared
+            (Frobenius norm), and slides with it beyond that. The energy it takes does not depend on the frequency of the
+            tide, and grows with its amplitude, as the granular friction in a rubble pile (Nimmo & Matsuyama 2019, Icarus
+            321, 715); modes with a spread of yields make an Iwan model. A tide that sweeps less than the yield, such as
+            a small libration, is not damped by it. Such a mode starts at the mean tide.
+        rheology : str, optional
+            A preset for the response of a body whose figure responds, in place of ``k2_elastic``, ``k2_mode`` and
+            ``relaxation_time`` (``swiftest.rheology.rubble_pile_modes``). ``"rubble_pile"`` has the elastic Love number
+            k2 = 1e-5 (R / 1 km) of Goldreich & Sari (2009, ApJ 691, 54) and the Q / k2 = 3e5 (R / 1 km) of binary
+            asteroids (Nimmo & Matsuyama 2019, Eq. 8), flat over ``tidal_band``; ``"rubble_pile_excited"`` has the
+            Q / k2 = 50 of a secondary in an excited spin state (Burnett et al. 2026, arXiv 2410.09266). It needs the
+            body's ``radius``, and its ``rot`` unless ``tidal_band`` is given.
+        q_over_k2 : float or array-like of float, optional
+            Q / k2 of a ``rheology`` preset in place of its own.
+        tidal_band : (2) or (n,2) array-like of float, optional
+            The shortest and longest forcing periods over which a ``rheology`` preset has a flat Q, in simulation time
+            units. Default from 0.1 to 10 times the spin period.
+        core_inertia : float or array-like of float, optional
+            Moment of inertia of a spherical fluid core of a body with an attitude whose figure responds, the central body
+            included, per mass times radius squared. The core turns on its own inside the mantle, which alone rotates as a rigid body with the moments
+            ``Ip`` less this, and the two are coupled by friction at their boundary (Ragazzo et al. 2022, CeMDA 134, 10).
+            Default 0, no core.
+        core_friction : float or array-like of float, optional
+            Friction coefficient k_c of the core-mantle boundary per mass times radius squared, in inverse simulation time
+            units: the torque on the core is k_c (w_mantle - w_core). Lunar laser ranging gives the Moon's as K / C times
+            its C / (M R^2) (Williams et al. 2001, JGR 106, 27933). Default 0.
+        core_rot : (3) or (n,3) array-like of float, optional
+            Angular velocity of the core in the inertial frame, in degrees per simulation time unit. By default it starts
+            turning with the mantle.
+        frozen_inertia : (3,3) or (n,3,3) array-like of float, optional
+            Frozen (fossil) part of the inertia tensor of such a body, per mass times radius squared, in its body frame.
+            By default it is worked out at the start as the observed tensor (from ``Ip`` and ``c_lm``) less its
+            response in the steady state of its spin and orbit, which for a body in synchronous rotation such as the Moon
+            holds the mean tide in its frame. NaN leaves it so.
         luminosity : float or array-like of float, optional
             Luminosity of a massive body or the central body, in system units (MU DU**2 / TU**3). A body with a
             positive luminosity is a light source for the radiation forces, which take its position and radius from the
@@ -4702,6 +5049,7 @@ class Simulation:
         rhill = arguments["rhill"]
         rot = arguments["rot"]
         Ip = arguments["Ip"]
+        attitude = arguments["attitude"]
         rotphase = arguments["rotphase"]
         j2rp2 = arguments["j2rp2"]
         j4rp4 = arguments["j4rp4"]
@@ -4714,6 +5062,14 @@ class Simulation:
         heat_capacity = arguments["heat_capacity"]
         k2 = arguments["k2"]
         tidal_time_lag = arguments["tidal_time_lag"]
+        k2_fluid = arguments["k2_fluid"]
+        k2_elastic = arguments["k2_elastic"]
+        relaxation_time = arguments["relaxation_time"]
+        k2_mode = arguments["k2_mode"]
+        core_inertia = arguments["core_inertia"]
+        core_friction = arguments["core_friction"]
+        core_rot = arguments["core_rot"]
+        frozen_inertia = arguments["frozen_inertia"]
         luminosity = arguments["luminosity"]
         Q = arguments["Q"]
 
@@ -4794,6 +5150,7 @@ class Simulation:
             tau_a=tau_a,
             rhill=rhill,
             Ip=Ip,
+            attitude=attitude,
             rh=rh,
             vh=vh,
             rot=rot,
@@ -4809,6 +5166,15 @@ class Simulation:
             heat_capacity=heat_capacity,
             k2=k2,
             tidal_time_lag=tidal_time_lag,
+            k2_fluid=k2_fluid,
+            k2_elastic=k2_elastic,
+            relaxation_time=relaxation_time,
+            k2_mode=k2_mode,
+            friction_yield=arguments["friction_yield"],
+            core_inertia=core_inertia,
+            core_friction=core_friction,
+            core_rot=core_rot,
+            frozen_inertia=frozen_inertia,
             Q=Q,
             luminosity=luminosity,
         )
@@ -5164,6 +5530,7 @@ class Simulation:
         rot: npt.ArrayLike | None = None,
         rotphase: float | None = None,
         Ip: npt.ArrayLike | None = None,
+        attitude: npt.ArrayLike | None = None,
         j2rp2: float | npt.ArrayLike | None = None,
         j4rp4: float | npt.ArrayLike | None = None,
         c_lm: npt.ArrayLike | None = None,
@@ -5176,6 +5543,15 @@ class Simulation:
         k2: float | list[float] | npt.NDArray[np.float64] | None = None,
         Q: float | list[float] | npt.NDArray[np.float64] | None = None,
         tidal_time_lag: float | list[float] | npt.NDArray[np.float64] | None = None,
+        k2_fluid: float | list[float] | npt.NDArray[np.float64] | None = None,
+        k2_elastic: float | list[float] | npt.NDArray[np.float64] | None = None,
+        relaxation_time: float | list[float] | npt.NDArray[np.float64] | None = None,
+        k2_mode: list[float] | list[list[float]] | npt.NDArray[np.float64] | None = None,
+        friction_yield: float | list[float] | list[list[float]] | npt.NDArray[np.float64] | None = None,
+        core_inertia: float | list[float] | npt.NDArray[np.float64] | None = None,
+        core_friction: float | list[float] | npt.NDArray[np.float64] | None = None,
+        core_rot: list[float] | list[npt.NDArray[np.float64]] | npt.NDArray[np.float64] | None = None,
+        frozen_inertia: list[float] | npt.NDArray[np.float64] | None = None,
         luminosity: float | list[float] | npt.NDArray[np.float64] | None = None,
         density: float | list[float] | npt.NDArray[np.float64] | None = None,
         tau_a: float | list[float] | npt.NDArray[np.float64] | None = None,
@@ -5263,6 +5639,51 @@ class Simulation:
         tidal_time_lag : float or array-like of float, optional
             Constant tidal time lag in simulation time units. A positive lag enables
             dissipation in this massive body when using tides and rotation.
+        k2_fluid : float or array-like of float, optional
+            Fluid (secular) Love number of a body with an attitude, the central body included, which makes its figure
+            respond to its spin and to the tides of the other massive bodies as a Maxwell body (Correia et al. 2014): its
+            inertia tensor is a frozen part plus a part that relaxes, with ``relaxation_time``, toward the hydrostatic
+            shape. A body with one is left out of the constant-time-lag tides. A central body that responds carries its
+            field as ``c_lm`` (its ``j2rp2`` and ``j4rp4`` become one), whose degree-2 terms follow its figure. For a
+            uniform fluid body k2_fluid = 1.5. With ``k2_mode`` it is their sum with ``k2_elastic``, and need not be given.
+        k2_elastic : float or array-like of float, optional
+            Elastic Love number of such a body, the part of the response that is instantaneous, with
+            0 <= k2_elastic <= k2_fluid. Default 0.
+        relaxation_time : float or array-like of float, optional
+            Maxwell relaxation time of such a body, in simulation time units. Zero makes it a fluid. Default 0. With
+            ``k2_mode``, the time of each of its relaxation modes: ``(nmode,)`` for one body or ``(n, nmode)``.
+        k2_mode : array-like of float, optional
+            The Love number of each relaxation mode of a body whose figure responds, ``(nmode,)`` for one body or
+            ``(n, nmode)`` (NaN pads a body with fewer), with its time in ``relaxation_time``. The Love number of the body
+            is then k(s) = k2_elastic + sum of k2_mode / (1 + s relaxation_time), the form of any linear viscoelastic
+            body, such as the layered Maxwell models of Gevorgyan, Matsuyama & Ragazzo (2023, MNRAS 523, 1822). One mode
+            is the Maxwell body of ``k2_fluid`` and ``relaxation_time``.
+        friction_yield : float or array-like of float, optional
+            The yield of each mode of ``k2_mode`` that slips by friction instead of relaxing, ``(nmode,)`` for one body
+            or ``(n, nmode)``, zero for a mode that relaxes; such a mode has no ``relaxation_time``. It is a spring in
+            series with a slider (a Jenkins element): it holds while its share ``k2_mode / k2_fluid`` of the equilibrium
+            figure departs from it by less than its yield, a size of the inertia tensor per mass times radius squared
+            (Frobenius norm), and slides with it beyond that. The energy it takes does not depend on the frequency of the
+            tide, and grows with its amplitude, as the granular friction in a rubble pile (Nimmo & Matsuyama 2019, Icarus
+            321, 715); modes with a spread of yields make an Iwan model. A tide that sweeps less than the yield, such as
+            a small libration, is not damped by it. Such a mode starts at the mean tide.
+        core_inertia : float or array-like of float, optional
+            Moment of inertia of a spherical fluid core of a body with an attitude whose figure responds, the central body
+            included, per mass times radius squared. The core turns on its own inside the mantle, which alone rotates as a rigid body with the moments
+            ``Ip`` less this, and the two are coupled by friction at their boundary (Ragazzo et al. 2022, CeMDA 134, 10).
+            Default 0, no core.
+        core_friction : float or array-like of float, optional
+            Friction coefficient k_c of the core-mantle boundary per mass times radius squared, in inverse simulation time
+            units: the torque on the core is k_c (w_mantle - w_core). Lunar laser ranging gives the Moon's as K / C times
+            its C / (M R^2) (Williams et al. 2001, JGR 106, 27933). Default 0.
+        core_rot : (3) or (n,3) array-like of float, optional
+            Angular velocity of the core in the inertial frame, in degrees per simulation time unit. By default it starts
+            turning with the mantle.
+        frozen_inertia : (3,3) or (n,3,3) array-like of float, optional
+            Frozen (fossil) part of the inertia tensor of such a body, per mass times radius squared, in its body frame.
+            By default it is worked out at the start as the observed tensor (from ``Ip`` and ``c_lm``) less its
+            response in the steady state of its spin and orbit, which for a body in synchronous rotation such as the Moon
+            holds the mean tide in its frame. NaN leaves it so.
         luminosity : float or array-like of float, optional
             Luminosity of a massive body or the central body, in system units (MU DU**2 / TU**3). A body with a
             positive luminosity is a light source for the radiation forces, which take its position and radius from the
@@ -5290,7 +5711,7 @@ class Simulation:
         vector_dims = ["name", "space"]
         space_coords = np.array(["x", "y", "z"])
 
-        vector_vars = ["rh", "vh", "Ip", "rot"]
+        vector_vars = ["rh", "vh", "Ip", "rot", "core_rot"]
         scalar_vars = [
             "id",
             "a",
@@ -5315,6 +5736,10 @@ class Simulation:
             "heat_capacity",
             "k2",
             "tidal_time_lag",
+            "k2_fluid",
+            "k2_elastic",
+            "core_inertia",
+            "core_friction",
             "Q",
             "luminosity",
         ]
@@ -5325,6 +5750,7 @@ class Simulation:
             "vh",
             "Ip",
             "rot",
+            "core_rot",
             "a",
             "e",
             "inc",
@@ -5341,6 +5767,7 @@ class Simulation:
             "j4rp4",
             "rotphase",
             "c_lm",
+            "attitude",
         ]
 
         if "ROTATION" in self.param and self.param["ROTATION"]:
@@ -5380,6 +5807,26 @@ class Simulation:
                 "space": (["space"], space_coords),
             },
         )
+        if attitude is not None:
+            ds["attitude"] = xr.DataArray(
+                np.asarray(attitude, dtype=np.float64),
+                dims=["name", "quaternion"],
+                coords={"name": name, "quaternion": ["q0", "q1", "q2", "q3"]},
+            )
+        for var, values in (("k2_mode", k2_mode), ("relaxation_time", relaxation_time), ("friction_yield", friction_yield)):
+            if values is not None:
+                values = np.asarray(values, dtype=np.float64).reshape(len(name), -1)
+                ds[var] = xr.DataArray(
+                    values,
+                    dims=["name", "relaxation_mode"],
+                    coords={"name": name, "relaxation_mode": np.arange(values.shape[1])},
+                )
+        if frozen_inertia is not None:
+            ds["frozen_inertia"] = xr.DataArray(
+                np.asarray(frozen_inertia, dtype=np.float64),
+                dims=["name", "inertia_row", "inertia_col"],
+                coords={"name": name, "inertia_row": ["x", "y", "z"], "inertia_col": ["x", "y", "z"]},
+            )
         if c_lm is not None:
             coeff = np.asarray(c_lm, dtype=float)
             if coeff.ndim == 3:
@@ -5678,6 +6125,7 @@ class Simulation:
         rhill: float | list[float] | npt.NDArray[np.float64] | None = None,
         rot: list[float] | list[npt.NDArray[np.float64]] | npt.NDArray[np.float64] | None = None,
         Ip: list[float] | npt.NDArray[np.float64] | None = None,
+        attitude: list[float] | npt.NDArray[np.float64] | None = None,
         rotphase: float | list[float] | npt.NDArray[np.float64] | None = None,
         j2rp2: float | list[float] | npt.NDArray[np.float64] | None = None,
         j4rp4: float | list[float] | npt.NDArray[np.float64] | None = None,
@@ -5689,6 +6137,18 @@ class Simulation:
         k2: float | list[float] | npt.NDArray[np.float64] | None = None,
         Q: float | list[float] | npt.NDArray[np.float64] | None = None,
         tidal_time_lag: float | list[float] | npt.NDArray[np.float64] | None = None,
+        k2_fluid: float | list[float] | npt.NDArray[np.float64] | None = None,
+        k2_elastic: float | list[float] | npt.NDArray[np.float64] | None = None,
+        relaxation_time: float | list[float] | npt.NDArray[np.float64] | None = None,
+        k2_mode: list[float] | list[list[float]] | npt.NDArray[np.float64] | None = None,
+        friction_yield: float | list[float] | list[list[float]] | npt.NDArray[np.float64] | None = None,
+        rheology: str | None = None,
+        q_over_k2: float | list[float] | npt.NDArray[np.float64] | None = None,
+        tidal_band: list[float] | npt.NDArray[np.float64] | None = None,
+        core_inertia: float | list[float] | npt.NDArray[np.float64] | None = None,
+        core_friction: float | list[float] | npt.NDArray[np.float64] | None = None,
+        core_rot: list[float] | list[npt.NDArray[np.float64]] | npt.NDArray[np.float64] | None = None,
+        frozen_inertia: list[float] | npt.NDArray[np.float64] | None = None,
         luminosity: float | list[float] | npt.NDArray[np.float64] | None = None,
         align_to_central_body_rotation: bool = False,
         framenum: int | None = None,
@@ -5763,6 +6223,9 @@ class Simulation:
             spin requires a rotation period, and undefined angles default to zero when omitted.
         Ip : (3) or (n,3) array-like of float, optional
             Principal axes moments of inertia vectors if these are massive bodies with rotation enabled.
+        attitude : (4) or (n,4) array-like of float, optional
+            Attitude quaternion (q0, q1, q2, q3) from the body frame to the inertial frame. A body with one
+            rotates as a free rigid body (see :meth:`add_body`); NaN removes it.
         rotphase : float, optional
             rotation phase angle in degrees if these are massive bodies with rotation enabled
         j2rp2 : float, optional
@@ -5770,7 +6233,9 @@ class Simulation:
         j4rp4 : float, optional
             Non-normalized J4 values (e.g. J4*R**4, where R is the body radius) for a massive body (applied only while it is central)
         c_lm : (2,l_max+1,l_max+1) array-like of float, optional
-            Spherical harmonics coefficients for a massive body (applied only while it is central)
+            Spherical harmonics coefficients for a massive body, 4-pi normalized as from pyshtools, with the body's radius as
+            the reference radius, in its body frame. They apply while it is central, and to a massive body with an attitude
+            at any time, whose field then pulls on the other bodies and is torqued by them.
         albedo : float or array-like of float, optional
             Albedo values if these are massive bodies and the radiation (Yarkovsky, PR, YS, Rad Pressure) effects are being modeled.
         emissivity : float or array-like of float, optional
@@ -5788,6 +6253,63 @@ class Simulation:
         tidal_time_lag : float or array-like of float, optional
             Constant tidal time lag in simulation time units. Set to zero to turn
             off dissipation in this body.
+        k2_fluid : float or array-like of float, optional
+            Fluid (secular) Love number of a body with an attitude, the central body included, which makes its figure
+            respond to its spin and to the tides of the other massive bodies as a Maxwell body (Correia et al. 2014): its
+            inertia tensor is a frozen part plus a part that relaxes, with ``relaxation_time``, toward the hydrostatic
+            shape. A body with one is left out of the constant-time-lag tides. A central body that responds carries its
+            field as ``c_lm`` (its ``j2rp2`` and ``j4rp4`` become one), whose degree-2 terms follow its figure. For a
+            uniform fluid body k2_fluid = 1.5. With ``k2_mode`` it is their sum with ``k2_elastic``, and need not be given.
+        k2_elastic : float or array-like of float, optional
+            Elastic Love number of such a body, the part of the response that is instantaneous, with
+            0 <= k2_elastic <= k2_fluid. Default 0.
+        relaxation_time : float or array-like of float, optional
+            Maxwell relaxation time of such a body, in simulation time units. Zero makes it a fluid. Default 0. With
+            ``k2_mode``, the time of each of its relaxation modes: ``(nmode,)`` for one body or ``(n, nmode)``.
+        k2_mode : array-like of float, optional
+            The Love number of each relaxation mode of a body whose figure responds, ``(nmode,)`` for one body or
+            ``(n, nmode)`` (NaN pads a body with fewer), with its time in ``relaxation_time``. The Love number of the body
+            is then k(s) = k2_elastic + sum of k2_mode / (1 + s relaxation_time), the form of any linear viscoelastic
+            body, such as the layered Maxwell models of Gevorgyan, Matsuyama & Ragazzo (2023, MNRAS 523, 1822). One mode
+            is the Maxwell body of ``k2_fluid`` and ``relaxation_time``.
+        friction_yield : float or array-like of float, optional
+            The yield of each mode of ``k2_mode`` that slips by friction instead of relaxing, ``(nmode,)`` for one body
+            or ``(n, nmode)``, zero for a mode that relaxes; such a mode has no ``relaxation_time``. It is a spring in
+            series with a slider (a Jenkins element): it holds while its share ``k2_mode / k2_fluid`` of the equilibrium
+            figure departs from it by less than its yield, a size of the inertia tensor per mass times radius squared
+            (Frobenius norm), and slides with it beyond that. The energy it takes does not depend on the frequency of the
+            tide, and grows with its amplitude, as the granular friction in a rubble pile (Nimmo & Matsuyama 2019, Icarus
+            321, 715); modes with a spread of yields make an Iwan model. A tide that sweeps less than the yield, such as
+            a small libration, is not damped by it. Such a mode starts at the mean tide.
+        rheology : str, optional
+            A preset for the response of a body whose figure responds, in place of ``k2_elastic``, ``k2_mode`` and
+            ``relaxation_time`` (``swiftest.rheology.rubble_pile_modes``). ``"rubble_pile"`` has the elastic Love number
+            k2 = 1e-5 (R / 1 km) of Goldreich & Sari (2009, ApJ 691, 54) and the Q / k2 = 3e5 (R / 1 km) of binary
+            asteroids (Nimmo & Matsuyama 2019, Eq. 8), flat over ``tidal_band``; ``"rubble_pile_excited"`` has the
+            Q / k2 = 50 of a secondary in an excited spin state (Burnett et al. 2026, arXiv 2410.09266). It needs the
+            body's ``radius``, and its ``rot`` unless ``tidal_band`` is given.
+        q_over_k2 : float or array-like of float, optional
+            Q / k2 of a ``rheology`` preset in place of its own.
+        tidal_band : (2) or (n,2) array-like of float, optional
+            The shortest and longest forcing periods over which a ``rheology`` preset has a flat Q, in simulation time
+            units. Default from 0.1 to 10 times the spin period.
+        core_inertia : float or array-like of float, optional
+            Moment of inertia of a spherical fluid core of a body with an attitude whose figure responds, the central body
+            included, per mass times radius squared. The core turns on its own inside the mantle, which alone rotates as a rigid body with the moments
+            ``Ip`` less this, and the two are coupled by friction at their boundary (Ragazzo et al. 2022, CeMDA 134, 10).
+            Default 0, no core.
+        core_friction : float or array-like of float, optional
+            Friction coefficient k_c of the core-mantle boundary per mass times radius squared, in inverse simulation time
+            units: the torque on the core is k_c (w_mantle - w_core). Lunar laser ranging gives the Moon's as K / C times
+            its C / (M R^2) (Williams et al. 2001, JGR 106, 27933). Default 0.
+        core_rot : (3) or (n,3) array-like of float, optional
+            Angular velocity of the core in the inertial frame, in degrees per simulation time unit. By default it starts
+            turning with the mantle.
+        frozen_inertia : (3,3) or (n,3,3) array-like of float, optional
+            Frozen (fossil) part of the inertia tensor of such a body, per mass times radius squared, in its body frame.
+            By default it is worked out at the start as the observed tensor (from ``Ip`` and ``c_lm``) less its
+            response in the steady state of its spin and orbit, which for a body in synchronous rotation such as the Moon
+            holds the mean tide in its frame. NaN leaves it so.
         luminosity : float or array-like of float, optional
             Luminosity of a massive body or the central body, in system units (MU DU**2 / TU**3). A body with a
             positive luminosity is a light source for the radiation forces, which take its position and radius from the
@@ -5923,6 +6445,7 @@ class Simulation:
         if "c_lm" in dsmod and "c_lm" in dsnew:
             coords = {dim: np.union1d(dsnew[dim], dsmod[dim]) for dim in ("l", "m")}
             dsnew = dsnew.reindex(coords)
+        dsnew, dsmod = _union_relaxation_modes(dsnew, dsmod)
         dsnew.update(dsmod)
         if self.param["YARKOVSKY"]:
             self._check_yarkovsky_properties(dsnew)
@@ -6086,6 +6609,7 @@ class Simulation:
                     coords = {dim: np.union1d(self.init_cond[dim], dsnew[dim]) for dim in ("l", "m")}
                     self.init_cond = self.init_cond.reindex(coords)
                     dsnew = dsnew.reindex(coords)
+                self.init_cond, dsnew = _union_relaxation_modes(self.init_cond, dsnew)
 
                 times = [t for t in dsnew.coords["time"].values if t in self.init_cond.coords["time"].values]
                 if times:
@@ -6844,6 +7368,9 @@ class Simulation:
             "rot",
             "rotphase",
             "Ip",
+            "attitude",
+            "frozen_inertia",
+            "deformation",
             "id",
             "particle_type",
             "status",
@@ -6858,6 +7385,14 @@ class Simulation:
             "heat_capacity",
             "k2",
             "tidal_time_lag",
+            "k2_fluid",
+            "k2_elastic",
+            "relaxation_time",
+            "k2_mode",
+            "friction_yield",
+            "core_inertia",
+            "core_friction",
+            "core_rot",
             "Q",
             "luminosity",
             *extensions.pl_state_columns(),
@@ -7043,6 +7578,14 @@ class Simulation:
         ds = self._init_cond
         if "c_lm" in ds and ds["c_lm"].isnull().all():  # no body has a gravity field any more
             self.init_cond = ds.drop_vars(["c_lm", "sign", "l", "m"], errors="ignore")
+            ds = self._init_cond
+        # Bodies with an attitude rotate as rigid bodies, which the solver is told by RIGID_ROTATION
+        rigid = "attitude" in ds and bool(np.isfinite(ds["attitude"].values).all(axis=-1).any())
+        if "attitude" in ds and not rigid:
+            self.init_cond = ds.drop_vars(["attitude", "quaternion"], errors="ignore")
+        if rigid and not self.param.get("ROTATION", False):
+            raise ValueError("Bodies with an attitude need rotation: set rotation=True")
+        self.param["RIGID_ROTATION"] = rigid
         if not getattr(self, "_autosave_enabled", False):
             return
         if self.codename == "Swift":

@@ -151,6 +151,15 @@ contains
                response(0) = cb%k2 * cb%tlag
                response(1:npl) = pl%k2(1:npl) * pl%tlag(1:npl)
             end if
+            ! A body whose figure responds (#291) raises its tides through its figure instead
+            if (param%lfigure_response) then
+               if (self%figure_cb > 0) response(0) = 0.0_DP
+               do i = 1, npl
+                  j = self%figure_index(pl%id(i))
+                  if (j == 0) cycle
+                  if (self%figures(j)%lresponse) response(i) = 0.0_DP
+               end do
+            end if
 
             mass(0) = cb%mass
             mass(1:npl) = pl%mass(1:npl)

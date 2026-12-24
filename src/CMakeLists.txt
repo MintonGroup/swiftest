@@ -30,6 +30,8 @@ SET(STRICT_MATH_FILES
             ${SRC}/misc/solver_module.f90
             ${SRC}/misc/param_yaml_module.f90
             ${SRC}/misc/laplace_coefficient_module.f90
+            ${SRC}/misc/elliptic_module.f90
+            ${SRC}/misc/rigid_body_module.f90
             ${SRC}/operator/operator_module.f90
             ${SRC}/operator/operator_cross.f90
             ${SRC}/operator/operator_mag.f90
@@ -46,6 +48,7 @@ SET(STRICT_MATH_FILES
             ${SRC}/swiftest/swiftest_orbel.f90
             ${SRC}/swiftest/swiftest_radiation.f90
             ${SRC}/swiftest/swiftest_damping.f90
+            ${SRC}/swiftest/swiftest_figure.f90
             ${SRC}/swiftest/swiftest_spin.f90
             ${SRC}/swiftest/swiftest_step.f90
             ${SRC}/swiftest/swiftest_addon.f90

@@ -200,6 +200,18 @@ module base
          !! Calculate acceleration from oblate central body (automatically turns true if nonzero J2, J4, or c_lm is input)
       logical :: lrotation      = .true.
          !! Include rotation states of big bodies
+      logical :: lrigid_rotation = .false.
+         !! Some massive bodies carry an attitude (pl%attitude) and rotate as free rigid bodies instead of about a fixed principal
+         !! axis. Set by the frontend when any body is given an attitude
+      logical :: lfigure_response = .false.
+         !! Some bodies with an attitude deform in response to their spin and the tides (swiftest_figure_deform). Set when
+         !! the initial conditions give one a relaxation time
+      integer(I4B) :: nfigure_mode = 0
+         !! The most relaxation modes of any figure that responds, which sets the width of the deformation columns of the
+         !! frames (swiftest_figure)
+      logical :: lfigure_core = .false.
+         !! Some bodies whose figure responds have a fluid core (swiftest_figure%core_inertia), whose angular velocity the
+         !! frames save
       logical :: lgr            = .true.
          !! Turn on GR
       logical :: lgr_pseudovel  = .false.

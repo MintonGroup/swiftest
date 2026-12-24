@@ -22,3 +22,9 @@ void bindings_accel_total(const char *integrator, const char *param_file_name, i
     double *acb, int *n);
 int bindings_arrow_io_selftest(const char *dirpath, int mode);
 void swiftest_arrow_last_error(char *out_buf, int buf_len);
+void bindings_elliptic_jacobi(int n, const double *u, const double *m, const double *mc, double *sn, double *cn,
+    double *dn, double *am);
+void bindings_elliptic_integrals(int n, const double *x, const double *y, const double *z, const double *p,
+    const double *phi, const double *nc, const double *m, const double *mc, double *rf, double *rj, double *f,
+    double *pi3, double *pic);
+void bindings_rigid_body_free_flow(int n, const double *Ip, double *q, double *omega, const double *dt);

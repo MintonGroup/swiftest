@@ -86,9 +86,8 @@ contains
          ! Set up loop and output cadence variables. The steps are on a grid from param%tgrid, which is T0 unless a restart
          ! changed the step
          call swiftest_arrow_read_step_grid(param%nc_in, param)
-         ! The last step reaches tstop, or passes it when tstop is not on the grid (rounding aside)
-         nloops = ceiling((tstop - param%tgrid) / dt - 1e-9_DP, kind=I8B)
-         istart =  ceiling((tstart - param%tgrid) / dt + 1.0_DP, kind=I8B)
+         nloops = swiftest_util_nsteps(param%tgrid, tstop, dt)
+         istart = ceiling((tstart - param%tgrid) / dt + 1.0_DP, kind=I8B)
          iloop = istart - 1
          iout = 0
          idump = 0
@@ -127,6 +126,8 @@ contains
          if (param%ltides) call swiftest_tides_validate(nbody_system, param)
          nbody_system%t = param%tgrid + iloop * dt
          if (param%lext_pert) call swiftest_ext_pert_setup(ext_pert_child, nbody_system, param)
+         ! The figures that respond start once the external perturbers that raise tides on them are set up
+         call swiftest_figure_start(nbody_system, param)
          if (param%lyarkovsky_schach) call swiftest_radiation_check_eclipse_sources(nbody_system, param)
          if (param%lradiation .or. param%lyarkovsky) call swiftest_radiation_check_sources(nbody_system, param)
          ! Set up the thermal states that the initial conditions do not have, at the start time

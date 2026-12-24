@@ -29,13 +29,15 @@ contains
       real(DP),                     intent(in)    :: t
          !! Current time
       ! Internals
-      logical                                   :: lnon_spherical_cb, lextra_force, lgr, lradiation
-      real(DP), dimension(:, :), allocatable    :: rh_original
-      real(DP)                                  :: GMcb_original
-      integer(I4B)                              :: i, ntp, inner_index, iext, k, kend
-      class(rmvs_nbody_system), pointer         :: sys
-      class(rmvs_cb),           pointer         :: cb
-      class(rmvs_pl),           pointer         :: pl
+      logical                                      :: lnon_spherical_cb, lextra_force, lgr, lradiation
+      real(DP), dimension(:, :), allocatable       :: rh_original
+      real(DP)                                     :: GMcb_original
+      integer(I4B)                                 :: i, ntp, inner_index, iext, k, kend
+      class(rmvs_nbody_system), pointer            :: sys
+      class(rmvs_cb),           pointer            :: cb
+      class(rmvs_pl),           pointer            :: pl, plh
+      real(DP), dimension(:, :), allocatable, save :: rfig
+         !! Positions of the massive bodies relative to the planet, kept between calls so that a substep does not allocate
 
       if (self%nbody == 0) return
 
@@ -129,9 +131,27 @@ contains
                call move_alloc(rh_original, tp%rh)
                cb%Gmass = GMcb_original
 
+               ! The figures of the massive bodies with an attitude pull on the test particles, the planet's own at their
+               ! positions relative to it, and the others' at theirs relative to the planet at the time of the kick
+               if (param%lrigid_rotation .and. associated(sys%helio)) then
+                  call rmvs_parts(sys%helio, pl=plh)
+                  if (allocated(rfig)) then
+                     if (size(rfig, 2) /= plh%nbody) deallocate(rfig)
+                  end if
+                  if (.not. allocated(rfig)) allocate(rfig(NDIM, plh%nbody))
+                  do k = 1, plh%nbody
+                     rfig(:, k) = plh%inner(kend)%x(:, k) - plh%inner(kend)%x(:, ipleP)
+                  end do
+                  rfig(:, ipleP) = 0.0_DP
+                  call swiftest_figure_acc_points(sys%helio, t, rfig, ntp, tp%rh, tp%lmask, tp%ah)
+               end if
+
             end associate
          else ! Not a close encounter, so just proceded with the standard WHM method
             call whm_kick_getacch_tp(tp, nbody_system, param, t)
+            ! The figures of the massive bodies with an attitude pull on the test particles in every substep
+            if (param%lrigid_rotation .and. (nbody_system%pl%nbody > 0)) &
+               call swiftest_figure_acc_points(nbody_system, t, nbody_system%pl%r_at(t), ntp, tp%rh, tp%lmask, tp%ah)
          end if
       end associate
 

@@ -18,7 +18,10 @@ module ias15
    !! the evolution of spins and tides, the external perturbers): IAS15 covers it with as many adaptive sub-steps as its
    !! accuracy needs, and carries its choice of sub-step from one step to the next. The central body's spin is integrated
    !! with the orbits, under the torques of its non-spherical field on the orbiting bodies and of the external perturbers
-   !! on its figure. Like REBOUND, it predicts the start of
+   !! on its figure. The rotation of the bodies with an attitude, central body included, and the response of their figures
+   !! are integrated with the orbits too, as first-order quantities in the place of velocities (swiftest_rotation_ode_rates),
+   !! with the forces of the figures on the orbits, so IAS15 is as accurate for them as for the orbits, and is the
+   !! reference for the splitting of the other integrators. Like REBOUND, it predicts the start of
    !! each sub-step from the last, and keeps the round-off of the positions and velocities with compensated summation. It
    !! starts afresh when the bodies change and at every output frame, so a run restarted from any frame is the same, bit
    !! for bit, as one that was not stopped, however often the frames are written to file.
@@ -122,6 +125,14 @@ module ias15
          !! Positions at the start of the last sub-step, for the collision check
       real(DP),     dimension(:),     allocatable  :: vs
          !! Velocities at the start of the last sub-step, for the collision check
+      logical,      dimension(:),     allocatable  :: lq_ias
+         !! The velocities that are the components of the attitude quaternion of a body (see swiftest_rotation_ode_layout):
+         !! their rates enter the convergence of the predictor-corrector, and those of each quaternion the choice of the
+         !! sub-step, as the accelerations of the bodies do
+      logical,      dimension(:),     allocatable  :: lx_ias
+         !! The velocities that are the components of a relaxation mode of a figure that responds: their rates enter the
+         !! convergence of the predictor-corrector, and those of each mode the choice of the sub-step, so that a mode that
+         !! relaxes faster than the bodies move is followed
       integer(I4B)                                 :: noverlap = 0
          !! Number of pairs of massive bodies that a collision left overlapping
       integer(I4B), dimension(:,:),   allocatable  :: id_overlap

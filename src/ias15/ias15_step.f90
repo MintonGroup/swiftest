@@ -82,6 +82,10 @@ contains
       !!
       !! The retry of rejected sub-steps follows reb_integrator_ias15_step of REBOUND's integrator_ias15.c (Hanno Rein &
       !! Dave Spiegel; GPL-3)
+      !!
+      !! The rotation of the bodies with an attitude, and the response of their figures, are integrated with the orbits
+      !! (swiftest_rotation_ode_rates), so the kicks and the free drift of the other integrators are left out
+      !! (nbody_system%lrotation_in_orbits).
       implicit none
       ! Arguments
       class(ias15_nbody_system),  target, intent(inout) :: self
@@ -103,7 +107,7 @@ contains
       ! Collisions between bodies need their radii (param%lclose); those with the central body need param%rmin
       lcheck = param%lclose .or. (param%rmin >= 0.0_DP)
 
-      call ias15_step_load(self, t)
+      call ias15_step_load(self, param, t)
       lphase = lspin
       if ((param%ias15_epsilon <= 0.0_DP) .or. (self%dt_proposal <= 0.0_DP)) self%dt_proposal = dt
 
@@ -136,7 +140,7 @@ contains
                ! The step goes on with the bodies the collisions left
                if (self%pl%nbody + self%tp%nbody == 0) exit
                lspin = spin_integrated()
-               call ias15_step_load(self, t + tdone + dt_try)
+               call ias15_step_load(self, param, t + tdone + dt_try)
                lphase = lphase .or. lspin
             end if
          end if
@@ -153,15 +157,17 @@ contains
       function spin_integrated() result(lspin_on)
          !! author: David A. Minton
          !!
-         !! Whether the central body's spin is integrated with the orbits: it must be spinning and non-spherical, with
-         !! massive bodies or external perturbers to torque it
+         !! Whether the central body's spin is integrated with the orbits as a spin about its axis: it must be spinning and
+         !! non-spherical, with massive bodies or external perturbers to torque it. One with an attitude rotates with the
+         !! other bodies that have one (swiftest_rotation_ode_rates).
          implicit none
          ! Result
          logical :: lspin_on
             !! The central body's spin is integrated
 
          lspin_on = param%lnon_spherical_cb .and. param%lrotation .and. ((self%pl%nbody > 0) .or. allocated(self%ext_pert))
-         if (lspin_on) lspin_on = (dot_product(self%cb%rot(:), self%cb%rot(:)) > 0.0_DP) .and. (Icb > 0.0_DP)
+         if (lspin_on) lspin_on = (dot_product(self%cb%rot(:), self%cb%rot(:)) > 0.0_DP) .and. (Icb > 0.0_DP) &
+                                  .and. (.not. self%cb%is_rigid())
 
          return
       end function spin_integrated
@@ -228,9 +234,10 @@ contains
       !! sub-step are a polynomial in time whose coefficients b are found by predictor-corrector iteration at the
       !! Gauss-Radau spacings. If the sub-step that follows it should be much shorter, it is rejected and the bodies are
       !! put back as they were; otherwise the bodies move to the end of it, the energy ledger books the work and torque
-      !! of the non-gravitational forces and of the external perturbers' torque on the central body's spin, integrated over
-      !! the sub-step by Gauss-Radau quadrature, and the next sub-step is proposed by the criterion of Pham, Rein & Spiegel
-      !! (2024).
+      !! of the non-gravitational forces, of the external perturbers' torques on the spins and of the tides of the figures
+      !! that respond, integrated over the sub-step by Gauss-Radau quadrature, and the next sub-step is proposed by the
+      !! criterion of Pham, Rein & Spiegel (2024), with the attitude of each body that has one and each relaxation mode of a
+      !! figure that responds taken as a body.
       implicit none
       ! Arguments
       class(ias15_nbody_system),  target, intent(inout) :: self
@@ -249,15 +256,19 @@ contains
       logical :: lok
          !! True if the sub-step was taken; false if it was rejected
       ! Internals
-      integer(I4B) :: i, k, j, m, n, n3, nb3, iter, nrec, s, cs
-      real(DP) :: hn, tmp, gk, gkcs, err, errlast, maxak, maxb6ktmp, dt_done, dt_new, dt_ref, min_ts2, ts2
-      real(DP) :: a0i, y2, y3, y4, xk, vk, dE
+      integer(I4B) :: i, k, j, m, n, n3, nb3, iter, nrec, s, cs, kcb
+      real(DP) :: hn, tmp, gk, gkcs, err, errlast, maxak, maxb6ktmp, maxaq, maxdq, maxax, maxdx, dt_done, dt_new, dt_ref
+      real(DP) :: min_ts2
+      real(DP) :: xk, vk, dE
       real(DP), dimension(NDIM) :: dL
          !! Power of the external perturbers' torque on the central body's spin, at each node
       real(DP), dimension(NDIM, 0:7) :: Text
          !! Torque of the external perturbers on the central body's spin, at each node
-      real(DP), dimension(NDIM) :: dLbefore
-         !! Change in the central body's spin angular momentum at the start of the sub-step
+      real(DP), dimension(ROT_ODE_NRATES, 0:7) :: Rrot
+         !! What the rotation of the bodies with an attitude gives the ledgers, at each node (swiftest_rotation_ode_rates)
+      real(DP), dimension(NDIM) :: dLbefore, dLcb
+         !! Change in the central body's spin angular momentum at the start of the sub-step, as a spin about its axis and
+         !! with an attitude
       logical :: lfound, lext
 
       associate(x0 => self%x0, v0 => self%v0, a0 => self%a0, at => self%at, csx => self%csx, csv => self%csv, &
@@ -275,8 +286,8 @@ contains
          end if
 
          ! The accelerations at the start
-         call ias15_step_put(self, x0, v0, t0, lspin, Icb)
-         call ias15_step_accel(self, param, t0, a0, lspin, lext, Text(:, 0))
+         call ias15_step_put(self, param, x0, v0, t0, lspin, Icb)
+         call ias15_step_accel(self, param, t0, a0, lspin, lext, Text(:, 0), Rrot(:, 0))
          nrec = 0
          if (param%lenergy .and. allocated(self%ledger_accel)) nrec = size(self%ledger_accel)
          ! The ledger's buffers are allocated again only when there are more ledger accelerations
@@ -330,8 +341,8 @@ contains
                        + b(k, 1)) * 2.0_DP * hn / 3.0_DP + b(k, 0)) * hn / 2.0_DP + a0(k)) * dt * hn
                   vn(k) = vk + v0(k)
                end do
-               call ias15_step_put(self, xn, vn, t0 + dt * hn, lspin, Icb)
-               call ias15_step_accel(self, param, t0 + dt * hn, at, lspin, lext, Text(:, n))
+               call ias15_step_put(self, param, xn, vn, t0 + dt * hn, lspin, Icb)
+               call ias15_step_accel(self, param, t0 + dt * hn, at, lspin, lext, Text(:, n), Rrot(:, n))
                if (nrec > 0) call ias15_step_ledger_rates(self, nrec, self%ledger_power(1:nrec, n), &
                                                           self%ledger_torque(:, 1:nrec, n))
 
@@ -342,6 +353,10 @@ contains
                cs = (n - 1) * (n - 2) / 2
                maxak = 0.0_DP
                maxb6ktmp = 0.0_DP
+               maxaq = 0.0_DP
+               maxdq = 0.0_DP
+               maxax = 0.0_DP
+               maxdx = 0.0_DP
                do k = 1, n3
                   tmp = g(k, j)
                   gk = at(k)
@@ -359,13 +374,28 @@ contains
                   end do
                   call add_cs(b(k, j), csb(k, j), tmp)
                   ! The iteration has converged when the last coefficient stops changing, relative to the largest
-                  ! acceleration of the bodies (the change in the central body's spin is left out)
-                  if ((n == 7) .and. (k <= nb3)) then
-                     if (ieee_is_normal(at(k)) .and. abs(at(k)) > maxak) maxak = abs(at(k))
-                     if (ieee_is_normal(tmp) .and. abs(tmp) > maxb6ktmp) maxb6ktmp = abs(tmp)
+                  ! acceleration of the bodies, that of the attitudes relative to their largest rate, and that of the
+                  ! relaxation modes relative to theirs (the other rates of the rotation, and the change in the central
+                  ! body's spin, are left out)
+                  if (n == 7) then
+                     if (k <= nb3) then
+                        if (ieee_is_normal(at(k)) .and. abs(at(k)) > maxak) maxak = abs(at(k))
+                        if (ieee_is_normal(tmp) .and. abs(tmp) > maxb6ktmp) maxb6ktmp = abs(tmp)
+                     else if (self%lq_ias(k)) then
+                        if (ieee_is_normal(at(k)) .and. abs(at(k)) > maxaq) maxaq = abs(at(k))
+                        if (ieee_is_normal(tmp) .and. abs(tmp) > maxdq) maxdq = abs(tmp)
+                     else if (self%lx_ias(k)) then
+                        if (ieee_is_normal(at(k)) .and. abs(at(k)) > maxax) maxax = abs(at(k))
+                        if (ieee_is_normal(tmp) .and. abs(tmp) > maxdx) maxdx = abs(tmp)
+                     end if
                   end if
                end do
-               if (n == 7) err = maxb6ktmp / maxak
+               if (n == 7) then
+                  err = 0.0_DP
+                  if (maxak > 0.0_DP) err = maxb6ktmp / maxak
+                  if (maxaq > 0.0_DP) err = max(err, maxdq / maxaq)
+                  if (maxax > 0.0_DP) err = max(err, maxdx / maxax)
+               end if
             end do
          end do
 
@@ -376,30 +406,18 @@ contains
             lfound = .false.
             min_ts2 = 0.0_DP
             do i = 1, npl + ntp
-               if (.not. self%lmask_ias(i)) cycle
-               a0i = 0.0_DP
-               y2 = 0.0_DP
-               y3 = 0.0_DP
-               y4 = 0.0_DP
-               do k = NDIM * (i - 1) + 1, NDIM * i
-                  a0i = a0i + a0(k) * a0(k)
-                  tmp = a0(k) + b(k, 0) + b(k, 1) + b(k, 2) + b(k, 3) + b(k, 4) + b(k, 5) + b(k, 6)
-                  y2 = y2 + tmp * tmp
-                  tmp = b(k, 0) + 2.0_DP * b(k, 1) + 3.0_DP * b(k, 2) + 4.0_DP * b(k, 3) + 5.0_DP * b(k, 4) &
-                      + 6.0_DP * b(k, 5) + 7.0_DP * b(k, 6)
-                  y3 = y3 + tmp * tmp
-                  tmp = 2.0_DP * b(k, 1) + 6.0_DP * b(k, 2) + 12.0_DP * b(k, 3) + 20.0_DP * b(k, 4) &
-                      + 30.0_DP * b(k, 5) + 42.0_DP * b(k, 6)
-                  y4 = y4 + tmp * tmp
-               end do
-               ! Bodies with no acceleration, or with one that is not finite, are skipped
-               if (.not. ieee_is_normal(a0i)) cycle
-               ts2 = 2.0_DP * y2 / (y3 + sqrt(y4 * y2))
-               if (ieee_is_normal(ts2) .and. ((.not. lfound) .or. (ts2 < min_ts2))) then
-                  min_ts2 = ts2
-                  lfound = .true.
-               end if
+               if (self%lmask_ias(i)) call ias15_step_timescale(a0, b, NDIM * (i - 1) + 1, NDIM * i, lfound, min_ts2)
             end do
+            do k = nb3 + 1, n3
+               if (self%lq_ias(k) .and. (.not. self%lq_ias(k - 1))) &
+                  call ias15_step_timescale(a0, b, k, k + 3, lfound, min_ts2)
+            end do
+            if (self%rot_ode_n > 0) then
+               do i = 1, size(self%rot_ode_modes)
+                  k = nb3 + self%rot_ode_modes(i) + 1
+                  call ias15_step_timescale(a0, b, k, k + 5, lfound, min_ts2)
+               end do
+            end if
             if (lfound) then
                dt_new = sqrt(min_ts2) * dt_done * sqrt7(param%ias15_epsilon * 5040.0_DP)
             else
@@ -408,7 +426,7 @@ contains
 
             if (abs(dt_new / dt_done) < SAFETY) then
                ! Much too long: put the bodies back and try again with the shorter sub-step
-               call ias15_step_put(self, x0, v0, t0, lspin, Icb)
+               call ias15_step_put(self, param, x0, v0, t0, lspin, Icb)
                self%dt_proposal = dt_new
                lok = .false.
                return
@@ -422,6 +440,11 @@ contains
 
          ! The positions and velocities at the end. dt_done * dt_done is not precalculated, to avoid biased round-off.
          if (lspin) dLbefore(:) = v0(n3 - NSPIN + 1:n3 - 1)
+         kcb = -1
+         if (self%rot_ode_n > 0) then
+            if (self%rot_ode_offset(0) >= 0) kcb = nb3 + self%rot_ode_offset(0) + 4
+         end if
+         if (kcb > 0) dLcb(:) = v0(kcb + 1:kcb + NDIM)
          do k = 1, n3
             call add_cs(x0(k), csx(k), b(k, 6) / 72.0_DP * dt_done * dt_done)
             call add_cs(x0(k), csx(k), b(k, 5) / 56.0_DP * dt_done * dt_done)
@@ -441,7 +464,15 @@ contains
             call add_cs(v0(k), csv(k), b(k, 0) / 2.0_DP * dt_done)
             call add_cs(v0(k), csv(k), a0(k) * dt_done)
          end do
-         call ias15_step_put(self, x0, v0, t0 + dt_done, lspin, Icb)
+         call ias15_step_put(self, param, x0, v0, t0 + dt_done, lspin, Icb)
+         ! The modes that slip by friction go on from where the sub-step left them
+         if (self%rot_ode_n > 0) call swiftest_rotation_ode_commit(self)
+         if (kcb > 0) then
+            ! The same for a central body with an attitude
+            call swiftest_obl_keep_cb_spin_length(self%cb, dLcb)
+            v0(kcb + 1:kcb + NDIM) = self%cb%dL(:)
+            csv(kcb + 1:kcb + NDIM) = 0.0_DP
+         end if
          if (lspin) then
             ! Keep the length of the spin from the sub-step's change alone, free of the round-off of adding it (see
             ! swiftest_obl_keep_cb_spin_length), and go on from the corrected spin
@@ -473,6 +504,9 @@ contains
             call self%book_ledger(self%ledger_id_ext_pert, dL=0.5_DP * dt_done * dL(:))
          end if
 
+         ! The tides of the figures that respond and the external perturbers' torques on the figures, with the rotation
+         if ((self%rot_ode_n > 0) .and. param%lenergy .and. allocated(self%ledger)) call book_rotation()
+
          self%br(:,:) = b(:,:)
          self%er(:,:) = e(:,:)
          self%dt_last_done = dt_done
@@ -480,31 +514,122 @@ contains
       end associate
 
       return
+
+   contains
+
+      subroutine book_rotation()
+         !! author: David A. Minton
+         !!
+         !! Books what the rotation of the bodies with an attitude did over the sub-step: the energy that went into the tides,
+         !! and the energy and angular momentum that the external perturbers gave the spins, integrated by the quadrature
+         implicit none
+         real(DP), dimension(ROT_ODE_NRATES) :: total
+         integer(I4B) :: nn
+
+         total(:) = 0.0_DP
+         do nn = 0, 7
+            total(:) = total(:) + W(nn) * Rrot(:, nn)
+         end do
+         total(:) = 0.5_DP * dt_done * total(:)
+         if (total(1) /= 0.0_DP) then
+            if (self%ledger_id_tides == 0) self%ledger_id_tides = self%get_ledger_id("tides")
+            if (self%ledger_id_tides > 0) call self%book_ledger(self%ledger_id_tides, dE=total(1))
+         end if
+         if (any(total(2:5) /= 0.0_DP)) then
+            if (self%ledger_id_ext_pert == 0) self%ledger_id_ext_pert = self%get_ledger_id("external_perturbers")
+            if (self%ledger_id_ext_pert > 0) call self%book_ledger(self%ledger_id_ext_pert, dE=total(2), dL=total(3:5))
+         end if
+
+         return
+      end subroutine book_rotation
+
    end function ias15_step_try
 
 
-   subroutine ias15_step_load(self, t)
+   pure subroutine ias15_step_timescale(a0, b, k0, k1, lfound, min_ts2)
+      !! author: David A. Minton
+      !!
+      !! Ported from reb_integrator_ias15_step_try of REBOUND's integrator_ias15.c (Hanno Rein & Dave Spiegel; GPL-3)
+      !!
+      !! The square of the shortest timescale of the accelerations a0(k0:k1) of a body over the sub-step, relative to its
+      !! length, from their coefficients b (Pham, Rein & Spiegel 2024), taken into min_ts2 if it is the shortest so far.
+      !! A body with no acceleration, or with one that is not finite, is skipped.
+      implicit none
+      ! Arguments
+      real(DP), dimension(:),     contiguous, intent(in)    :: a0
+         !! Accelerations at the start of the sub-step
+      real(DP), dimension(:, 0:), contiguous, intent(in)    :: b
+         !! Their coefficients over the sub-step
+      integer(I4B),                           intent(in)    :: k0, k1
+         !! The components of the body
+      logical,                                intent(inout) :: lfound
+         !! A timescale was found
+      real(DP),                               intent(inout) :: min_ts2
+         !! The shortest so far
+      ! Internals
+      integer(I4B) :: k
+      real(DP) :: a0i, y2, y3, y4, tmp, ts2
+
+      a0i = 0.0_DP
+      y2 = 0.0_DP
+      y3 = 0.0_DP
+      y4 = 0.0_DP
+      do k = k0, k1
+         a0i = a0i + a0(k) * a0(k)
+         tmp = a0(k) + b(k, 0) + b(k, 1) + b(k, 2) + b(k, 3) + b(k, 4) + b(k, 5) + b(k, 6)
+         y2 = y2 + tmp * tmp
+         tmp = b(k, 0) + 2.0_DP * b(k, 1) + 3.0_DP * b(k, 2) + 4.0_DP * b(k, 3) + 5.0_DP * b(k, 4) &
+             + 6.0_DP * b(k, 5) + 7.0_DP * b(k, 6)
+         y3 = y3 + tmp * tmp
+         tmp = 2.0_DP * b(k, 1) + 6.0_DP * b(k, 2) + 12.0_DP * b(k, 3) + 20.0_DP * b(k, 4) &
+             + 30.0_DP * b(k, 5) + 42.0_DP * b(k, 6)
+         y4 = y4 + tmp * tmp
+      end do
+      if (.not. ieee_is_normal(a0i)) return
+      ts2 = 2.0_DP * y2 / (y3 + sqrt(y4 * y2))
+      if (ieee_is_normal(ts2) .and. ((.not. lfound) .or. (ts2 < min_ts2))) then
+         min_ts2 = ts2
+         lfound = .true.
+      end if
+
+      return
+   end subroutine ias15_step_timescale
+
+
+   subroutine ias15_step_load(self, param, t)
       !! author: David A. Minton
       !!
       !! Loads the bodies' positions and velocities as the start of the next sub-step. If the bodies are not the ones the
       !! state was built for, or were moved since the last sub-step (by a discard, a collision or the tides), the state is
       !! built afresh: the prediction of the next sub-step and the round-off kept by compensated summation are discarded.
-      !! The length of the next sub-step is kept.
+      !! The length of the next sub-step is kept. The rotation of the bodies with an attitude follows the bodies
+      !! (swiftest_rotation_ode_layout); a part of it changed since the last sub-step loses the round-off kept for it.
       !!
       !! Its storage follows reb_integrator_ias15_alloc of REBOUND's integrator_ias15.c (Hanno Rein & Dave Spiegel; GPL-3)
       implicit none
       ! Arguments
       class(ias15_nbody_system), target, intent(inout) :: self
          !! IAS15 nbody system object
+      class(swiftest_parameters),        intent(in)    :: param
+         !! Current run configuration parameters
       real(DP),                          intent(in)    :: t
          !! Time at the start of the next sub-step
       ! Internals
-      integer(I4B) :: i, k, n3
+      integer(I4B) :: i, k, n3, nb3, nrot, o
       logical :: lrebuild
+      real(DP), dimension(:), allocatable, save :: y
+         !! The rotation state, kept between calls so that a sub-step does not allocate
 
       associate(cb => self%cb, pl => self%pl, tp => self%tp, npl => self%pl%nbody, ntp => self%tp%nbody)
-         n3 = NDIM * (npl + ntp) + NSPIN
+         nrot = 0
+         if (self%lrotation_in_orbits) then
+            call swiftest_rotation_ode_layout(self, param, t)
+            nrot = self%rot_ode_n
+         end if
+         nb3 = NDIM * (npl + ntp)
+         n3 = nb3 + nrot + NSPIN
          lrebuild = (npl /= self%npl_ias) .or. (ntp /= self%ntp_ias)
+         if (allocated(self%x0)) lrebuild = lrebuild .or. (size(self%x0) /= n3)
          if (.not. lrebuild) then
             do i = 1, npl
                k = NDIM * (i - 1)
@@ -532,7 +657,7 @@ contains
                if (size(self%x0) /= n3) then
                   deallocate(self%x0, self%v0, self%a0, self%at, self%csx, self%csv, self%xn, self%vn, self%xs, self%vs)
                   deallocate(self%g, self%b, self%e, self%br, self%er, self%csb)
-                  deallocate(self%id_ias, self%lmask_ias)
+                  deallocate(self%id_ias, self%lmask_ias, self%lq_ias, self%lx_ias)
                end if
             end if
             if (.not. allocated(self%x0)) then
@@ -540,7 +665,7 @@ contains
                         self%vn(n3), self%xs(n3), self%vs(n3))
                allocate(self%g(n3, 0:6), self%b(n3, 0:6), self%e(n3, 0:6), self%br(n3, 0:6), self%er(n3, 0:6), &
                         self%csb(n3, 0:6))
-               allocate(self%id_ias(npl + ntp), self%lmask_ias(npl + ntp))
+               allocate(self%id_ias(npl + ntp), self%lmask_ias(npl + ntp), self%lq_ias(n3), self%lx_ias(n3))
             end if
             self%a0(:) = 0.0_DP
             self%at(:) = 0.0_DP
@@ -575,8 +700,31 @@ contains
             self%x0(k + 1:k + NDIM) = tp%rh(:, i)
             self%v0(k + 1:k + NDIM) = tp%vh(:, i)
          end do
-         ! The change in the central body's spin angular momentum and its rotation phase are velocities; their positions
-         ! are not used
+         ! The rotation of the bodies with an attitude, the change in the central body's spin angular momentum and its
+         ! rotation phase are velocities; their positions are not used
+         self%lq_ias(:) = .false.
+         self%lx_ias(:) = .false.
+         if (nrot > 0) then
+            if (allocated(y)) then
+               if (size(y) /= nrot) deallocate(y)
+            end if
+            if (.not. allocated(y)) allocate(y(nrot))
+            call swiftest_rotation_ode_get(self, param, y)
+            do k = 1, nrot
+               if (y(k) /= self%v0(nb3 + k)) self%csv(nb3 + k) = 0.0_DP
+            end do
+            self%v0(nb3 + 1:nb3 + nrot) = y(:)
+            self%x0(nb3 + 1:nb3 + nrot) = 0.0_DP
+            self%csx(nb3 + 1:nb3 + nrot) = 0.0_DP
+            do i = 0, npl
+               o = self%rot_ode_offset(i)
+               if (o >= 0) self%lq_ias(nb3 + o + 1:nb3 + o + 4) = .true.
+            end do
+            do i = 1, size(self%rot_ode_modes)
+               o = self%rot_ode_modes(i)
+               self%lx_ias(nb3 + o + 1:nb3 + o + 6) = .true.
+            end do
+         end if
          self%x0(n3 - NSPIN + 1:n3) = 0.0_DP
          self%v0(n3 - NSPIN + 1:n3 - 1) = cb%dL(:)
          self%v0(n3) = cb%rotphase_at(t)
@@ -588,16 +736,19 @@ contains
    end subroutine ias15_step_load
 
 
-   subroutine ias15_step_put(self, x, v, t, lspin, Icb)
+   subroutine ias15_step_put(self, param, x, v, t, lspin, Icb)
       !! author: David A. Minton
       !!
       !! Puts the bodies at positions x with velocities v at time t. If the spin is integrated, sets the central body's spin
       !! from the change in its angular momentum, and its rotation phase at t, from the last components of v (the phase is
-      !! then that which swiftest_drift_cb_rotphase_at returns for t). Bodies that are not integrated are left alone.
+      !! then that which swiftest_drift_cb_rotphase_at returns for t). Sets the rotation of the bodies with an attitude
+      !! (swiftest_rotation_ode_put). Bodies that are not integrated are left alone.
       implicit none
       ! Arguments
       class(ias15_nbody_system), target,     intent(inout) :: self
          !! IAS15 nbody system object
+      class(swiftest_parameters),            intent(in)    :: param
+         !! Current run configuration parameters
       real(DP), dimension(:),    contiguous, intent(in)    :: x
          !! Positions
       real(DP), dimension(:),    contiguous, intent(in)    :: v
@@ -609,7 +760,7 @@ contains
       real(DP),                              intent(in)    :: Icb
          !! Moment of inertia of the central body about its spin axis
       ! Internals
-      integer(I4B) :: i, k, n3
+      integer(I4B) :: i, k, n3, nb3
 
       associate(cb => self%cb, pl => self%pl, tp => self%tp, npl => self%pl%nbody, ntp => self%tp%nbody)
          do i = 1, npl
@@ -624,6 +775,10 @@ contains
             tp%rh(:, i) = x(k + 1:k + NDIM)
             tp%vh(:, i) = v(k + 1:k + NDIM)
          end do
+         if (self%rot_ode_n > 0) then
+            nb3 = NDIM * (npl + ntp)
+            call swiftest_rotation_ode_put(self, param, t, v(nb3 + 1:nb3 + self%rot_ode_n))
+         end if
          if (lspin) then
             n3 = size(v)
             cb%dL(:) = v(n3 - NSPIN + 1:n3 - 1)
@@ -637,14 +792,16 @@ contains
    end subroutine ias15_step_put
 
 
-   subroutine ias15_step_accel(self, param, t, a, lspin, lext, text)
+   subroutine ias15_step_accel(self, param, t, a, lspin, lext, text, rrot)
       !! author: David A. Minton
       !!
       !! The accelerations of every body at time t, from where they are now (see swiftest_kick_accel_total_system), and the
       !! torque on the central body's spin, as the acceleration of its change in angular momentum, with the spin rate as
       !! that of its rotation phase. The torque is that of its non-spherical field on the massive bodies
       !! (swiftest_obl_cb_spin_torque) and that of the external perturbers on its figure (swiftest_ext_pert_torque_cb).
-      !! The perturbers' torque text is also returned on its own, for the angular momentum ledger.
+      !! The perturbers' torque text is also returned on its own, for the angular momentum ledger. The rates of the
+      !! rotation of the bodies with an attitude follow it, and the forces of their figures are added to the bodies'
+      !! (swiftest_rotation_ode_rates), with what they give the ledgers in rrot.
       implicit none
       ! Arguments
       class(ias15_nbody_system),  target,     intent(inout) :: self
@@ -661,16 +818,21 @@ contains
          !! The external perturbers torque the central body's spin
       real(DP), dimension(NDIM),              intent(out)   :: text
          !! Torque of the perturbers on the central body's spin
+      real(DP), dimension(ROT_ODE_NRATES),    intent(out)   :: rrot
+         !! What the rotation gives the ledgers (swiftest_rotation_ode_rates)
       ! Internals
-      integer(I4B) :: i, k, n3
+      integer(I4B) :: i, k, n3, nb3
       real(DP), dimension(NDIM) :: torque
       logical :: lactive
 
       call self%accel_total(param, t)
       lext = .false.
       text(:) = 0.0_DP
+      rrot(:) = 0.0_DP
       associate(cb => self%cb, pl => self%pl, tp => self%tp, npl => self%pl%nbody, ntp => self%tp%nbody)
          n3 = size(a)
+         nb3 = NDIM * (npl + ntp)
+         if (self%rot_ode_n > 0) call swiftest_rotation_ode_rates(self, param, t, a(nb3 + 1:nb3 + self%rot_ode_n), rrot)
          do i = 1, npl
             k = NDIM * (i - 1)
             if (pl%lmask(i)) then

@@ -5,6 +5,7 @@ awkward>=2.6.0
 vector>=1.4.0
 xarray>=2024.10.0
 scipy
+pyshtools>=4.13.1
 bottleneck
 matplotlib
 astropy>=6

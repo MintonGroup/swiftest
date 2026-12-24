@@ -260,6 +260,7 @@ contains
          call util_append(self%luminosity, source%luminosity, lsource_mask=lsource_mask)
          call util_append(self%Ip, source%Ip, lsource_mask=lsource_mask)
          call util_append(self%rot, source%rot, lsource_mask=lsource_mask)
+         call util_append(self%attitude, source%attitude, lsource_mask=lsource_mask)
          call util_append(self%thermal, source%thermal, lsource_mask=lsource_mask)
          call util_append(self%k2, source%k2, lsource_mask=lsource_mask)
          call util_append(self%Q, source%Q, lsource_mask=lsource_mask)
@@ -840,6 +841,8 @@ contains
       self%agr      = 0.0_DP
       self%Ip       = 0.0_DP
       self%rot      = 0.0_DP
+      self%attitude = 0.0_DP
+      self%attitude_t = 0.0_DP
       self%k2       = 0.0_DP
       self%Q        = 0.0_DP
       self%tlag     = 0.0_DP
@@ -896,6 +899,7 @@ contains
       if (allocated(self%vbeg)) deallocate(self%vbeg)
       if (allocated(self%Ip)) deallocate(self%Ip)
       if (allocated(self%rot)) deallocate(self%rot)
+      if (allocated(self%attitude)) deallocate(self%attitude)
       if (allocated(self%thermal)) deallocate(self%thermal)
       if (allocated(self%k2)) deallocate(self%k2)
       if (allocated(self%Q)) deallocate(self%Q)
@@ -1188,6 +1192,7 @@ contains
             call util_fill(keeps%luminosity, inserts%luminosity, lfill_list)
             call util_fill(keeps%Ip,      inserts%Ip,      lfill_list)
             call util_fill(keeps%rot,     inserts%rot,     lfill_list)
+            call util_fill(keeps%attitude,       inserts%attitude,       lfill_list)
             call util_fill(keeps%thermal, inserts%thermal, lfill_list)
             call util_fill(keeps%k2,      inserts%k2,      lfill_list)
             call util_fill(keeps%Q,       inserts%Q,       lfill_list)
@@ -1406,12 +1411,15 @@ contains
          !! The pair potential energy of the massive bodies, when the caller already knows it. The O(N^2) pair sum is then
          !! skipped, and only the central body terms are computed
       ! Internals
-      integer(I4B) :: i, j, npl
+      integer(I4B) :: i, j, k, npl
+      real(DP) :: core
       real(DP) :: kecb, kerotcb
       real(DP), dimension(self%pl%nbody) :: kepl, kerotpl
       real(DP), dimension(NDIM, self%pl%nbody) :: Lplorbit
       real(DP), dimension(NDIM, self%pl%nbody) :: Lplrot
       real(DP), dimension(NDIM) :: Lcborbit, Lcbrot
+      real(DP), dimension(3,3) :: rigid_a
+      real(DP), dimension(NDIM) :: rigid_w
       logical, dimension(size(IEEE_ALL))      :: fpe_halting_modes
 
       ! Guard against underflow errors when rings mass gets too small
@@ -1465,17 +1473,41 @@ contains
          if (param%lrotation) then
             ! The spin energy of the central body is its spin energy at the start, ke_rot_cb0, which is left out, and the change
             ! since then, from the changes in its spin angular momentum and moment of inertia (see ke_rot_cb0)
-            associate(m0 => cb%GM0 / param%GU, dm => cb%dGM / param%GU)
+            if (cb%is_rigid()) then
+               ! A central body with an attitude has its full inertia tensor, whose energy depends on how the body is
+               ! turned, so its whole spin energy is here and none is left out (see swiftest_nbody_system%ke_rot_cb0)
                nbody_system%ke_rot_cb0 = 0.0_DP
-               if (m0 * cb%R0 > 0.0_DP) nbody_system%ke_rot_cb0 = dot_product(cb%L0, cb%L0) / (2 * cb%Ip(3) * m0 * cb%R0**2)
-               ! From the length of the spin, which turning it does not change (see swiftest_obl_keep_cb_spin_length)
-               kerotcb = 2 * swiftest_util_spin_energy_change_length(sqrt(dot_product(cb%L0, cb%L0)), cb%dLmag, &
-                                                     cb%Ip(3) * m0 * cb%R0**2, &
-                                                     cb%Ip(3) * (dm * cb%radius**2 + m0 * cb%dR * (2 * cb%R0 + cb%dR)))
-            end associate
+               rigid_a = rigid_body_principal_matrix(cb%attitude, cb%principal)
+               if (cb%ldrift) then
+                  ! A figure with an instantaneous part spins with the angular velocity whose instantaneous part follows it
+                  ! (swiftest_obl_set_cb_rot), but its energy is that of its tensor as it is, whose changes the tides book
+                  ! (swiftest_figure_deform_cb): the angular velocity of its angular momentum in that tensor
+                  rigid_w = swiftest_obl_cb_mantle_momentum(cb)
+                  rigid_w = matmul(rigid_w, rigid_a) / (cb%Ip(:) - cb%core_inertia)
+               else
+                  rigid_w = matmul(cb%rot(:), rigid_a) * DEG2RAD
+               end if
+               ! A fluid core turns on its own, as in the massive bodies below
+               call rigid_body_momentum_energy(rigid_a, cb%Ip - cb%core_inertia, rigid_w, Lcbrot, kerotcb)
+               if (cb%core_inertia > 0.0_DP) then
+                  Lcbrot(:) = Lcbrot(:) + cb%core_inertia * cb%core_rot(:) * DEG2RAD
+                  kerotcb = kerotcb + cb%core_inertia * dot_product(cb%core_rot, cb%core_rot) * DEG2RAD**2
+               end if
+               Lcbrot(:) = cb%mass * cb%radius**2 * Lcbrot(:)
+               kerotcb = cb%mass * cb%radius**2 * kerotcb
+            else
+               associate(m0 => cb%GM0 / param%GU, dm => cb%dGM / param%GU)
+                  nbody_system%ke_rot_cb0 = 0.0_DP
+                  if (m0 * cb%R0 > 0.0_DP) nbody_system%ke_rot_cb0 = dot_product(cb%L0, cb%L0) / (2 * cb%Ip(3) * m0 * cb%R0**2)
+                  ! From the length of the spin, which turning it does not change (see swiftest_obl_keep_cb_spin_length)
+                  kerotcb = 2 * swiftest_util_spin_energy_change_length(sqrt(dot_product(cb%L0, cb%L0)), cb%dLmag, &
+                                                        cb%Ip(3) * m0 * cb%R0**2, &
+                                                        cb%Ip(3) * (dm * cb%radius**2 + m0 * cb%dR * (2 * cb%R0 + cb%dR)))
+               end associate
 
-            ! For simplicity, we always assume that the rotation pole is the 3rd principal axis
-            Lcbrot(:) = cb%Ip(3) * cb%mass * cb%radius**2 * cb%rot(:) * DEG2RAD
+               ! For simplicity, we always assume that the rotation pole is the 3rd principal axis
+               Lcbrot(:) = cb%Ip(3) * cb%mass * cb%radius**2 * cb%rot(:) * DEG2RAD
+            end if
 
             ! Body radii are kept only when close encounters are checked (param%lclose). Without them the bodies' spins
             ! have no moment of inertia, and they contribute nothing here
@@ -1494,6 +1526,30 @@ contains
                      kerotpl(i) = pl%mass(i) * pl%Ip(3, i) * pl%radius(i)**2 * dot_product(pl%rot(:, i), pl%rot(:, i)) * DEG2RAD**2
                   end if
                end do
+               ! A body with an attitude has the full inertia tensor A diag(Ip) A^T in the inertial frame, with A the
+               ! rotation from its principal frame
+               if (allocated(pl%attitude)) then
+                  do i = 1, npl
+                     if (.not. pl%lmask(i)) cycle
+                     if (all(pl%attitude(:, i) == 0.0_DP)) cycle
+                     rigid_a = rigid_body_principal_matrix(pl%attitude(:, i), nbody_system%figure_principal(pl%id(i)))
+                     rigid_w(:) = pl%rot(:, i)
+                     rigid_w(:) = matmul(rigid_w, rigid_a) * DEG2RAD
+                     ! A fluid core turns on its own: the mantle has the moments of the body less the core's
+                     core = 0.0_DP
+                     k = nbody_system%figure_index(pl%id(i))
+                     if (k > 0) core = nbody_system%figures(k)%core_inertia
+                     call rigid_body_momentum_energy(rigid_a, pl%Ip(:, i) - core, rigid_w, Lplrot(:, i), kerotpl(i))
+                     if (core > 0.0_DP) then
+                        associate(wc => nbody_system%figures(k)%core_rot(:))
+                           Lplrot(:, i) = Lplrot(:, i) + core * wc(:) * DEG2RAD
+                           kerotpl(i) = kerotpl(i) + core * dot_product(wc, wc) * DEG2RAD**2
+                        end associate
+                     end if
+                     Lplrot(:, i) = pl%mass(i) * pl%radius(i)**2 * Lplrot(:, i)
+                     kerotpl(i) = pl%mass(i) * pl%radius(i)**2 * kerotpl(i)
+                  end do
+               end if
 
                nbody_system%ke_rot = 0.5_DP * (kerotcb + sum(kerotpl(1:npl), pl%lmask(1:npl)))
             else
@@ -1545,6 +1601,9 @@ contains
             call nbody_system%obl_pot()
             nbody_system%pe = nbody_system%pe + nbody_system%oblpot
          end if
+
+         ! Potential energy in the fields of the figures of the bodies with an attitude (#291)
+         if (param%lrigid_rotation) nbody_system%pe = nbody_system%pe + swiftest_figure_potential(nbody_system)
 
          ! Potential energy in the field of the external perturbers, kept apart from the system's own. With it in the total
          ! energy, their forces change the energy only through the perturbers' motion (issue #288)
@@ -2605,6 +2664,7 @@ contains
       call util_resize(self%luminosity, nnew)
       call util_resize(self%Ip, nnew)
       call util_resize(self%rot, nnew)
+      if (allocated(self%attitude)) call util_resize(self%attitude, nnew)
       if (allocated(self%thermal)) call util_resize(self%thermal, nnew)
       call util_resize(self%k2, nnew)
       call util_resize(self%Q, nnew)
@@ -2758,6 +2818,23 @@ contains
       end subroutine set_one
 
    end subroutine swiftest_util_set_beg_end_pl
+
+
+   pure module function swiftest_util_nsteps(t0, tstop, dt) result(n)
+      !! author: David A. Minton
+      !!
+      !! The number of steps dt on a grid from t0 of which the last reaches tstop, or passes it when tstop is not on the
+      !! grid, rounding aside
+      implicit none
+      ! Arguments
+      real(DP), intent(in) :: t0    !! Time of the grid's origin
+      real(DP), intent(in) :: tstop !! Time to reach
+      real(DP), intent(in) :: dt    !! Step
+      ! Result
+      integer(I8B)         :: n     !! Number of steps
+
+      n = ceiling((tstop - t0) / dt - 1e-9_DP, kind=I8B)
+   end function swiftest_util_nsteps
 
 
    module function swiftest_util_r_at_pl(self, t) result(r)
@@ -3812,6 +3889,11 @@ contains
          self%rot(:,:) = 0.0_DP
          self%Ip(:,:) = 0.0_DP
       end if
+      ! No body has an attitude until one is read or given (the zero quaternion marks one without)
+      if (param%lrigid_rotation) then
+         allocate(self%attitude(4, n))
+         self%attitude(:,:) = 0.0_DP
+      end if
 
       allocate(self%luminosity(n))
       self%luminosity(:) = 0.0_DP
@@ -3924,6 +4006,23 @@ contains
       allocate(snapshot%cb, source=nbody_system%cb )
       allocate(snapshot%pl, source=nbody_system%pl )
       allocate(snapshot%tp, source=nbody_system%tp )
+      ! The deformation of the figures is part of the state that frames save (#291), but not their fields
+      if (allocated(nbody_system%figures)) then
+         allocate(snapshot%figures(size(nbody_system%figures)))
+         do i = 1, size(nbody_system%figures)
+            snapshot%figures(i)%id = nbody_system%figures(i)%id
+            snapshot%figures(i)%lresponse = nbody_system%figures(i)%lresponse
+            if (allocated(nbody_system%figures(i)%viscous)) snapshot%figures(i)%viscous = nbody_system%figures(i)%viscous
+            snapshot%figures(i)%core_inertia = nbody_system%figures(i)%core_inertia
+            snapshot%figures(i)%core_rot(:) = nbody_system%figures(i)%core_rot(:)
+            snapshot%figures(i)%equilibrium(:,:) = nbody_system%figures(i)%equilibrium(:,:)
+            snapshot%figures(i)%spin_eq(:) = nbody_system%figures(i)%spin_eq(:)
+            snapshot%figures(i)%lspin_eq = nbody_system%figures(i)%lspin_eq
+            snapshot%figures(i)%l_response(:) = nbody_system%figures(i)%l_response(:)
+            snapshot%figures(i)%ll_response = nbody_system%figures(i)%ll_response
+         end do
+      end if
+      if (allocated(nbody_system%figure_of_id)) allocate(snapshot%figure_of_id, source=nbody_system%figure_of_id)
       if (allocated(nbody_system%addons)) then
          do i = 1, size(nbody_system%addons)
             call nbody_system%addons(i)%item%prepare_snapshot(nbody_system, param)
@@ -4293,6 +4392,7 @@ contains
          call util_sort_rearrange(pl%vbeg,    ind, npl)
          call util_sort_rearrange(pl%Ip,      ind, npl)
          call util_sort_rearrange(pl%rot,     ind, npl)
+         call util_sort_rearrange(pl%attitude,       ind, npl)
          call util_sort_rearrange(pl%thermal, ind, npl)
          call util_sort_rearrange(pl%k2,      ind, npl)
          call util_sort_rearrange(pl%Q,       ind, npl)
@@ -4526,6 +4626,7 @@ contains
             call util_spill(keeps%vbeg,    discards%vbeg,    lspill_list, ldestructive)
             call util_spill(keeps%Ip,      discards%Ip,      lspill_list, ldestructive)
             call util_spill(keeps%rot,     discards%rot,     lspill_list, ldestructive)
+            call util_spill(keeps%attitude,       discards%attitude,       lspill_list, ldestructive)
             call util_spill(keeps%thermal, discards%thermal, lspill_list, ldestructive)
             call util_spill(keeps%k2,      discards%k2,      lspill_list, ldestructive)
             call util_spill(keeps%Q,       discards%Q,       lspill_list, ldestructive)
@@ -4949,6 +5050,7 @@ contains
       !! Registers a ledger entry for each non-gravitational force on massive bodies active in this run:
       !!
       !! - "yarkovsky": the Yarkovsky force (param%lyarkovsky)
+      !! - "tides": the tides (param%ltides) and the deformation of the figures that respond (param%lfigure_response)
       !! - "user_force": the user-supplied force of swiftest_user.f90 (param%lextra_force)
       !! - "external_perturbers": the tidal field of an external perturber simulation (param%lext_pert)
       !!
@@ -4966,7 +5068,7 @@ contains
       if (param%lyarkovsky) id = self%register_ledger("yarkovsky")
       if (param%lradiation) id = self%register_ledger("radiation")
       if (param%lyorp) id = self%register_ledger("yorp")
-      if (param%ltides) id = self%register_ledger("tides")
+      if (param%ltides .or. param%lfigure_response) id = self%register_ledger("tides")
       if (param%lrotation) id = self%register_ledger("spin_precession")
       if (param%lextra_force) id = self%register_ledger("user_force")
       if (param%lext_pert) id = self%register_ledger("external_perturbers")

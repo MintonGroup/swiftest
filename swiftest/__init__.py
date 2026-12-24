@@ -36,6 +36,7 @@ from .migrate import (
     migrate_simulation,
 )
 from .physical_properties import CatalogueState, PhysicalProperties, get_catalogue_state, get_physical_properties
+from .rheology import RelaxationModes, flat_q_modes, rubble_pile_modes
 from .shgrav import clm_from_ellipsoid, clm_from_relief
 from .simulation import Simulation
 from .tool import yorp_torque_coefficients

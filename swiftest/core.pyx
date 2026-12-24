@@ -68,6 +68,12 @@ cdef extern from "core.h":
                               double *acb, int *n) nogil
     int bindings_arrow_io_selftest(const char *dirpath, int mode) nogil
     void swiftest_arrow_last_error(char *out_buf, int buf_len) nogil
+    void bindings_elliptic_jacobi(int n, const double *u, const double *m, const double *mc, double *sn, double *cn,
+                                  double *dn, double *am) nogil
+    void bindings_elliptic_integrals(int n, const double *x, const double *y, const double *z, const double *p,
+                                     const double *phi, const double *nc, const double *m, const double *mc,
+                                     double *rf, double *rj, double *f, double *pi3, double *pic) nogil
+    void bindings_rigid_body_free_flow(int n, const double *Ip, double *q, double *omega, const double *dt) nogil
 
 
 def driver(integrator, param_file_name, display_style):
@@ -954,3 +960,131 @@ def _arrow_io_selftest(dirpath: str, int mode) -> int:
         err_msg = err_buf[:512].decode("utf-8", errors="replace").strip()
         raise RuntimeError(f"bindings_arrow_io_selftest(mode={mode}) failed with rc={rc}: {err_msg}")
     return rc
+
+
+def elliptic_jacobi(u, m, mc=None):
+    """
+    Jacobi elliptic functions and the amplitude, as computed by the solver.
+
+    Parameters
+    ----------
+    u : float or array-like
+        Argument
+    m : float or array-like
+        Parameter k**2, in 0 <= m < 1
+    mc : float or array-like, optional
+        Complementary parameter 1 - m, for full precision near m = 1. Default 1 - m.
+
+    Returns
+    -------
+    tuple of ndarray
+        sn, cn, dn and am, broadcast over the arguments
+    """
+    if mc is None:
+        mc = 1.0 - np.asarray(m, dtype=np.float64)
+    (uu, mm, cc), shape = _broadcast_doubles(u, m, mc)
+    cdef int n = <int>uu.size
+    out = [np.empty(n, dtype=np.float64) for _ in range(4)]
+    if n == 0:
+        return tuple(o.reshape(shape) for o in out)
+    cdef const double[::1] u_v = uu
+    cdef const double[::1] m_v = mm
+    cdef const double[::1] c_v = cc
+    cdef double[::1] sn_v = out[0]
+    cdef double[::1] cn_v = out[1]
+    cdef double[::1] dn_v = out[2]
+    cdef double[::1] am_v = out[3]
+    with nogil:
+        bindings_elliptic_jacobi(n, &u_v[0], &m_v[0], &c_v[0], &sn_v[0], &cn_v[0], &dn_v[0], &am_v[0])
+    return tuple(o.reshape(shape) for o in out)
+
+
+def elliptic_integrals(x, y, z, p, phi, nc, m, mc=None):
+    """
+    The solver's elliptic integrals, element by element.
+
+    Parameters
+    ----------
+    x, y, z, p : float or array-like
+        Arguments of Carlson's R_F(x, y, z) and R_J(x, y, z, p)
+    phi : float or array-like
+        Amplitude of the Legendre forms, |phi| <= pi/2
+    nc : float or array-like
+        Characteristic n < 1 of the integral of the third kind
+    m : float or array-like
+        Parameter k**2
+    mc : float or array-like, optional
+        Complementary parameter 1 - m. Default 1 - m.
+
+    Returns
+    -------
+    tuple of ndarray
+        R_F, R_J, F(phi | m), Pi(phi, n | m) and the complete Pi(n | m)
+    """
+    if mc is None:
+        mc = 1.0 - np.asarray(m, dtype=np.float64)
+    (xx, yy, zz, pp, ph, nn, mm, cc), shape = _broadcast_doubles(x, y, z, p, phi, nc, m, mc)
+    cdef int n = <int>xx.size
+    out = [np.empty(n, dtype=np.float64) for _ in range(5)]
+    if n == 0:
+        return tuple(o.reshape(shape) for o in out)
+    cdef const double[::1] x_v = xx
+    cdef const double[::1] y_v = yy
+    cdef const double[::1] z_v = zz
+    cdef const double[::1] p_v = pp
+    cdef const double[::1] ph_v = ph
+    cdef const double[::1] n_v = nn
+    cdef const double[::1] m_v = mm
+    cdef const double[::1] c_v = cc
+    cdef double[::1] o0 = out[0]
+    cdef double[::1] o1 = out[1]
+    cdef double[::1] o2 = out[2]
+    cdef double[::1] o3 = out[3]
+    cdef double[::1] o4 = out[4]
+    with nogil:
+        bindings_elliptic_integrals(n, &x_v[0], &y_v[0], &z_v[0], &p_v[0], &ph_v[0], &n_v[0], &m_v[0], &c_v[0],
+                                    &o0[0], &o1[0], &o2[0], &o3[0], &o4[0])
+    return tuple(o.reshape(shape) for o in out)
+
+
+def rigid_body_free_flow(Ip, q, omega, dt):
+    """
+    Advance torque-free rigid bodies exactly, as the solver's free-rotation step does.
+
+    Parameters
+    ----------
+    Ip : array-like, shape (3,) or (n, 3)
+        Principal moments of inertia (only their ratios matter)
+    q : array-like, shape (4,) or (n, 4)
+        Unit attitude quaternions (q0, q1, q2, q3) taking body-frame vectors to the inertial frame
+    omega : array-like, shape (3,) or (n, 3)
+        Angular velocities in the body frame
+    dt : float or array-like, shape (n,)
+        Time steps
+
+    Returns
+    -------
+    tuple of ndarray
+        The quaternions and body-frame angular velocities after dt, with the input shapes
+    """
+    q_in = np.asarray(q, dtype=np.float64)
+    single = q_in.ndim == 1
+    qq = np.ascontiguousarray(np.atleast_2d(q_in).copy())
+    nb = qq.shape[0]
+    ii = np.ascontiguousarray(np.broadcast_to(np.asarray(Ip, dtype=np.float64), (nb, 3)))
+    ww = np.ascontiguousarray(np.broadcast_to(np.asarray(omega, dtype=np.float64), (nb, 3)).copy())
+    tt = np.ascontiguousarray(np.broadcast_to(np.asarray(dt, dtype=np.float64), (nb,)))
+    if qq.shape[1] != 4:
+        raise ValueError("q must have 4 components")
+    cdef int n = <int>nb
+    if n == 0:
+        return qq, ww
+    cdef const double[:, ::1] i_v = ii
+    cdef double[:, ::1] q_v = qq
+    cdef double[:, ::1] w_v = ww
+    cdef const double[::1] t_v = tt
+    with nogil:
+        bindings_rigid_body_free_flow(n, &i_v[0, 0], &q_v[0, 0], &w_v[0, 0], &t_v[0])
+    if single:
+        return qq[0], ww[0]
+    return qq, ww

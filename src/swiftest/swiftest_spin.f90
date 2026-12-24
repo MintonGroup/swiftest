@@ -157,6 +157,126 @@ contains
    end procedure swiftest_spin_finish_pending
 
 
+   module procedure swiftest_spin_rigid_drift
+      !! author: David A. Minton
+      !!
+      !! Free rigid-body rotation over dt of the massive bodies that have an attitude (pl%attitude nonzero): the exact torque-free
+      !! flow (rigid_body_free_flow), the drift of the Lie-Poisson splitting whose kicks are the torques. pl%rot is the
+      !! angular velocity in the inertial frame, which the flow takes into the principal frame and back. Bodies without an
+      !! attitude are untouched. A figure with an instantaneous part turns in its drift frame instead
+      !! (figure_drift_frame), with its angular momentum, and its angular velocity is then that of the angular
+      !! momentum in its whole figure.
+      implicit none
+      ! Internals
+      integer(I4B)              :: i, k
+      real(DP), dimension(3,3)  :: a
+      real(DP), dimension(NDIM) :: w
+
+      real(DP), dimension(4)    :: pq
+
+      associate(pl => self%pl)
+         if (.not. allocated(pl%attitude)) return
+         do i = 1, pl%nbody
+            if (pl%status(i) /= ACTIVE) cycle
+            if (.not. rigid_body_has_attitude(pl%attitude(:, i), pl%Ip(:, i))) cycle
+            k = self%figure_index(pl%id(i))
+            if (k > 0) then
+               if ((self%figures(k)%core_inertia > 0.0_DP) .or. self%figures(k)%ldrift) then
+                  call drift_with_core(i, self%figures(k))
+                  cycle
+               end if
+            end if
+            pq = self%figure_principal(pl%id(i))
+            a = rigid_body_principal_matrix(pl%attitude(:, i), pq)
+            w(:) = pl%rot(:, i)
+            w(:) = matmul(w, a) * DEG2RAD
+            call rigid_body_free_flow_framed(pl%Ip(:, i), pq, pl%attitude(:, i), w, dt)
+            a = rigid_body_principal_matrix(pl%attitude(:, i), pq)
+            pl%rot(:, i) = matmul(a, w) * RAD2DEG
+         end do
+      end associate
+
+      return
+
+   contains
+
+      subroutine drift_with_core(i, fig)
+         !! author: David A. Minton
+         !!
+         !! The drift of a body with a figure: with a fluid core, the friction at the core-mantle boundary over half the
+         !! step (rigid_body_core_friction), the free rotation of the mantle, whose moments are those of the body less the
+         !! core's, while the core keeps its angular velocity, and the friction over the other half. The energy the
+         !! friction takes is booked to the tides. The mantle turns in the drift frame of a figure with an instantaneous
+         !! part (mantle_flow).
+         implicit none
+         integer(I4B),          intent(in)    :: i   !! Index of the massive body
+         type(swiftest_figure), intent(inout) :: fig !! Its figure
+         real(DP), dimension(NDIM) :: Im, wc, w
+         real(DP), dimension(3,3)  :: a
+         real(DP)                  :: ke0, ke1
+         integer(I4B)              :: id_tides
+
+         associate(pl => self%pl)
+            Im(:) = pl%Ip(:, i) - fig%core_inertia
+            a = rigid_body_principal_matrix(pl%attitude(:, i), fig%principal)
+            w(:) = pl%rot(:, i)
+            w(:) = matmul(w, a) * DEG2RAD
+            wc = matmul(fig%core_rot(:), a) * DEG2RAD
+            if (fig%core_inertia <= 0.0_DP) then
+               call mantle_flow(i, fig, Im, w)
+               a = rigid_body_principal_matrix(pl%attitude(:, i), fig%principal)
+               pl%rot(:, i) = matmul(a, w) * RAD2DEG
+               return
+            end if
+            ke0 = rigid_body_core_energy2(Im, fig%core_inertia, w, wc)
+            call rigid_body_core_friction(Im, fig%core_inertia, fig%core_friction, w, wc, dt / 2)
+            fig%core_rot(:) = matmul(a, wc) * RAD2DEG
+            call mantle_flow(i, fig, Im, w)
+            a = rigid_body_principal_matrix(pl%attitude(:, i), fig%principal)
+            wc = matmul(fig%core_rot(:), a) * DEG2RAD
+            call rigid_body_core_friction(Im, fig%core_inertia, fig%core_friction, w, wc, dt / 2)
+            fig%core_rot(:) = matmul(a, wc) * RAD2DEG
+            pl%rot(:, i) = matmul(a, w) * RAD2DEG
+            ke1 = rigid_body_core_energy2(Im, fig%core_inertia, w, wc)
+            if (self%ledger_id_tides == 0) self%ledger_id_tides = self%get_ledger_id("tides")
+            id_tides = self%ledger_id_tides
+            if (id_tides > 0) call self%book_ledger(id_tides, dE=0.5_DP * pl%mass(i) * pl%radius(i)**2 * (ke1 - ke0))
+         end associate
+      end subroutine drift_with_core
+
+
+      subroutine mantle_flow(i, fig, Im, w)
+         !! author: David A. Minton
+         !!
+         !! The free rotation over dt of the mantle of body i, with the moments Im and the angular velocity w in the
+         !! principal frame of its figure, which it leaves in the principal frame at the new attitude: in that frame, or with
+         !! its angular momentum in the drift frame of a figure with an instantaneous part (figure_drift_frame)
+         implicit none
+         integer(I4B),              intent(in)    :: i   !! Index of the massive body
+         type(swiftest_figure),     intent(in)    :: fig !! Its figure
+         real(DP), dimension(NDIM), intent(in)    :: Im  !! Moments of its mantle
+         real(DP), dimension(NDIM), intent(inout) :: w   !! Angular velocity of its mantle, principal frame
+         real(DP), dimension(NDIM) :: L
+         real(DP), dimension(3,3)  :: a
+
+         associate(pl => self%pl)
+            if (.not. fig%ldrift) then
+               call rigid_body_free_flow_framed(Im, fig%principal, pl%attitude(:, i), w, dt)
+               return
+            end if
+            a = rigid_body_principal_matrix(pl%attitude(:, i), fig%principal)
+            L(:) = Im * w
+            L(:) = matmul(a, L)
+            call rigid_body_free_flow_momentum(fig%lag_moments - fig%core_inertia, fig%drift_principal, &
+                                               pl%attitude(:, i), L, dt, fig%drift_mu, fig%drift_kspin)
+            a = rigid_body_principal_matrix(pl%attitude(:, i), fig%principal)
+            w(:) = matmul(L, a) / Im(:)
+         end associate
+      end subroutine mantle_flow
+
+   end procedure swiftest_spin_rigid_drift
+
+
    module procedure swiftest_spin_step_system
       !! author: David A. Minton
       !!
@@ -167,7 +287,7 @@ contains
       real(DP) :: rn, hn, omega, tilt, shape, coefficient, inertia, c_sys, flux
       real(DP) :: rate(2), scale, tilt_mid, omega_mid, omega_new, tilt_new, dE, precession_dt
       integer :: i, j, s, nsrc, npl, id_yorp, id_prec, id_ext
-      logical :: lvalid
+      logical :: lvalid, lrigid
       real(DP), dimension(:,:), allocatable :: rpert, rsrc, vsrc
       real(DP), dimension(:), allocatable :: lum, rad_src, gm_src
       integer(I4B), dimension(:), allocatable :: src_id
@@ -214,6 +334,13 @@ contains
       associate(pl => self%pl)
          do i = 1, pl%nbody
             if (pl%status(i) /= ACTIVE .or. pl%ldiscard(i)) cycle
+            ! A body with an attitude is not precessed on average: the torques act on its actual figure
+            ! (swiftest_figure_kick_system, #291)
+            lrigid = .false.
+            if (param%lrigid_rotation) then
+               lrigid = rigid_body_has_attitude(pl%attitude(:, i), pl%Ip(:, i))
+               if (lrigid .and. (.not. param%lyorp)) cycle
+            end if
             shape = 0.0_DP
             if (all(ieee_is_finite(pl%Ip(:, i)))) then
                if (pl%Ip(3, i) > 0.0_DP) shape = 1.0_DP - 0.5_DP * sum(pl%Ip(:2, i)) / pl%Ip(3, i)
@@ -233,7 +360,7 @@ contains
 
             precession_dt = dt
             if (param%lyorp) precession_dt = 0.5_DP * dt
-            if (coefficient /= 0.0_DP) then
+            if (coefficient /= 0.0_DP .and. .not. lrigid) then
                old_spin = spin
                spin = spin_precess(spin, normal, coefficient, precession_dt)
                if (id_prec > 0) call self%book_ledger(id_prec, dL=inertia * (spin - old_spin))
@@ -332,7 +459,7 @@ contains
                   end do
                end associate
             end block apply_yorp
-            if (coefficient /= 0.0_DP) then
+            if (coefficient /= 0.0_DP .and. .not. lrigid) then
                old_spin = pl%rot(:, i) * DEG2RAD
                spin = spin_precess(old_spin, normal, coefficient, precession_dt)
                if (id_prec > 0) call self%book_ledger(id_prec, dL=inertia * (spin - old_spin))

@@ -29,14 +29,16 @@ contains
       ! Internals
       integer(I4B) :: i, npl
       real(DP), dimension(self%pl%nbody) :: oblpot_arr
+      real(DP) :: phase
+      real(DP), dimension(NDIM) :: axis
 
       associate(nbody_system => self, pl => self%pl, cb => self%cb)
          npl = self%pl%nbody
 
+         call cb%field_frame(self%t, cb%rot, cb%rotphase + cb%phase_twist(), axis, phase)
          do i = 1, npl
             if (pl%lmask(i)) then
-               oblpot_arr(i) = shgrav_pot_one(cb%Gmass, pl%mass(i), cb%radius, &
-                                              (cb%rotphase + cb%phase_twist()) * DEG2RAD, pl%rh(:, i), cb%c_lm, cb%rot)
+               oblpot_arr(i) = shgrav_pot_one(cb%Gmass, pl%mass(i), cb%radius, phase * DEG2RAD, pl%rh(:, i), cb%c_lm, axis)
             endif
          end do
 
