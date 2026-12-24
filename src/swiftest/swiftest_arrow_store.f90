@@ -2414,8 +2414,8 @@ contains
       !!
       !! Warns when a restart runs with other parameters than the run segment it continues, naming each parameter that
       !! changed, so a restart that is meant to repeat the run bit for bit is not silently changed. Run control (the
-      !! times, the input source, the output cadence) and the run state are left out: a restart changes those as a
-      !! matter of course.
+      !! times, the input source, the output cadence, which encounter records are saved) and the run state are left out:
+      !! a restart changes those as a matter of course, and they leave the run as it was.
       implicit none
       character(len=NAMELEN), dimension(:), intent(in) :: okeys
          !! The keys of the echo of the run segment this one continues
@@ -2429,7 +2429,7 @@ contains
          !! Where to write the warning
       character(len=*), dimension(*), parameter :: IGNORED = [character(len=16) :: &
          "RESTART", "TSTART", "TSTOP", "IN_TYPE", "NC_IN", "IN_FORM", "CB_IN", "PL_IN", "TP_IN", "OUT_STAT", &
-         "DUMP_CADENCE", "DUMP_INTERVAL", "ISTEP_OUT", "SEED", "FIRSTKICK", "FIRSTENERGY", "EORBIT_ORIG", "GMTOT_ORIG", &
+         "DUMP_CADENCE", "DUMP_INTERVAL", "ISTEP_OUT", "ENCOUNTER_SAVE", "SEED", "FIRSTKICK", "FIRSTENERGY", "EORBIT_ORIG", "GMTOT_ORIG", &
          "LTOT_ORIG", "LORBIT_ORIG", "LROT_ORIG", "LESCAPE", "GMESCAPE", "ECOLLISIONS", "EUNTRACKED"]
       character(len=NAMELEN), dimension(:), allocatable :: nkeys
       character(len=STRMAX), dimension(:), allocatable :: nvals
