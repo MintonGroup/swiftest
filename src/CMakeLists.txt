@@ -27,7 +27,6 @@ SET(STRICT_MATH_FILES
             ${SRC}/helio/helio_kick.f90
             ${SRC}/helio/helio_step.f90
             ${SRC}/misc/lambda_function_module.f90
-            ${SRC}/misc/solver_module.f90
             ${SRC}/misc/param_yaml_module.f90
             ${SRC}/misc/laplace_coefficient_module.f90
             ${SRC}/misc/elliptic_module.f90
@@ -119,6 +118,11 @@ SET(FAST_MATH_FILES
             ${SRC}/ringmoons/ringmoons_io.f90
 )
 
+# Code that reads the floating point exception flags
+SET(IEEE_MATH_FILES
+            ${SRC}/misc/solver_module.f90
+)
+
 SET(SIMD_MATH_FILES
             ${SRC}/swiftest/swiftest_kick.f90
 )
@@ -145,7 +149,7 @@ ELSE()
 ENDIF()
 
 # Combine all source files 
-set(SWIFTEST_src ${FAST_MATH_FILES} ${STRICT_MATH_FILES} ${SIMD_MATH_FILES})
+set(SWIFTEST_src ${FAST_MATH_FILES} ${STRICT_MATH_FILES} ${IEEE_MATH_FILES} ${SIMD_MATH_FILES})
 
 STRING(TOUPPER "${CMAKE_BUILD_TYPE}" BT)
 
@@ -155,6 +159,7 @@ SET_SOURCE_FILES_PROPERTIES(${SWIFTEST_src} ${DRIVER_src} PROPERTIES Fortran_PRE
 #Set strict vs fast vs SIMD math flags
 IF(BT STREQUAL "RELEASE" OR BT STREQUAL "PROFILE")
    SET_PROPERTY(SOURCE ${STRICT_MATH_FILES} APPEND_STRING PROPERTY COMPILE_FLAGS "${STRICTMATH_FLAGS}")
+   SET_PROPERTY(SOURCE ${IEEE_MATH_FILES} APPEND_STRING PROPERTY COMPILE_FLAGS "${IEEEMATH_FLAGS}")
    SET_PROPERTY(SOURCE ${FAST_MATH_FILES} APPEND_STRING PROPERTY COMPILE_FLAGS "${FASTMATH_FLAGS}")
    SET_PROPERTY(SOURCE ${SIMD_MATH_FILES} APPEND_STRING PROPERTY COMPILE_FLAGS "${SIMDMATH_FLAGS}")
 ENDIF()
