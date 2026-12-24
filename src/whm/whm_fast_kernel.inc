@@ -40,7 +40,7 @@
       real(DP), dimension(NL) :: rsx, rsy, rsz, vsx, vsy, vsz, renc
       ! Whether the central body's spin turns the axis of its field, so that the test particles' accelerations at the
       ! start of each step are computed anew
-      logical :: ltpturn
+      logical :: ltpturn, lok_all
 
       ndone = 0
 
@@ -97,7 +97,7 @@
             xjx0(:) = xjx(:); xjy0(:) = xjy(:); xjz0(:) = xjz(:)
             if (ntp > 0) call tp_save()
             include "../swiftest/swiftest_fast_open.inc"
-            rsx(:) = rx(:); rsy(:) = ry(:); rsz(:) = rz(:)
+            if (ntp > 0) rsx(:) = rx(:); if (ntp > 0) rsy(:) = ry(:); if (ntp > 0) rsz(:) = rz(:)
 
             ! RMVS: a test particle that may come within the encounter radius of a body over the step sends the step to
             ! the normal path (rmvs_encounter_check_tp)
@@ -114,7 +114,8 @@
             ! Opening kick, with the accelerations at the end of the last step, unless the step starts afresh or the
             ! central body's spin turned the axis of its field since; then they are computed anew (whm_kick_vh_pl), so
             ! that a run restarted at any step takes the same steps. The spin takes the reaction to the field's torque.
-            ! The Jacobi positions are taken from the heliocentric ones at the start of every step (whm_kick_vh_pl)
+            ! The Jacobi positions are taken from the heliocentric ones at the start of every step (whm_kick_vh_pl), so
+            ! any output cadence takes the same path bit for bit
             call h2j()
             if ((lfirst .and. (k == 1)) .or. lturn .or. lfresh) call accelerations(tstep)
             if (lobl) call cb_kick(1, tstep)
@@ -147,11 +148,9 @@
                   energy = 0.5_DP * vmag2 - muj(j) / rmag
                   cdt(j) = dt * (1.0_DP + 3 * inv_c2 * energy)
                end do
-            else
-               cdt(:) = dt
             end if
-            call swiftest_drift_kepler_vec(n, muj, xjx, xjy, xjz, vjx, vjy, vjz, cdt, iflag)
-            if (any(iflag(1:n) /= 0)) then
+            call kepler_drift_nl(muj, xjx, xjy, xjz, vjx, vjy, vjz, dt, cdt, lgr, lok_all)
+            if (.not. lok_all) then
                call undo()
                exit
             end if
@@ -198,7 +197,7 @@
             end if
 
             include "../swiftest/swiftest_fast_close.inc"
-            rbx(:) = rsx(:); rby(:) = rsy(:); rbz(:) = rsz(:)
+            rbx(:) = rx0(:); rby(:) = ry0(:); rbz(:) = rz0(:)
          end do
 
          if (ndone == 0) return
@@ -230,6 +229,9 @@
       include "../swiftest/swiftest_fast_procs.inc"
 
 
+      include "../swiftest/swiftest_fast_kepler.inc"
+
+
       subroutine p4(h)
          !! GR position kick of the Jacobi positions (swiftest_gr_p4_all)
          implicit none
@@ -249,16 +251,17 @@
          real(DP), intent(in) :: tacc
             !! The time of the accelerations
          integer(I4B) :: l
-         real(DP) :: q2, qi, a0x, a0y, a0z
+         real(DP) :: q2, a0x, a0y, a0z
 
-         ! 1/r**3 in heliocentric and Jacobi coordinates (whm_util_set_ir3j)
+         ! 1/r**3 in heliocentric and Jacobi coordinates (whm_util_set_ir3j); first body's Jacobi == heliocentric
          do l = 1, NL
             q2 = rx(l) * rx(l) + ry(l) * ry(l) + rz(l) * rz(l)
-            qi = 1.0_DP / sqrt(q2)
-            ir3h(l) = qi / q2
+            ir3h(l) = 1.0_DP / (q2 * sqrt(q2))
+         end do
+         ir3j(1) = ir3h(1)
+         do l = 2, NL
             q2 = xjx(l) * xjx(l) + xjy(l) * xjy(l) + xjz(l) * xjz(l)
-            qi = 1.0_DP / sqrt(q2)
-            ir3j(l) = qi / q2
+            ir3j(l) = 1.0_DP / (q2 * sqrt(q2))
          end do
 
          ! ah0: the pull of the central body's reflex to the bodies other than the first, felt by all
@@ -344,9 +347,9 @@
             q1 = q1 + gm(l - 1) * rx(l - 1)
             q2 = q2 + gm(l - 1) * ry(l - 1)
             q3 = q3 + gm(l - 1) * rz(l - 1)
-            xjx(l) = rx(l) - q1 / eta(l - 1)
-            xjy(l) = ry(l) - q2 / eta(l - 1)
-            xjz(l) = rz(l) - q3 / eta(l - 1)
+            xjx(l) = rx(l) - q1 * ieta(l - 1)
+            xjy(l) = ry(l) - q2 * ieta(l - 1)
+            xjz(l) = rz(l) - q3 * ieta(l - 1)
          end do
       end subroutine h2j
 

@@ -44,4 +44,13 @@
             call self%store_ledger_accel(id_ext, reshape([(aex(i), aey(i), aez(i), i = 1, n)], [NDIM, n]))
             call self%set_ledger_rate(id_ext, rext)
          end if
+         if (.not. lrotphase) then
+            if (omega_cb > 0.0_DP) then
+               call cb%rotphase_commit()
+               cb%rotphase = modulo(cb%rotphase + omega_cb * (real(ndone, kind=DP) * dt), 360.0_DP)
+            end if
+            cb%rotphase_end = cb%rotphase
+            cb%rotphase_t = self%t
+            cb%rotphase_end_t = self%t
+         end if
          call pl%set_beg_end(rbeg=rbeg(:, 1:n), tbeg=tlast, rend=rend(:, 1:n), tend=tlast + dt)

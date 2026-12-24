@@ -48,13 +48,15 @@
 
             ! The step is kept (swiftest_step_system: the rotation phase and the time, and, for an integrator whose spin
             ! half-steps are not combined, the closing one)
-            cb%rotphase = cb%rotphase_end
-            cb%rotphase_t = cb%rotphase_end_t
             tlast = self%t
             self%t = t0 + (iloop0 + k - 1) * dt
-            if ((.not. LFUSE) .and. lspinstep) then
-               call spin_step(pend, self%t)
-               pend = 0.0_DP
+            if (lrotphase) then
+               cb%rotphase = cb%rotphase_end
+               cb%rotphase_t = cb%rotphase_end_t
+               if ((.not. LFUSE) .and. lspinstep) then
+                  call spin_step(pend, self%t)
+                  pend = 0.0_DP
+               end if
+               call cb%rotphase_commit()
             end if
-            call cb%rotphase_commit()
             ndone = k

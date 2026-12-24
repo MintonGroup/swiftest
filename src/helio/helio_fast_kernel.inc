@@ -53,7 +53,7 @@
       logical :: lperi0
       ! Whether the discard pass of the test particles takes the barycentric velocities anew from the heliocentric ones
       ! (swiftest_discard_tp), and whether test particles start afresh or the central spin turns
-      logical :: ltpbary, ltpfirst, ltpturn
+      logical :: ltpbary, ltpfirst, ltpturn, lok_all
 
       ndone = 0
       lperi0 = .false.
@@ -177,11 +177,9 @@
                   energy = 0.5_DP * vmag2 - muk(j) / rmag
                   cdt(j) = dt * (1.0_DP + 3 * inv_c2 * energy)
                end do
-            else
-               cdt(:) = dt
             end if
-            call swiftest_drift_kepler_vec(n, muk, rx, ry, rz, vbx, vby, vbz, cdt, iflag)
-            if (any(iflag(1:n) /= 0)) then
+            call kepler_drift_nl(muk, rx, ry, rz, vbx, vby, vbz, dt, cdt, lgr, lok_all)
+            if (.not. lok_all) then
                call undo()
                exit
             end if
@@ -252,6 +250,9 @@
    contains
 
       include "../swiftest/swiftest_fast_procs.inc"
+
+
+      include "../swiftest/swiftest_fast_kepler.inc"
 
 
       subroutine p4(h)
