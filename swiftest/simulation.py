@@ -120,6 +120,16 @@ def _reject_unknown_kwargs(function: str, kwargs: Mapping[str, Any], valid: Sequ
     raise TypeError(f"{function}() got unexpected keyword argument(s) {', '.join(messages)}")
 
 
+def _frames_identical(a: xr.Dataset, b: xr.Dataset, name: str) -> bool:
+    """Whether a variable of two output frames is the same bit for bit, body by body (by name)."""
+    if (name in a) != (name in b):
+        return False
+    if name not in a:
+        return True
+    va, vb = xr.align(a[name], b[name], join="outer")
+    return bool(np.array_equal(va.values, vb.values, equal_nan=True))
+
+
 def _invalid_choice(name: str, value: Any, choices: Sequence[str]) -> str:
     """
     The message for a value outside its choices, with the closest choice when one is near.
@@ -7844,6 +7854,144 @@ class Simulation:
                 f"tstop ({self.param['TSTOP']}) is not after the new tstart ({tstart}) in the direction of the run: set a new "
                 f"tstop (and dt, to change direction)"
             )
+
+    def replay_encounter(
+        self,
+        encounter: int | None = None,
+        *,
+        time: float | None = None,
+        simdir: os.PathLike | str | None = None,
+        encounter_save: Literal["TRAJECTORY", "BOTH"] = "BOTH",
+        overwrite: bool = False,
+        **kwargs: Any,
+    ) -> Simulation:
+        """
+        Integrate through an encounter again, in detail, from the output frame before it.
+
+        A run that saves only the closest approach of each encounter (``encounter_save="CLOSEST"``) stays small, and this
+        gives the detail of the encounters that need it afterwards. A copy of the run, in its own directory, restarts from
+        the last output frame before the encounter and runs to the next frame of the original, with a frame every step
+        and the encounter trajectories saved. A restart reproduces the run exactly, so the replay ends on the original's
+        next frame bit for bit; a warning says so if it does not. The replay holds the encountering bodies at every
+        substep (``encounter_log.trajectory``) and the whole system at every step across the encounter (``frames``).
+
+        Parameters
+        ----------
+        encounter : int, optional
+            The row of the encounter in ``encounter_log.closest``.
+        time : float, optional
+            A time to replay through instead, in the run's time units: the run is replayed from the last frame at or
+            before it.
+        simdir : path-like, optional
+            Where to put the replay. The default is ``<simdir>_replays/frame_<n>`` beside the simulation directory, with
+            ``n`` the frame it starts from.
+        encounter_save : {"BOTH", "TRAJECTORY"}, default "BOTH"
+            The encounter records the replay saves.
+        overwrite : bool, default False
+            Replace a replay already in ``simdir``.
+        **kwargs : Any
+            ``verbose``.
+
+        Returns
+        -------
+        Simulation
+            The replay, with its output read.
+
+        Raises
+        ------
+        ValueError
+            If neither or both of `encounter` and `time` are given, the run has external perturbers, or the time is
+            outside the run.
+        IndexError
+            If there is no such encounter.
+        FileExistsError
+            If `simdir` holds a replay and `overwrite` is false.
+
+        Notes
+        -----
+        The replay matches the original only if it runs the same way: the same version of the solver, no parameters
+        changed in the copy, and, where the summation order depends on them, the same number of OpenMP threads.
+        A run that used Coarrays is replayed by the serial solver, so its test particles may differ in the last bits.
+        """
+        verbose = kwargs.pop("verbose", self.verbose)
+        _reject_unknown_kwargs("replay_encounter", kwargs, ["verbose"])
+        if (encounter is None) == (time is None):
+            raise ValueError("Give either encounter (a row of encounter_log.closest) or time, not both or neither")
+        if self.param.get("EXT_PERT_DIR"):
+            raise ValueError("A run with external perturbers restarts only from its last frame, so it cannot be replayed")
+        encounter_save = str(encounter_save).upper()
+        if encounter_save not in ("TRAJECTORY", "BOTH"):
+            raise ValueError(f"encounter_save must be TRAJECTORY or BOTH, not {encounter_save!r}")
+
+        store = self._require_arrow_store()
+        if encounter is not None:
+            closest = self.encounter_log.closest
+            if not -len(closest) <= int(encounter) < len(closest):
+                raise IndexError(f"Encounter {encounter} is out of range: the run saved {len(closest)} closest approaches")
+            t_enc = float(closest.time[int(encounter)])
+        else:
+            t_enc = float(time)  # type: ignore[arg-type]
+
+        nframes = int(store.nframes)
+        times = np.array([store.frame_time(i) for i in range(nframes)])
+        direction = 1.0 if self.param.get("DT", 1.0) > 0 else -1.0
+        before = np.nonzero((times - t_enc) * direction <= 0.0)[0]
+        tstop = self.param.get("TSTOP")
+        if before.size == 0 or (nframes > 0 and (t_enc - times[-1]) * direction > 0 and (tstop - t_enc) * direction < 0):
+            raise ValueError(f"t = {t_enc:.15g} {self.TU_name} is outside the run, from {times[0]:.15g} to {tstop:.15g}")
+        frame = int(before[-1])
+        t_end = float(times[frame + 1]) if frame + 1 < nframes else float(tstop)
+
+        dest = Path(simdir) if simdir is not None else Path(f"{self.simdir}_replays") / f"frame_{frame}"
+        dest = dest.resolve()
+        if dest == self.simdir.resolve():
+            raise ValueError("The replay needs its own directory, not the simulation's")
+        if dest.exists():
+            if not overwrite:
+                raise FileExistsError(f"{dest} exists: pass overwrite=True to replace it, or another simdir")
+            shutil.rmtree(dest)
+
+        # The replay saves its own encounters, and the original's may be large
+        bin_out = str(self.param.get("BIN_OUT", "data.swiftest"))
+
+        def skip(directory: str, names: list[str]) -> list[str]:
+            if Path(directory).name == bin_out:
+                return [n for n in names if n.startswith(("closest_encounters", "encounter_"))]
+            if Path(directory).resolve() == self.simdir.resolve():
+                return [n for n in names if n == "swiftest.log"]
+            return []
+
+        shutil.copytree(self.simdir, dest, ignore=skip)
+        version = store.metadata.get("swiftest_version")
+        _log.info(
+            f"Replaying the run from frame {frame} (t = {times[frame]:.15g}) to t = {t_end:.15g} {self.TU_name} in {dest}",
+            verbose,
+        )
+
+        replay = Simulation(simdir=str(dest), read_data=True, verbose=False)
+        settings = {"tstop": t_end, "istep_out": 1, "encounter_save": encounter_save, "verbose": verbose}
+        if frame == 0:
+            # A run starts from its first frame, so it runs again from the initial conditions
+            replay.run(restart=False, tstart=float(times[0]), **settings)
+        else:
+            replay.run(restart_from=frame, **settings)
+        replay = Simulation(simdir=str(dest), read_data=True, verbose=False)
+
+        if frame + 1 < nframes:
+            original, replayed = self._output_frame(frame + 1), replay._output_frame(-1)
+            differ = [name for name in ("rh", "vh") if not _frames_identical(original, replayed, name)]
+            if differ:
+                from . import __version__
+
+                cause = ""
+                if version and version != __version__:
+                    cause = f" The run was made with Swiftest {version}, and this is {__version__}."
+                _warn.warn(
+                    f"The replay does not end on the original's frame {frame + 1}: {' and '.join(differ)} differ. The run "
+                    f"did not go the same way, so the replay shows an encounter like the original's, not the same "
+                    f"one.{cause} See the notes of replay_encounter."
+                )
+        return replay
 
     @property
     def is_legacy_format(self) -> bool:

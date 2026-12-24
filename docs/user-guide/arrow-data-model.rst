@@ -173,6 +173,24 @@ materializing a dense ``(name, time)`` grid, optionally splicing in encounter-su
 
    earth_traj = sim.trajectory("Earth", include_encounters=True)
 
+Replaying an encounter
+======================
+
+Saving trajectories (``encounter_save="TRAJECTORY"`` or ``"BOTH"``) records the encountering bodies at every substep of
+every recursion level, which near an impact is millions of snapshots in a few steps. A run that saves only the closest
+approaches (``encounter_save="CLOSEST"``) stays small, and :meth:`Simulation.replay_encounter` gives the detail of the
+encounters that need it afterwards. It copies the run to its own directory, restarts it from the last output frame before
+the encounter, and runs to the original's next frame with a frame every step and the trajectories saved:
+
+.. code-block:: python
+
+   replay = sim.replay_encounter(3)        # row 3 of sim.encounter_log.closest
+   replay.encounter_log.trajectory         # the encountering bodies through every substep
+   replay.frames                           # the whole system at every step across the encounter
+
+A restart reproduces the run exactly, so the replay ends on the original's next frame bit for bit, and a warning says so
+if it does not: the solver version, a parameter, or the number of threads differs from the original run's.
+
 For ``SyMBA + Fraggle`` fragmentation runs, Swiftest preserves survivor IDs for both the target and
 Hit-and-Run Disruption runner largest remnant and tracks every fragment's ``parent_id``, ``origin_collision_id``,
 and ``discard_collision_id`` in ``sim.bodies``. Use :meth:`Simulation.follow_lineage` to traverse ancestors
