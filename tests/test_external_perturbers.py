@@ -979,3 +979,55 @@ def test_multilevel_perturbers(tmp_path, depth, direction):
     sim.close()
     reloaded.clean(deep=True)
     assert not sim.simdir.exists()
+
+
+@pytest.mark.parametrize("middle", ["whm", "ias15"])
+def test_nested_moon_starts_with_solar_tide(tmp_path, middle):
+    """The Moon's responding figure in the middle system includes the Sun at initialization."""
+    mass, radius = 4e-8, 1.16e-5
+
+    def frozen(label):
+        with swiftest.Simulation(
+            simdir=tmp_path / label,
+            integrator="ias15",
+            DU="AU",
+            TU="d",
+            MU="Msun",
+            rotation=True,
+            dt=0.0001,
+            tstop=0.002,
+            istep_out=5,
+            verbose=False,
+        ) as sim:
+            sim.add_body(name="Moon", mass=mass, radius=radius, rh=[0.0, 0.0, 0.0], vh=[0.0, 0.0, 0.0])
+            sim.add_body(name="Orbiter", a=1.3e-5, e=0.0, inc=78.0, capom=0.0, omega=270.0, capm=90.0)
+            earth = sim.add_external_perturbers(
+                integrator=middle, host_rh=[0.00257, 0.0, 0.0], host_vh=[0.0, 0.00059, 0.0], step_multiplier=4
+            )
+            earth.set_parameter(rotation=True)
+            earth.add_body(name="Earth", mass=3e-6, radius=4e-5, rh=[0.0, 0.0, 0.0], vh=[0.0, 0.0, 0.0])
+            sim.save()
+            earth.modify_body(
+                name="Moon",
+                rot=[0.0, 0.0, 13.0],
+                Ip=[0.39] * 3,
+                attitude=[1.0, 0.0, 0.0, 0.0],
+                k2_elastic=0.02,
+                k2_mode=[0.01, 0.1],
+                relaxation_time=[12.0, 100.0],
+            )
+            if label != "no_sun":
+                solar = earth.add_external_perturbers(
+                    integrator="ias15", host_rh=[1.0, 0.0, 0.0], host_vh=[0.0, 0.0172, 0.0], step_multiplier=5
+                )
+                solar.set_parameter(rotation=True)
+                solar.add_body(name="Sun", mass=1.0, radius=0.005, rh=[0.0, 0.0, 0.0], vh=[0.0, 0.0, 0.0])
+            if label == "standalone":
+                earth.run()
+            else:
+                sim.run()
+            return earth.to_xarray("data").frozen_inertia.sel(name="Moon").values.copy()
+
+    nested = frozen("nested")
+    np.testing.assert_allclose(nested, frozen("standalone"), rtol=0.0, atol=1e-15)
+    assert np.max(np.abs(nested - frozen("no_sun"))) > 1e-10

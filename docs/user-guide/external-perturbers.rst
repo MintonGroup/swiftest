@@ -59,7 +59,7 @@ frame, so the main simulation must not be rotated into its central body's equato
 (``align_to_central_body_rotation``). An oblate central body may still have any spin axis.
 
 A subsatellite around Iapetus
-----------------------------
+-----------------------------
 
 Call :meth:`~Simulation.add_external_perturbers` on the simulation it returns to add another level. Start at the
 shortest orbital period and work outward. Here the subsatellite is hypothetical, and the masses, orbital elements
@@ -208,8 +208,10 @@ and on the planet, computed in the same precise form as the main force.
 Integrators
 -----------
 
-All integrators can be the main simulation: WHM, RMVS, Helio, SyMBA and RingMoons. Any of WHM, RMVS, Helio and SyMBA
-can be the child.
+Choose each level's integrator independently. WHM, RMVS, Helio, SyMBA, TU4 and IAS15 can all run as
+children. RingMoons can run in the innermost simulation. For a comparison of WHM and IAS15 in a lunar
+orbiter, Earth–Moon and Solar System hierarchy, see
+:ref:`sphx_glr_auto_examples_04-ringmoons_and_planetocentric_4.5-lunar_frozen_orbit.py`.
 
 Energy and angular momentum
 ---------------------------
@@ -278,7 +280,7 @@ The main simulation's parameter file gains these parameters. :meth:`~Simulation.
 Parameter                  Meaning
 =========================  ==================================================================================
 ``EXT_PERT_DIR``           Directory of the child simulation, relative to the main one. Turns nesting on.
-``EXT_PERT_INTEGRATOR``    Integrator of the child (``WHM``, ``RMVS``, ``HELIO`` or ``SYMBA``).
+``EXT_PERT_INTEGRATOR``    Integrator of the child (see Integrators above).
 ``EXT_PERT_HOST_ID``       Id of the host in the child simulation.
 ``EXT_PERT_NSUB``          Steps of the main simulation per step of the child (K).
 ``EXT_PERT_INTERP``        ``HERMITE`` (default) or ``LINEAR``.

@@ -1165,7 +1165,7 @@ class Simulation:
     def add_external_perturbers(
         self,
         name: str | list[str] | None = None,
-        integrator: Literal["whm", "helio", "symba", "rmvs"] = "whm",
+        integrator: Literal["whm", "helio", "symba", "rmvs", "tu4", "ias15"] = "whm",
         host_name: str | None = None,
         host_rh: npt.ArrayLike | None = None,
         host_vh: npt.ArrayLike | None = None,
@@ -1201,7 +1201,7 @@ class Simulation:
         name : str or list of str, optional
             Solar System bodies to add to the child from JPL Horizons (see :meth:`add_solar_system_body`). The most
             massive becomes the child's central body. Bodies can also be added to the returned child directly.
-        integrator : {"whm", "helio", "symba", "rmvs"}, default "whm"
+        integrator : {"whm", "helio", "symba", "rmvs", "tu4", "ias15"}, default "whm"
             Integrator of the child.
         host_name : str, optional
             Name of the host in the child. Defaults to the name of this simulation's central body.

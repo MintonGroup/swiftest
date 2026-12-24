@@ -1165,7 +1165,9 @@ contains
                k = k + 1
                ext_pert%id(k) = pl%id(i)
                ext_pert%Gmass(k) = pl%Gmass(i)
-               ext_pert%radius(k) = pl%radius(i)
+               ! Point-mass runs without close-encounter checks do not allocate radii.
+               ext_pert%radius(k) = 0.0_DP
+               if (allocated(pl%radius)) ext_pert%radius(k) = pl%radius(i)
                ext_pert%luminosity(k) = 0.0_DP
                if (allocated(pl%luminosity)) ext_pert%luminosity(k) = pl%luminosity(i)
                ext_pert%rbeg(:, k) = pl%rh(:, i) - rhost(:)
@@ -1509,7 +1511,6 @@ contains
          if (cp%ltides) call swiftest_tides_validate(child%nbody_system, cp)
          child%nbody_system%t = cp%tgrid + cp%iloop * cp%dt
          ! The external perturber simulation has no perturbers of its own, so its figures that respond start now
-         call swiftest_figure_start(child%nbody_system, cp)
 
          if (cp%lext_pert) then
             allocate(child%outer)
@@ -1519,6 +1520,8 @@ contains
             child%nouter = 1 + child%outer%nouter
          end if
 
+         ! Initialize the tidal response only once the outer tide raisers are available.
+         call swiftest_figure_start(child%nbody_system, cp)
          if (cp%lenergy .and. .not. cp%lno_output) then
             if (cp%lrestart) then
                call child%nbody_system%get_t0_values(cp)
