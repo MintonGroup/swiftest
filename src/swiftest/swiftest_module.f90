@@ -1231,6 +1231,14 @@ module swiftest
    !> An external perturber (child) simulation that the driver steps alongside the system it perturbs. It is an ordinary
    !> Swiftest simulation in a directory of its own, read, stepped, logged and written from inside that directory.
    type :: swiftest_ext_pert_child
+      type(swiftest_ext_pert_child), allocatable :: outer
+         !! Next coarser simulation, if present
+      integer(I4B) :: nouter = 0
+         !! Number of levels beyond this child, for unique inherited perturber ids
+      integer(I8B) :: inherited_frame = huge(0_I8B)
+         !! Next frame required in the driving system by a finer level (in driving steps)
+      logical :: multi_image = .false.
+         !! Every image integrates the chain, but only image one writes it
       class(swiftest_nbody_system), allocatable :: nbody_system
          !! The child's nbody system
       type(swiftest_parameters)                 :: param
@@ -1241,10 +1249,6 @@ module swiftest
          !! Directory of the child simulation, relative to the run directory
       character(len=:),             allocatable :: home
          !! The run directory (the working directory of the parent)
-      integer(I4B)                              :: iout = 0
-         !! Child steps since its last output frame
-      integer(I4B)                              :: idump = 0
-         !! Output frames since its last dump
       integer(I8B)                              :: iloop_frame = -1
          !! The child's step count (param%iloop) at its latest output frame
       type(walltimer)                           :: timer
@@ -2813,7 +2817,7 @@ module swiftest
             !! The integrator kicks barycentric velocities
       end subroutine swiftest_ext_pert_accel_tp
 
-      module subroutine swiftest_ext_pert_setup(child, nbody_system, param)
+      recursive module subroutine swiftest_ext_pert_setup(child, nbody_system, param)
          implicit none
          type(swiftest_ext_pert_child), intent(inout) :: child
             !! External perturber simulation
@@ -2823,7 +2827,7 @@ module swiftest
             !! Run configuration parameters of the system it perturbs
       end subroutine swiftest_ext_pert_setup
 
-      module subroutine swiftest_ext_pert_advance(child, nbody_system, param)
+      recursive module subroutine swiftest_ext_pert_advance(child, nbody_system, param)
          implicit none
          type(swiftest_ext_pert_child), intent(inout) :: child
             !! External perturber simulation
@@ -2833,7 +2837,7 @@ module swiftest
             !! Run configuration parameters of the system it perturbs
       end subroutine swiftest_ext_pert_advance
 
-      module subroutine swiftest_ext_pert_frame(child, nbody_system, param)
+      recursive module subroutine swiftest_ext_pert_frame(child, nbody_system, param)
          implicit none
          type(swiftest_ext_pert_child), intent(inout) :: child
             !! External perturber simulation
@@ -2851,7 +2855,7 @@ module swiftest
             !! Its snapshot
       end subroutine swiftest_ext_pert_snapshot
 
-      module subroutine swiftest_ext_pert_dump(child, nbody_system, param)
+      recursive module subroutine swiftest_ext_pert_dump(child, nbody_system, param)
          implicit none
          type(swiftest_ext_pert_child), intent(inout) :: child
             !! External perturber simulation
@@ -2861,13 +2865,13 @@ module swiftest
             !! Run configuration parameters of the system it perturbs
       end subroutine swiftest_ext_pert_dump
 
-      module subroutine swiftest_ext_pert_report(child)
+      recursive module subroutine swiftest_ext_pert_report(child)
          implicit none
          type(swiftest_ext_pert_child), intent(inout) :: child
             !! External perturber simulation
       end subroutine swiftest_ext_pert_report
 
-      module subroutine swiftest_ext_pert_finish(child)
+      recursive module subroutine swiftest_ext_pert_finish(child)
          implicit none
          type(swiftest_ext_pert_child), intent(inout) :: child
             !! External perturber simulation

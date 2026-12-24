@@ -2311,8 +2311,10 @@ class SwiftestArrowStore:
         The external perturbers' states recorded with each output frame of a run with external perturbers
         (``ext_pert_states.arrows``), as a dataset with dimensions ``(name, time[, space])``: ``Gmass``, ``radius``, and
         ``rh`` and ``vh``, the position and velocity relative to this run's central body at the frame's time,
-        interpolated across the perturber simulation's step as the forces are. Bodies are named ``Body<id>`` by their
-        id in the perturber simulation (``id``); :meth:`Simulation.to_xarray` names them as that simulation does.
+        interpolated across the perturber simulation's step as the forces are. Bodies are named ``Body<id>``.
+        Immediate bodies keep their local ids. A direct body inherited from a more distant level has id
+        ``-(local_id * nouter + depth)``, where nouter counts levels beyond the immediate child and depth
+        counts steps outward from that child. :meth:`Simulation.to_xarray` resolves these ids to body names.
         A perturber that the perturber simulation has discarded has NaN states from then on. The perturber
         simulation's own output, not this record, is what a restart reads.
         """

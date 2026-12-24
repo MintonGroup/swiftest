@@ -22,7 +22,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 from scipy.integrate import solve_ivp
-from swiftest.core import driver, el2xv, ext_pert_tidal
+from swiftest.core import accel_total, driver, el2xv, ext_pert_tidal
 
 import swiftest
 
@@ -891,3 +891,91 @@ def test_reject_inconsistent_restart_grid(tmp_path):
         with pytest.raises(ValueError, match="Cannot infer"):
             upgrade_arrow_dataset(tmp_path, dry_run=dry_run)
         assert stream.read_bytes() == before
+
+
+@pytest.mark.parametrize(("depth", "direction"), [(3, 1), (4, 1), (3, -1)])
+def test_multilevel_perturbers(tmp_path, depth, direction):
+    """A massive subsatellite, its moon, the planet and the star, with misaligned output grids."""
+    sim = swiftest.Simulation(
+        simdir=tmp_path / "moon",
+        integrator="whm",
+        MU="Msun",
+        DU="AU",
+        TU="d",
+        dt=direction * 0.001,
+        general_relativity=False,
+        tstop=direction * 0.16,
+        istep_out=17,
+        verbose=False,
+    )
+    sim.add_body(name="Moon", mass=4e-8, radius=1e-5, rh=[0.0, 0.0, 0.0], vh=[0.0, 0.0, 0.0])
+    sim.add_body(name="Satellite", mass=1e-12, radius=1e-7, a=5e-5, e=0.0, inc=0.0, capom=0.0, omega=0.0, capm=0.0)
+    planet = sim.add_external_perturbers(
+        host_rh=[0.00257, 0.0, 0.0],
+        host_vh=[0.0, 0.00059, 0.0],
+        direct=["Earth"],
+        step_multiplier=4,
+        tstep_out=0.08,
+        simdir="planet",
+    )
+    planet.add_body(name="Earth", mass=3e-6, radius=4e-5, rh=[0.0, 0.0, 0.0], vh=[0.0, 0.0, 0.0])
+    solar = planet.add_external_perturbers(
+        host_rh=[1.0, 0.0, 0.0], host_vh=[0.0, 0.0172, 0.0], direct=["Sun"], step_multiplier=5, tstep_out=0.14, simdir="solar"
+    )
+    solar.add_body(name="Sun", mass=1.0, radius=0.005, rh=[0.0, 0.0, 0.0], vh=[0.0, 0.0, 0.0])
+    solar.add_body(name="Jupiter", mass=1e-3, radius=0.0005, rh=[0.0, 5.0, 0.0], vh=[-0.0077, 0.0, 0.0])
+    levels = [sim, planet, solar]
+    if depth == 4:
+        binary = solar.add_external_perturbers(
+            host_rh=[10.0, 0.0, 0.0], host_vh=[0.0, 0.0094, 0.0], step_multiplier=2, tstep_out=0.12
+        )
+        binary.add_body(name="Primary", mass=2.0, radius=0.01, rh=[0.0, 0.0, 0.0], vh=[0.0, 0.0, 0.0])
+        levels.append(binary)
+    if depth == 3:
+        # Compare the actual force on the satellite with independent point-mass tides.
+        sim.save()
+        with chdir(sim.simdir):
+            _, acc, _ = accel_total(sim.integrator, str(sim.param_file), 8)
+        r = np.array([5e-5, 0.0, 0.0])
+        ref = -sim.init_cond.Gmass.sum().item() * r / np.linalg.norm(r) ** 3
+        ref += _tidal(planet.init_cond.Gmass.sel(name="Earth").item(), np.array([-0.00257, 0.0, 0.0]), r)
+        ref += _tidal(solar.init_cond.Gmass.sel(name="Sun").item(), np.array([-1.00257, 0.0, 0.0]), r)
+        np.testing.assert_allclose(acc[0], ref, rtol=1e-13, atol=1e-18)
+    sim.run()
+    assert solar.simdir == sim.simdir / "planet" / "solar"
+    assert planet.param["DT"] == pytest.approx(direction * 0.004)
+    assert solar.param["DT"] == pytest.approx(direction * 0.02)
+    assert float(solar.init_cond.mass.sel(name="Earth").item()) == pytest.approx(3e-6 + 4e-8 + 1e-12, rel=1e-12)
+    inherited = {"Sun", "Primary"} if depth == 4 else {"Sun"}
+    assert set(planet.to_xarray("perturbers").name.values) == inherited
+    pert = sim.to_xarray("perturbers")
+    assert set(pert.name.values) == inherited | {"Earth"}
+    sun = pert.sel(name="Sun").isel(time=0)
+    np.testing.assert_allclose(sun.rh, [-1.00257, 0.0, 0.0], atol=1e-15)
+    np.testing.assert_allclose(sun.vh, [0.0, -0.01779, 0.0], atol=1e-15)
+    expected = [level.to_xarray("data").load() for level in levels]
+    # Reconstruct the final solar position from the two barycentric host orbits.
+    moon, earth, star = [ds.isel(time=-1) for ds in expected[:3]]
+    moon_offset = moon.rh.sel(name="Satellite") * (1e-12 / (4e-8 + 1e-12))
+    earth_offset = earth.rh.sel(name="Moon") * ((4e-8 + 1e-12) / (3e-6 + 4e-8 + 1e-12))
+    relative = -star.rh.sel(name="Earth") + earth_offset - earth.rh.sel(name="Moon") + moon_offset
+    np.testing.assert_allclose(pert.rh.sel(name="Sun").isel(time=-1), relative, rtol=1e-13, atol=1e-15)
+    # The same planet and star integrated without a finer level must follow the same orbit.
+    standalone_dir = shutil.copytree(planet.simdir, tmp_path / "standalone")
+    standalone = swiftest.Simulation(simdir=standalone_dir, integrator="whm", read_data=True, verbose=False)
+    standalone.run(tstop=direction * 0.16, restart=False)
+    orbit = standalone.to_xarray("data")
+    np.testing.assert_allclose(orbit.rh, expected[1].rh.sel(time=orbit.time), rtol=1e-13, atol=1e-18)
+    standalone.close()
+
+    sim.run(restart_from=2)
+    for level, reference in zip(levels, expected, strict=True):
+        actual = level.to_xarray("data")
+        np.testing.assert_array_equal(actual.time, reference.time)
+        np.testing.assert_array_equal(actual.rh, reference.rh)
+        np.testing.assert_array_equal(actual.vh, reference.vh)
+    reloaded = swiftest.Simulation(simdir=sim.simdir, read_data=True, verbose=False)
+    assert reloaded.external_perturbers.external_perturbers.simdir == solar.simdir
+    sim.close()
+    reloaded.clean(deep=True)
+    assert not sim.simdir.exists()
