@@ -73,6 +73,8 @@ module symba
          !! bodies below GMTINY
       procedure :: accel           => symba_kick_getacch_pl
          !! Compute heliocentric accelerations of massive bodies
+      procedure :: kick            => symba_kick_vb_pl
+         !! Kicks the barycentric velocities of massive bodies, reusing end-of-step full accelerations
       procedure :: collision_radius => symba_util_collision_radius
          !! Returns the separation at which an encountering pair of massive bodies is considered to collide (the sum of the
          !! physical radii in SyMBA). Integrators built on SyMBA may override it
@@ -108,6 +110,8 @@ module symba
          !! level at which this particle should be moved
       integer(I4B), dimension(:), allocatable :: levelm
          !! deepest encounter level achieved this time step
+      logical,      dimension(:), allocatable :: ltaken
+         !! Scratch flags of symba_util_tp_at_level, all false between calls
    contains
       procedure :: drift           => symba_drift_tp
          !! Method for Kepler drift in Democratic Heliocentric coordinates. Sets the mask to the current recursion level
@@ -117,6 +121,8 @@ module symba
          !! Position kick due to p**4 term in the post-Newtonian correction
       procedure :: accel           => symba_kick_getacch_tp
          !! Compute heliocentric accelerations of test particles
+      procedure :: kick            => symba_kick_vb_tp
+         !! Kicks the barycentric velocities of test particles, reusing end-of-step full accelerations
       procedure :: setup           => symba_util_setup_tp
          !! Constructor method - Allocates space for the input number of bodies
       procedure :: append          => symba_util_append_tp
@@ -362,11 +368,35 @@ module symba
             !! Recursion level
          logical,                                 intent(in)    :: lset_mask
             !! Set tp%lmask of every listed test particle to whether it is active, as the drift does
-         integer(I4B), dimension(:), allocatable, intent(out)   :: jlist
-            !! Indices of the test particles at the level, in ascending order. Only jlist(1:m) is meaningful.
+         integer(I4B), dimension(:), allocatable, intent(inout) :: jlist
+            !! Indices of the test particles at the level. Only jlist(1:m) is meaningful.
          integer(I4B),                            intent(out)   :: m
             !! Number of test particles at the level
       end subroutine symba_util_tp_at_level
+
+      pure module subroutine symba_util_pl_at_level_buf(pl, plpl, pltp, extra, nextra, ilev, plist, m)
+         !! Zero-allocation version of symba_util_pl_at_level filling caller-provided buffer `plist`.
+         implicit none
+         class(symba_pl),               intent(inout) :: pl
+         class(encounter_list),         intent(in)    :: plpl
+         class(encounter_list),         intent(in)    :: pltp
+         integer(I4B), dimension(:),    intent(in)    :: extra
+         integer(I4B),                  intent(in)    :: nextra
+         integer(I4B),                  intent(in)    :: ilev
+         integer(I4B), dimension(:),    intent(out)   :: plist
+         integer(I4B),                  intent(out)   :: m
+      end subroutine symba_util_pl_at_level_buf
+
+      pure module subroutine symba_util_tp_at_level_buf(tp, pltp, ilev, lset_mask, jlist, m)
+         !! Zero-allocation version of symba_util_tp_at_level filling caller-provided buffer `jlist`.
+         implicit none
+         class(symba_tp),               intent(inout) :: tp
+         class(encounter_list),         intent(in)    :: pltp
+         integer(I4B),                  intent(in)    :: ilev
+         logical,                       intent(in)    :: lset_mask
+         integer(I4B), dimension(:),    intent(out)   :: jlist
+         integer(I4B),                  intent(out)   :: m
+      end subroutine symba_util_tp_at_level_buf
 
       elemental module function symba_util_shell_radius(Gmass, dt) result(r)
          !! Returns the body's share of the outermost encounter radius of a pair, $(G m)^{1/3} (\mathrm{SHELL\_G1}\, dt)^{2/3}$.
@@ -466,7 +496,39 @@ module symba
             !! Current time
       end subroutine symba_kick_getacch_tp
 
-      module subroutine symba_kick_list_plpl(self, nbody_system, dt, irec, sgn, sub)
+      module subroutine symba_kick_vb_pl(self, nbody_system, param, t, dt, lbeg)
+         implicit none
+         class(symba_pl),              intent(inout) :: self
+            !! SyMBA massive body object
+         class(swiftest_nbody_system), target, intent(inout) :: nbody_system
+            !! Swiftest nbody system object
+         class(swiftest_parameters),   intent(inout) :: param
+            !! Current run configuration parameters
+         real(DP),                     intent(in)    :: t
+            !! Current time
+         real(DP),                     intent(in)    :: dt
+            !! Stepsize
+         logical,                      intent(in)    :: lbeg
+            !! Logical flag indicating whether this is the beginning of the half step or not
+      end subroutine symba_kick_vb_pl
+
+      module subroutine symba_kick_vb_tp(self, nbody_system, param, t, dt, lbeg)
+         implicit none
+         class(symba_tp),              intent(inout) :: self
+            !! SyMBA test particle object
+         class(swiftest_nbody_system), target, intent(inout) :: nbody_system
+            !! Swiftest nbody system object
+         class(swiftest_parameters),   intent(inout) :: param
+            !! Current run configuration parameters
+         real(DP),                     intent(in)    :: t
+            !! Current time
+         real(DP),                     intent(in)    :: dt
+            !! Stepsize
+         logical,                      intent(in)    :: lbeg
+            !! Logical flag indicating whether this is the beginning of the half step or not
+      end subroutine symba_kick_vb_tp
+
+      module subroutine symba_kick_list_plpl(self, nbody_system, dt, irec, sgn, sub, nsub)
          !! Kicks the barycentric velocities of massive bodies within SyMBA recursion.
          implicit none
          class(symba_list_plpl),    intent(in)    :: self
@@ -480,10 +542,12 @@ module symba
          integer(I4B),              intent(in)    :: sgn
             !! sign to be applied to acceleration
          integer(I8B), dimension(:), intent(in), optional :: sub
-            !! Ascending list indices that contain every entry that can take part at this level (default: all of them)
+            !! List indices that contain every entry that can take part at this level (default: all of them)
+         integer(I8B),              intent(in), optional :: nsub
+            !! Valid element count in `sub` (default: size(sub))
       end subroutine symba_kick_list_plpl
 
-      module subroutine symba_kick_list_pltp(self, nbody_system, dt, irec, sgn, sub)
+      module subroutine symba_kick_list_pltp(self, nbody_system, dt, irec, sgn, sub, nsub)
          !! Kicks the barycentric velocities of active test particles within SyMBA recursion.
          implicit none
          class(symba_list_pltp),    intent(in)    :: self
@@ -497,7 +561,9 @@ module symba
          integer(I4B),              intent(in)    :: sgn
             !! sign to be applied to acceleration
          integer(I8B), dimension(:), intent(in), optional :: sub
-            !! Ascending list indices that contain every entry that can take part at this level (default: all of them)
+            !! List indices that contain every entry that can take part at this level (default: all of them)
+         integer(I8B),              intent(in), optional :: nsub
+            !! Valid element count in `sub` (default: size(sub))
       end subroutine symba_kick_list_pltp
 
       module subroutine symba_util_dealloc_system(self)

@@ -214,6 +214,7 @@ contains
 
       if (allocated(self%levelg)) deallocate(self%levelg)
       if (allocated(self%levelm)) deallocate(self%levelm)
+      if (allocated(self%ltaken)) deallocate(self%ltaken)
 
       call self%helio_tp%dealloc()
 
@@ -419,6 +420,39 @@ contains
       end if
       if (.not. allocated(plist)) allocate(plist(min(nmax, int(npl, kind=I8B))))
 
+      if (allocated(extra)) then
+         call symba_util_pl_at_level_buf(pl, plpl, pltp, extra, nextra, ilev, plist, m)
+      else
+         call symba_util_pl_at_level_buf(pl, plpl, pltp, [0], 0, ilev, plist, m)
+      end if
+
+      return
+   end subroutine symba_util_pl_at_level
+
+
+   pure module subroutine symba_util_pl_at_level_buf(pl, plpl, pltp, extra, nextra, ilev, plist, m)
+      !! author: David A. Minton
+      !!
+      !! Zero-allocation version of symba_util_pl_at_level writing into caller-provided `plist`.
+      implicit none
+      ! Arguments
+      class(symba_pl),               intent(inout) :: pl
+      class(encounter_list),         intent(in)    :: plpl
+      class(encounter_list),         intent(in)    :: pltp
+      integer(I4B), dimension(:),    intent(in)    :: extra
+      integer(I4B),                  intent(in)    :: nextra
+      integer(I4B),                  intent(in)    :: ilev
+      integer(I4B), dimension(:),    intent(out)   :: plist
+      integer(I4B),                  intent(out)   :: m
+      ! Internals
+      integer(I4B) :: i, npl
+      integer(I8B) :: k
+
+      m = 0
+      npl = pl%nbody
+      if (npl == 0) return
+      if ((2_I8B * plpl%nenc + pltp%nenc + nextra) == 0_I8B) return
+
       ! Each body at the level is taken where it first appears, and flagged in pl%ltaken so that it is not taken again
       if (allocated(pl%ltaken)) then
          if (size(pl%ltaken) < npl) deallocate(pl%ltaken)
@@ -468,19 +502,15 @@ contains
          return
       end subroutine take
 
-   end subroutine symba_util_pl_at_level
+   end subroutine symba_util_pl_at_level_buf
 
 
    pure module subroutine symba_util_tp_at_level(tp, pltp, ilev, lset_mask, jlist, m)
       !! author: David A. Minton
       !!
-      !! The test particles at recursion level ilev >= 0, each once, in ascending order. Inside the recursion only the test
-      !! particles in the pl-tp encounter list can be at a level, so they are found from the list instead of by a scan of
-      !! every test particle (see symba_util_pl_at_level).
-      !!
-      !! With lset_mask (the drift), tp%lmask of every listed test particle is set to whether it is active. Without it (the
-      !! GR position kick), the mask is left alone. Indices outside the test particles, which a stale list entry would
-      !! have, are skipped either way.
+      !! The test particles at recursion level ilev >= 0, each once. Inside the recursion only the test particles in the
+      !! pl-tp encounter list can be at a level, so they are found from the list instead of by a scan of every test particle
+      !! (see symba_util_pl_at_level).
       implicit none
       ! Arguments
       class(symba_tp),                         intent(inout) :: tp
@@ -491,18 +521,50 @@ contains
          !! Recursion level
       logical,                                 intent(in)    :: lset_mask
          !! Set tp%lmask of every listed test particle to whether it is active, as the drift does
-      integer(I4B), dimension(:), allocatable, intent(out)   :: jlist
-         !! Indices of the test particles at the level, in ascending order. Only jlist(1:m) is meaningful.
+      integer(I4B), dimension(:), allocatable, intent(inout) :: jlist
+         !! Indices of the test particles at the level. Only jlist(1:m) is meaningful.
       integer(I4B),                            intent(out)   :: m
          !! Number of test particles at the level
+
+      m = 0
+      if ((pltp%nenc == 0_I8B) .or. (tp%nbody == 0)) return
+      if (allocated(jlist)) then
+         if (size(jlist, kind=I8B) < pltp%nenc) deallocate(jlist)
+      end if
+      if (.not. allocated(jlist)) allocate(jlist(pltp%nenc))
+
+      call symba_util_tp_at_level_buf(tp, pltp, ilev, lset_mask, jlist, m)
+
+      return
+   end subroutine symba_util_tp_at_level
+
+
+   pure module subroutine symba_util_tp_at_level_buf(tp, pltp, ilev, lset_mask, jlist, m)
+      !! author: David A. Minton
+      !!
+      !! Zero-allocation, sort-free version of symba_util_tp_at_level using `tp%ltaken` for O(nenc) deduplication into `jlist`.
+      implicit none
+      ! Arguments
+      class(symba_tp),               intent(inout) :: tp
+      class(encounter_list),         intent(in)    :: pltp
+      integer(I4B),                  intent(in)    :: ilev
+      logical,                       intent(in)    :: lset_mask
+      integer(I4B), dimension(:),    intent(out)   :: jlist
+      integer(I4B),                  intent(out)   :: m
       ! Internals
-      integer(I4B) :: i, j, ntp, nu
+      integer(I4B) :: i, j, ntp
       integer(I8B) :: k
 
       m = 0
       if (pltp%nenc == 0_I8B) return
       ntp = tp%nbody
-      allocate(jlist(pltp%nenc))
+      if (ntp == 0) return
+
+      if (allocated(tp%ltaken)) then
+         if (size(tp%ltaken) < ntp) deallocate(tp%ltaken)
+      end if
+      if (.not. allocated(tp%ltaken)) allocate(tp%ltaken(ntp), source=.false.)
+
       do k = 1_I8B, pltp%nenc
          j = pltp%index2(k)
          if ((j < 1) .or. (j > ntp)) cycle
@@ -512,23 +574,17 @@ contains
          else
             if ((tp%status(j) == INACTIVE) .or. (tp%levelg(j) /= ilev)) cycle
          end if
+         if (tp%ltaken(j)) cycle
+         tp%ltaken(j) = .true.
          m = m + 1
          jlist(m) = j
       end do
-      if (m == 0) return
-
-      call util_sort(jlist(1:m))
-      nu = 1
-      do i = 2, m
-         if (jlist(i) /= jlist(nu)) then
-            nu = nu + 1
-            jlist(nu) = jlist(i)
-         end if
+      do i = 1, m
+         tp%ltaken(jlist(i)) = .false.
       end do
-      m = nu
 
       return
-   end subroutine symba_util_tp_at_level
+   end subroutine symba_util_tp_at_level_buf
 
 
    elemental module function symba_util_shell_radius(Gmass, dt) result(r)

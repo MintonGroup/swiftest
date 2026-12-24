@@ -40,9 +40,10 @@
       real(DP), dimension(NL) :: rkx, rky, rkz, rqx, rqy, rqz, rex, rey, rez
       ! The G m of the Kepler drift (the central body's) and the factor of GR
       real(DP), dimension(NL) :: muk, cgr
-      ! The central body's barycentric velocity, now and at the start of the step being taken, and the momentum of the
-      ! bodies over the central body's mass in the linear drifts of the step being taken and of the last step kept
-      real(DP), dimension(NDIM) :: cbv, cbv0, ptb, pte, ptbk, ptek
+      ! The central body's barycentric velocity, now, at the start of the step, and at the start of the step being taken,
+      ! and the momentum of the bodies over the central body's mass in the linear drifts of the step being taken and of
+      ! the last step kept
+      real(DP), dimension(NDIM) :: cbv, cbv0, cbv_beg, ptb, pte, ptbk, ptek
       ! SyMBA: of each body, its encounter radius from its free fall over a step and its Hill factor, which do not change
       ! from step to step (symba_util_set_rhill_shell), and its encounter radius in the step being taken
       ! (symba_util_shell_radius_pl); and the number of fully interacting bodies, which come first
@@ -51,8 +52,8 @@
       ! SyMBA: whether these steps start the qmin bookkeeping
       logical :: lperi0
       ! Whether the discard pass of the test particles takes the barycentric velocities anew from the heliocentric ones
-      ! (swiftest_discard_tp)
-      logical :: ltpbary
+      ! (swiftest_discard_tp), and whether test particles start afresh or the central spin turns
+      logical :: ltpbary, ltpfirst, ltpturn
 
       ndone = 0
       lperi0 = .false.
@@ -66,7 +67,7 @@
          lfirst = pl%lfirst
          ! SyMBA sets the flags of the bodies and the particles from the run's at the start of each step
          ! (symba_step_reset_system)
-         if (LSYMBA) lfirst = param%lfirstkick
+         if (LSYMBA) lfirst = lfirst .or. param%lfirstkick
          include "../swiftest/swiftest_fast_load.inc"
          ! The barycentric velocities: taken from the heliocentric ones in the first step of a run or after a restart, or
          ! after the bodies changed (helio_step_pl_begin), and carried otherwise
@@ -111,10 +112,20 @@
          end if
 
          cgr(:) = 2 * (-mu(:)**2 * param%inv_c2) * w(:)
+         if (LSYMBA .and. (.not. ltide)) then
+            if (lencounter()) return
+            if (ntp > 0) then
+               if (tp_encounter_raw()) return
+            end if
+         end if
          ltpbary = .false.
+         ltpfirst = .false.
+         ltpturn = .false.
          if (ntp > 0) then
             call tp_load()
             ltpbary = ltrmin .or. ltrmax .or. ltrmaxu
+            ltpfirst = self%tp%lfirst .or. lfirst
+            ltpturn = swiftest_obl_spin_turns(self, param)
          end if
 
          do k = 1, nmax
@@ -129,25 +140,27 @@
             ! SyMBA: a step in which a pair of bodies may meet, or a test particle may come within a body's encounter
             ! radius, is left to the normal path (symba_step_orbits)
             if (LSYMBA) then
-               if (lencounter()) then
-                  call undo()
-                  exit
-               end if
-               if (ntp > 0) then
-                  if (tp_encounter()) then
+               if ((k > 1) .or. ltide) then
+                  if (lencounter()) then
                      call undo()
                      exit
+                  end if
+                  if (ntp > 0) then
+                     if (tp_encounter()) then
+                        call undo()
+                        exit
+                     end if
                   end if
                end if
                call to_vb()
             end if
+            cbv_beg(:) = cbv(:)
 
-            ! The first half of the step (helio_step_pl_begin): the linear drift, the kick with the accelerations
-            ! there, which turns the central body's spin with it, the GR position kick and the Kepler drift, each
+            ! The first half of the step (helio_step_pl_begin): the kick at the start-of-step positions (reusing the
+            ! previous closing kick's accelerations), the linear drift, the GR position kick and the Kepler drift, each
             ! body's step scaled by its orbital energy (swiftest_drift_all)
-            call lin_drift(ptb)
-            call accelerations(tstep)
             rkx(:) = rx(:); rky(:) = ry(:); rkz(:) = rz(:)
+            if ((lfirst .and. (k == 1)) .or. lturn .or. lfresh) call accelerations(tstep)
             if (lobl) call cb_kick(1, tstep)
             do j = 1, NL
                vbx(j) = vbx(j) + ax(j) * dth
@@ -155,6 +168,7 @@
                vbz(j) = vbz(j) + az(j) * dth
             end do
             if (lbook_ext) call book_ext_kick()
+            call lin_drift(ptb)
             if (lgr) then
                call p4(dth)
                do j = 1, NL
@@ -172,9 +186,10 @@
                exit
             end if
 
-            ! The second half (helio_step_pl_end): the GR position kick, the kick, the linear drift, and the
-            ! heliocentric velocities
+            ! The second half (helio_step_pl_end): the GR position kick, the linear drift, the closing kick at the
+            ! end-of-step positions, and the heliocentric velocities
             if (lgr) call p4(dth)
+            call lin_drift(pte)
             lrp = .false.
             call accelerations(tstep + dt)
             rqx(:) = rx(:); rqy(:) = ry(:); rqz(:) = rz(:)
@@ -185,7 +200,6 @@
                vbz(j) = vbz(j) + az(j) * dth
             end do
             if (lbook_ext) call book_ext_kick()
-            call lin_drift(pte)
             call to_vh()
 
             ! The closing half-step of the tides

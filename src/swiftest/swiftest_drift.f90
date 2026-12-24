@@ -73,24 +73,38 @@ contains
          !! Drift in democratic heliocentric coordinates (rh, vb about the central body's G*mass) instead of
          !! heliocentric ones (rh, vh about each body's mu)
       ! Internals
-      integer(I4B), dimension(:), allocatable :: iflag
+      integer(I4B), parameter :: NSMALL = 1024
+      integer(I4B), dimension(NSMALL)         :: iflag_s
+      real(DP),     dimension(NSMALL)         :: mu_s
+      integer(I4B), dimension(:), allocatable :: iflag_h
          !! Vectorized error code flag
-      real(DP),     dimension(:), allocatable :: mu
+      real(DP),     dimension(:), allocatable :: mu_h
          !! G*mass of the central body, for each body (democratic heliocentric coordinates)
 
       if (self%nbody == 0) return
 
       associate(n => self%nbody)
-         allocate(iflag(n))
-         iflag(:) = 0
-         if (ldemocratic) then
-            allocate(mu(n))
-            mu(:) = nbody_system%cb%Gmass
-            call swiftest_drift_all(mu, self%rh, self%vb, n, param, dt, self%lmask, iflag)
+         if (n <= NSMALL) then
+            iflag_s(1:n) = 0
+            if (ldemocratic) then
+               mu_s(1:n) = nbody_system%cb%Gmass
+               call swiftest_drift_all(mu_s(1:n), self%rh, self%vb, n, param, dt, self%lmask, iflag_s(1:n))
+            else
+               call swiftest_drift_all(self%mu, self%rh, self%vh, n, param, dt, self%lmask, iflag_s(1:n))
+            end if
+            if (any(iflag_s(1:n) /= 0)) call swiftest_drift_discard_errors(self, nbody_system, iflag_s(1:n))
          else
-            call swiftest_drift_all(self%mu, self%rh, self%vh, n, param, dt, self%lmask, iflag)
+            allocate(iflag_h(n))
+            iflag_h(:) = 0
+            if (ldemocratic) then
+               allocate(mu_h(n))
+               mu_h(:) = nbody_system%cb%Gmass
+               call swiftest_drift_all(mu_h, self%rh, self%vb, n, param, dt, self%lmask, iflag_h)
+            else
+               call swiftest_drift_all(self%mu, self%rh, self%vh, n, param, dt, self%lmask, iflag_h)
+            end if
+            if (any(iflag_h(1:n) /= 0)) call swiftest_drift_discard_errors(self, nbody_system, iflag_h)
          end if
-         if (any(iflag(1:n) /= 0)) call swiftest_drift_discard_errors(self, nbody_system, iflag)
       end associate
 
       return

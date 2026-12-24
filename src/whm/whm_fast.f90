@@ -65,7 +65,8 @@ contains
       logical,                            intent(out)   :: lnever
          !! True if this system can never take the fast path
       ! Internals
-      real(DP), dimension(0) :: tplrad
+      logical,      dimension(0) :: tplperi
+      integer(I4B), dimension(0) :: tpplperP
          !! RMVS's pericenter limits of the test particles, which WHM does not have
 
       ndone = 0
@@ -78,20 +79,20 @@ contains
 
       select case (self%pl%nbody)
       case (1:2)
-         call whm_fast_kernel_2(self, param, nmax, ndone, tplrad)
+         call whm_fast_kernel_2(self, param, nmax, ndone, tplperi, tpplperP)
       case (3:4)
-         call whm_fast_kernel_4(self, param, nmax, ndone, tplrad)
+         call whm_fast_kernel_4(self, param, nmax, ndone, tplperi, tpplperP)
       case (5:8)
-         call whm_fast_kernel_8(self, param, nmax, ndone, tplrad)
+         call whm_fast_kernel_8(self, param, nmax, ndone, tplperi, tpplperP)
       case (9:16)
-         call whm_fast_kernel_16(self, param, nmax, ndone, tplrad)
+         call whm_fast_kernel_16(self, param, nmax, ndone, tplperi, tpplperP)
       end select
 
       return
    end subroutine whm_fast_steps
 
 
-   subroutine whm_fast_kernel_2(self, param, nmax, ndone, tplrad)
+   subroutine whm_fast_kernel_2(self, param, nmax, ndone, tplperi, tpplperP)
       !! author: David A. Minton
       !!
       !! The fast path for at most 2 massive bodies
@@ -106,7 +107,7 @@ contains
    end subroutine whm_fast_kernel_2
 
 
-   subroutine whm_fast_kernel_4(self, param, nmax, ndone, tplrad)
+   subroutine whm_fast_kernel_4(self, param, nmax, ndone, tplperi, tpplperP)
       !! author: David A. Minton
       !!
       !! The fast path for at most 4 massive bodies
@@ -121,7 +122,7 @@ contains
    end subroutine whm_fast_kernel_4
 
 
-   subroutine whm_fast_kernel_8(self, param, nmax, ndone, tplrad)
+   subroutine whm_fast_kernel_8(self, param, nmax, ndone, tplperi, tpplperP)
       !! author: David A. Minton
       !!
       !! The fast path for at most 8 massive bodies
@@ -136,7 +137,7 @@ contains
    end subroutine whm_fast_kernel_8
 
 
-   subroutine whm_fast_kernel_16(self, param, nmax, ndone, tplrad)
+   subroutine whm_fast_kernel_16(self, param, nmax, ndone, tplperi, tpplperP)
       !! author: David A. Minton
       !!
       !! The fast path for at most 16 massive bodies

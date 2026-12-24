@@ -127,13 +127,15 @@ contains
          !! Swiftest nbody system object
       class(swiftest_parameters),   intent(inout) :: param
          !! Current run configuration parameter
+      ! Internals
+      logical :: lbary
 
       if (self%nbody == 0) return
 
       associate(tp => self, cb => nbody_system%cb, pl => nbody_system%pl)
          tp%ldiscard = tp%status(:) /= ACTIVE
-         if ((param%rmin >= 0.0_DP) .or. (param%rmax >= 0.0_DP) .or. &
-             (param%rmaxu >= 0.0_DP) .or. ((param%qmin >= 0.0_DP) .and. param%lqmin_bary)) then
+         lbary = (param%rmaxu >= 0.0_DP) .or. ((param%qmin >= 0.0_DP) .and. param%lqmin_bary)
+         if (lbary) then
             call pl%h2b(cb)
             call tp%h2b(cb)
          end if
@@ -147,6 +149,10 @@ contains
          ! early). This follows Swifter's symba_discard_tp.f90, which passes lclose = .false. to discard.
          if (param%lclose .and. (param%integrator /= INT_SYMBA) .and. (param%integrator /= INT_IAS15)) &
             call swiftest_discard_pl_tp(tp, nbody_system, param)
+         if ((.not. lbary) .and. any(tp%ldiscard(1:tp%nbody))) then
+            call pl%h2b(cb)
+            call tp%h2b(cb)
+         end if
       end associate
 
       return

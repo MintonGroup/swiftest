@@ -35,6 +35,8 @@ module helio
          !! negative barycentric velocity of the central body at the beginning of time step
       real(DP), dimension(NDIM)  :: ptend = 0.0_DP
          !! negative barycentric velocity of the central body at the end of time step
+      real(DP), dimension(NDIM)  :: vbbeg = 0.0_DP
+         !! barycentric velocity of the central body at the start of the step, before kicks
    contains
       procedure :: dealloc => helio_util_dealloc_cb
          !! Deallocates all allocatables and resets all values to defaults

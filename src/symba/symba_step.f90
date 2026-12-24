@@ -48,7 +48,8 @@ contains
          if (param%lenc_save_trajectory) call self%encounter_history%take_snapshot(param, self, t+dt, "trajectory")
       else
          self%irec = -1
-         call whm_step_orbits(self, param, t, dt)
+         call pl%step(self, param, t, dt)
+         call tp%step(self, param, t, dt)
       end if
       param%lfirstkick = pl%lfirst
       return
@@ -112,9 +113,11 @@ contains
       integer(I4B),               intent(in)    :: ireci
          !! Input recursion level
       ! Internals
+      integer(I4B), parameter :: NSTACK = 64
       integer(I4B) :: irecp, i, j, m
-      integer(I8B) :: k
-      integer(I4B), dimension(:), allocatable :: plist
+      integer(I8B) :: k, nmax
+      integer(I4B), dimension(NSTACK)         :: plist_s
+      integer(I4B), dimension(:), allocatable :: plist_h
       class(symba_pl), pointer :: pl
       class(symba_tp), pointer :: tp
 
@@ -125,11 +128,26 @@ contains
          irecp = ireci + 1
 
          ! Only massive bodies in the encounter lists can be inside the recursion (irecp >= 1)
-         call symba_util_pl_at_level(pl, plpl_encounter, pltp_encounter, nbody_system%pl_deep, nbody_system%npl_deep, &
-                                     irecp, plist, m)
-         do i = 1, m
-            pl%levelg(plist(i)) = ireci
-         end do
+         nmax = 2_I8B * plpl_encounter%nenc + pltp_encounter%nenc + nbody_system%npl_deep
+         if (nmax > 0_I8B) then
+            if (min(nmax, int(npl, kind=I8B)) <= int(NSTACK, kind=I8B)) then
+               if (allocated(nbody_system%pl_deep)) then
+                  call symba_util_pl_at_level_buf(pl, plpl_encounter, pltp_encounter, nbody_system%pl_deep, &
+                                                  nbody_system%npl_deep, irecp, plist_s, m)
+               else
+                  call symba_util_pl_at_level_buf(pl, plpl_encounter, pltp_encounter, [0], 0, irecp, plist_s, m)
+               end if
+               do i = 1, m
+                  pl%levelg(plist_s(i)) = ireci
+               end do
+            else
+               call symba_util_pl_at_level(pl, plpl_encounter, pltp_encounter, nbody_system%pl_deep, nbody_system%npl_deep, &
+                                           irecp, plist_h, m)
+               do i = 1, m
+                  pl%levelg(plist_h(i)) = ireci
+               end do
+            end if
+         end if
          ! Only test particles in the pl-tp encounter list can be inside the recursion (irecp >= 1)
          if (ntp > 0) then
             do k = 1_I8B, pltp_encounter%nenc
@@ -138,16 +156,12 @@ contains
                if (tp%levelg(j) == irecp) tp%levelg(j) = ireci
             end do
          end if
-         if (plpl_encounter%nenc > 0) then
-            where(plpl_encounter%level(1:plpl_encounter%nenc) == irecp)
-               plpl_encounter%level(1:plpl_encounter%nenc) = ireci
-            endwhere
-         end if
-         if (pltp_encounter%nenc > 0) then
-            where(pltp_encounter%level(1:pltp_encounter%nenc) == irecp)
-               pltp_encounter%level(1:pltp_encounter%nenc) = ireci
-            endwhere
-         end if
+         do k = 1_I8B, plpl_encounter%nenc
+            if (plpl_encounter%level(k) == irecp) plpl_encounter%level(k) = ireci
+         end do
+         do k = 1_I8B, pltp_encounter%nenc
+            if (pltp_encounter%level(k) == irecp) pltp_encounter%level(k) = ireci
+         end do
 
          nbody_system%irec = ireci
 
@@ -176,10 +190,13 @@ contains
       integer(I4B),               intent(in)    :: ireci
          !! input recursion level
       ! Internals
+      integer(I8B), parameter :: NSTACK = 64_I8B
       integer(I4B) :: j, irecp, nloops
+      integer(I8B) :: nplpl_sub, npltp_sub
       real(DP) :: dtl, dth
-      logical :: lencounter, lplenc, ltpenc
-      integer(I8B), dimension(:), allocatable :: plpl_sub, pltp_sub
+      logical :: lencounter, lplenc, ltpenc, lhas_plpl, lhas_pltp
+      integer(I8B), dimension(NSTACK)         :: plpl_sub_s, pltp_sub_s
+      integer(I8B), dimension(:), allocatable :: plpl_sub_h, pltp_sub_h
       class(symba_pl),        pointer :: pl
       class(symba_tp),        pointer :: tp
       class(symba_list_plpl), pointer :: plpl_encounter
@@ -205,21 +222,51 @@ contains
          end if
          do j = 1, nloops
             ! Evaluate both checks (see symba_step_orbits): each one updates its own encounter list.
-            lplenc = plpl_encounter%encounter_check(param, nbody_system, dtl, irecp)
-            ltpenc = pltp_encounter%encounter_check(param, nbody_system, dtl, irecp)
+            lhas_plpl = (plpl_encounter%nenc > 0_I8B)
+            lhas_pltp = (pltp_encounter%nenc > 0_I8B)
+            lplenc = .false.
+            ltpenc = .false.
+            if (lhas_plpl) lplenc = plpl_encounter%encounter_check(param, nbody_system, dtl, irecp)
+            if (lhas_pltp) ltpenc = pltp_encounter%encounter_check(param, nbody_system, dtl, irecp)
             lencounter = lplenc .or. ltpenc
 
             ! The kicks at this level only involve list entries whose bodies are at this level or deeper, often a
             ! small part of the lists, so those entries are found once here instead of by every kick. A deeper
             ! recursion or a collision can rewrite the lists, so the sublists are rebuilt after either.
-            call symba_step_sublist(plpl_encounter, pl%levelg, pl%levelg, ireci, plpl_sub)
-            call symba_step_sublist(pltp_encounter, pl%levelg, tp%levelg, ireci, pltp_sub)
+            nplpl_sub = 0_I8B
+            if (lhas_plpl) then
+               if (plpl_encounter%nenc <= NSTACK) then
+                  call symba_step_sublist_buf(plpl_encounter, pl%levelg, pl%levelg, ireci, plpl_sub_s, nplpl_sub)
+                  if (nplpl_sub > 0_I8B) then
+                     call plpl_encounter%kick(nbody_system, dth, irecp, 1, plpl_sub_s, nplpl_sub)
+                     if (ireci /= 0) call plpl_encounter%kick(nbody_system, dth, irecp, -1, plpl_sub_s, nplpl_sub)
+                  end if
+               else
+                  call symba_step_sublist(plpl_encounter, pl%levelg, pl%levelg, ireci, plpl_sub_h)
+                  nplpl_sub = size(plpl_sub_h, kind=I8B)
+                  if (nplpl_sub > 0_I8B) then
+                     call plpl_encounter%kick(nbody_system, dth, irecp, 1, plpl_sub_h, nplpl_sub)
+                     if (ireci /= 0) call plpl_encounter%kick(nbody_system, dth, irecp, -1, plpl_sub_h, nplpl_sub)
+                  end if
+               end if
+            end if
 
-            call plpl_encounter%kick(nbody_system, dth, irecp, 1, plpl_sub)
-            call pltp_encounter%kick(nbody_system, dth, irecp, 1, pltp_sub)
-            if (ireci /= 0) then
-               call plpl_encounter%kick(nbody_system, dth, irecp, -1, plpl_sub)
-               call pltp_encounter%kick(nbody_system, dth, irecp, -1, pltp_sub)
+            npltp_sub = 0_I8B
+            if (lhas_pltp) then
+               if (pltp_encounter%nenc <= NSTACK) then
+                  call symba_step_sublist_buf(pltp_encounter, pl%levelg, tp%levelg, ireci, pltp_sub_s, npltp_sub)
+                  if (npltp_sub > 0_I8B) then
+                     call pltp_encounter%kick(nbody_system, dth, irecp, 1, pltp_sub_s, npltp_sub)
+                     if (ireci /= 0) call pltp_encounter%kick(nbody_system, dth, irecp, -1, pltp_sub_s, npltp_sub)
+                  end if
+               else
+                  call symba_step_sublist(pltp_encounter, pl%levelg, tp%levelg, ireci, pltp_sub_h)
+                  npltp_sub = size(pltp_sub_h, kind=I8B)
+                  if (npltp_sub > 0_I8B) then
+                     call pltp_encounter%kick(nbody_system, dth, irecp, 1, pltp_sub_h, npltp_sub)
+                     if (ireci /= 0) call pltp_encounter%kick(nbody_system, dth, irecp, -1, pltp_sub_h, npltp_sub)
+                  end if
+               end if
             end if
 
             if (param%lgr) then
@@ -232,8 +279,28 @@ contains
 
             if (lencounter) then
                call nbody_system%recursive_step(param, t + (j - 1) * dtl, irecp)
-               call symba_step_sublist(plpl_encounter, pl%levelg, pl%levelg, ireci, plpl_sub)
-               call symba_step_sublist(pltp_encounter, pl%levelg, tp%levelg, ireci, pltp_sub)
+               lhas_plpl = (plpl_encounter%nenc > 0_I8B)
+               lhas_pltp = (pltp_encounter%nenc > 0_I8B)
+               if (lhas_plpl) then
+                  if (plpl_encounter%nenc <= NSTACK) then
+                     call symba_step_sublist_buf(plpl_encounter, pl%levelg, pl%levelg, ireci, plpl_sub_s, nplpl_sub)
+                  else
+                     call symba_step_sublist(plpl_encounter, pl%levelg, pl%levelg, ireci, plpl_sub_h)
+                     nplpl_sub = size(plpl_sub_h, kind=I8B)
+                  end if
+               else
+                  nplpl_sub = 0_I8B
+               end if
+               if (lhas_pltp) then
+                  if (pltp_encounter%nenc <= NSTACK) then
+                     call symba_step_sublist_buf(pltp_encounter, pl%levelg, tp%levelg, ireci, pltp_sub_s, npltp_sub)
+                  else
+                     call symba_step_sublist(pltp_encounter, pl%levelg, tp%levelg, ireci, pltp_sub_h)
+                     npltp_sub = size(pltp_sub_h, kind=I8B)
+                  end if
+               else
+                  npltp_sub = 0_I8B
+               end if
             end if
             nbody_system%irec = ireci
 
@@ -242,16 +309,30 @@ contains
                call tp%gr_pos_kick(nbody_system, param, dth)
             end if
 
-            call plpl_encounter%kick(nbody_system, dth, irecp, 1, plpl_sub)
-            call pltp_encounter%kick(nbody_system, dth, irecp, 1, pltp_sub)
-            if (ireci /= 0) then
-               call plpl_encounter%kick(nbody_system, dth, irecp, -1, plpl_sub)
-               call pltp_encounter%kick(nbody_system, dth, irecp, -1, pltp_sub)
+            if (nplpl_sub > 0_I8B) then
+               if (plpl_encounter%nenc <= NSTACK) then
+                  call plpl_encounter%kick(nbody_system, dth, irecp, 1, plpl_sub_s, nplpl_sub)
+                  if (ireci /= 0) call plpl_encounter%kick(nbody_system, dth, irecp, -1, plpl_sub_s, nplpl_sub)
+               else
+                  call plpl_encounter%kick(nbody_system, dth, irecp, 1, plpl_sub_h, nplpl_sub)
+                  if (ireci /= 0) call plpl_encounter%kick(nbody_system, dth, irecp, -1, plpl_sub_h, nplpl_sub)
+               end if
+            end if
+            if (npltp_sub > 0_I8B) then
+               if (pltp_encounter%nenc <= NSTACK) then
+                  call pltp_encounter%kick(nbody_system, dth, irecp, 1, pltp_sub_s, npltp_sub)
+                  if (ireci /= 0) call pltp_encounter%kick(nbody_system, dth, irecp, -1, pltp_sub_s, npltp_sub)
+               else
+                  call pltp_encounter%kick(nbody_system, dth, irecp, 1, pltp_sub_h, npltp_sub)
+                  if (ireci /= 0) call pltp_encounter%kick(nbody_system, dth, irecp, -1, pltp_sub_h, npltp_sub)
+               end if
             end if
 
             if (param%lclose) then
-               call plpl_encounter%collision_check(nbody_system, param, t+j*dtl, dtl, ireci, lplpl_collision)
-               call pltp_encounter%collision_check(nbody_system, param, t+j*dtl, dtl, ireci, lpltp_collision)
+               lplpl_collision = .false.
+               lpltp_collision = .false.
+               if (lhas_plpl) call plpl_encounter%collision_check(nbody_system, param, t+j*dtl, dtl, ireci, lplpl_collision)
+               if (lhas_pltp) call pltp_encounter%collision_check(nbody_system, param, t+j*dtl, dtl, ireci, lpltp_collision)
 
                if (lplpl_collision) call plpl_encounter%resolve_collision(nbody_system, param, t+j*dtl, dtl, ireci)
                if (lpltp_collision) call pltp_encounter%resolve_collision(nbody_system, param, t+j*dtl, dtl, ireci)
@@ -312,8 +393,7 @@ contains
       class(encounter_list),                   intent(in)    :: list
          !! pl-pl or pl-tp encounter list
       integer(I4B), dimension(:), allocatable, intent(in)    :: levelg1
-         !! Recursion levels of the bodies in index1 (massive bodies). Allocatable, as with no test particles the
-         !! level array of the test particles may not be allocated; it is not used then, as the list is empty.
+         !! Recursion levels of the bodies in index1 (massive bodies).
       integer(I4B), dimension(:), allocatable, intent(in)    :: levelg2
          !! Recursion levels of the bodies in index2 (massive bodies or test particles)
       integer(I4B),                            intent(in)    :: ilev
@@ -341,6 +421,26 @@ contains
          if (size(sub, kind=I8B) /= n) deallocate(sub)
       end if
       if (.not. allocated(sub)) allocate(sub(n))
+      call symba_step_sublist_buf(list, levelg1, levelg2, ilev, sub, n)
+
+      return
+   end subroutine symba_step_sublist
+
+
+   subroutine symba_step_sublist_buf(list, levelg1, levelg2, ilev, sub, n)
+      !! author: David A. Minton
+      !!
+      !! Zero-allocation version of symba_step_sublist filling caller buffer `sub` and setting `n`.
+      implicit none
+      class(encounter_list),        intent(in)  :: list
+      integer(I4B), dimension(:),   intent(in)  :: levelg1
+      integer(I4B), dimension(:),   intent(in)  :: levelg2
+      integer(I4B),                 intent(in)  :: ilev
+      integer(I8B), dimension(:),   intent(out) :: sub
+      integer(I8B),                 intent(out) :: n
+      integer(I8B) :: k
+      integer(I4B) :: i, j
+
       n = 0_I8B
       do k = 1_I8B, list%nenc
          if (list%status(k) /= ACTIVE) cycle
@@ -354,7 +454,7 @@ contains
       end do
 
       return
-   end subroutine symba_step_sublist
+   end subroutine symba_step_sublist_buf
 
 
    module subroutine symba_step_reset_system(self, param)
@@ -371,8 +471,11 @@ contains
       class(swiftest_parameters),   intent(in)    :: param
          !! Current run configuration parameters with SyMBA additions
       ! Internals
+      integer(I4B), parameter :: NSMALL = 64
       integer(I4B) :: i
       integer(I8B) :: nenc_old
+      integer(I4B), dimension(NSMALL)         :: idx_s
+      integer(I4B), dimension(:), allocatable :: idx_h
       class(symba_pl), pointer :: pl
       class(symba_tp), pointer :: tp
 
@@ -381,11 +484,25 @@ contains
          nbody_system%npl_deep = 0
          associate(npl => pl%nbody, ntp => tp%nbody)
             nenc_old = nbody_system%plpl_encounter%nenc
-            call nbody_system%plpl_encounter%setup(0_I8B)
-            call nbody_system%plpl_collision%setup(0_I8B)
+            nbody_system%plpl_encounter%nenc = 0_I8B
+            nbody_system%plpl_encounter%lcollision = .false.
+            if (nbody_system%plpl_collision%nenc > 0_I8B) call nbody_system%plpl_collision%setup(0_I8B)
             if (npl > 0) then
                pl%lcollision(1:npl) = .false.
-               call pl%reset_kinship([(i, i=1, npl)])
+               if (npl <= NSMALL) then
+                  do i = 1, npl
+                     idx_s(i) = i
+                  end do
+                  call pl%reset_kinship(idx_s(1:npl))
+                  call symba_util_set_rhill_shell(pl, nbody_system%cb, idx_s(1:npl))
+               else
+                  allocate(idx_h(npl))
+                  do i = 1, npl
+                     idx_h(i) = i
+                  end do
+                  call pl%reset_kinship(idx_h)
+                  call symba_util_set_rhill_shell(pl, nbody_system%cb, idx_h)
+               end if
                pl%nplenc(1:npl) = 0
                pl%ntpenc(1:npl) = 0
                pl%levelg(1:npl) = -1
@@ -395,19 +512,23 @@ contains
                pl%ldiscard(1:npl) = .false.
                pl%lmask(1:npl) = .true.
                pl%dt_shell = param%dt
-               call symba_util_set_rhill_shell(pl, nbody_system%cb, [(i, i=1, npl)])
                call pl%set_renc(0)
 
-               ! This resizes the pl-pl encounter list to be the same size as it was the last step, to decrease the number of
-               ! potential resize operations that have to be one inside the step
-               call nbody_system%plpl_encounter%setup(nenc_old)
-               nbody_system%plpl_encounter%nenc = 0 ! Sets the true number of encounters back to 0 after resizing
-               nbody_system%plpl_encounter%lcollision = .false.
+               if (allocated(nbody_system%plpl_encounter%status)) then
+                  if (nenc_old > 0_I8B) nbody_system%plpl_encounter%status(1:nenc_old) = INACTIVE
+               else if (nenc_old > 0_I8B) then
+                  call nbody_system%plpl_encounter%setup(nenc_old)
+                  nbody_system%plpl_encounter%nenc = 0_I8B
+                  nbody_system%plpl_encounter%lcollision = .false.
+               end if
+            else if (nenc_old > 0_I8B) then
+               call nbody_system%plpl_encounter%setup(0_I8B)
             end if
 
             nenc_old = nbody_system%pltp_encounter%nenc
-            call nbody_system%pltp_encounter%setup(0_I8B)
-            call nbody_system%pltp_collision%setup(0_I8B)
+            nbody_system%pltp_encounter%nenc = 0_I8B
+            nbody_system%pltp_encounter%lcollision = .false.
+            if (nbody_system%pltp_collision%nenc > 0_I8B) call nbody_system%pltp_collision%setup(0_I8B)
             if (ntp > 0) then
                tp%lcollision(1:ntp) = .false.
                tp%nplenc(1:ntp) = 0
@@ -416,18 +537,22 @@ contains
                tp%lmask(1:ntp) = .true.
                tp%ldiscard(1:ntp) = .false.
 
-               ! This resizes the pl-tp encounter list to be the same size as it was the last step, to decrease the number of
-               ! potential resize operations that have to be one inside the step
-               call nbody_system%pltp_encounter%setup(nenc_old)
-               nbody_system%pltp_encounter%nenc = 0 ! Sets the true number of encounters back to 0 after resizing
-               nbody_system%pltp_encounter%lcollision = .false.
+               if (allocated(nbody_system%pltp_encounter%status)) then
+                  if (nenc_old > 0_I8B) nbody_system%pltp_encounter%status(1:nenc_old) = INACTIVE
+               else if (nenc_old > 0_I8B) then
+                  call nbody_system%pltp_encounter%setup(nenc_old)
+                  nbody_system%pltp_encounter%nenc = 0_I8B
+                  nbody_system%pltp_encounter%lcollision = .false.
+               end if
+            else if (nenc_old > 0_I8B) then
+               call nbody_system%pltp_encounter%setup(0_I8B)
             end if
 
-            call nbody_system%pl_adds%setup(0, param)
-            call nbody_system%pl_discards%setup(0, param)
+            if (nbody_system%pl_adds%nbody > 0) call nbody_system%pl_adds%setup(0, param)
+            if (nbody_system%pl_discards%nbody > 0) call nbody_system%pl_discards%setup(0, param)
 
-            tp%lfirst = param%lfirstkick
-            pl%lfirst = param%lfirstkick
+            tp%lfirst = tp%lfirst .or. param%lfirstkick
+            pl%lfirst = pl%lfirst .or. param%lfirstkick
 
          end associate
       end associate

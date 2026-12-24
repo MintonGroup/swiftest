@@ -13,9 +13,10 @@
          !! The most steps to take
       integer(I8B),                       intent(out)   :: ndone
          !! The number of steps taken
-      real(DP), dimension(:),             intent(in)    :: tplrad
-         !! RMVS: of each test particle, the radius of the body it last passed closest to in an encounter, below which
-         !! its pericenter distance discards it (rmvs_discard_tp), or 0 (empty for WHM)
+      logical, dimension(:),              intent(in)    :: tplperi
+         !! RMVS: whether pericenter tracking is active for each test particle (empty for WHM)
+      integer(I4B), dimension(:),         intent(in)    :: tpplperP
+         !! RMVS: index of the body each test particle last passed closest to (empty for WHM)
       ! Internals
       logical, parameter :: LBARY = .false.
          !! The kicks are to heliocentric velocities
@@ -55,9 +56,19 @@
          ! A step that starts afresh (the first of a run or after a restart, or after the bodies changed) takes the Jacobi
          ! coordinates from the heliocentric ones and computes the accelerations at its start (whm_kick_vh_pl)
          lfirst = pl%lfirst
-         if (lfirst) call pl%h2j(cb)
 
          include "../swiftest/swiftest_fast_load.inc"
+         include "../swiftest/swiftest_fast_setup2.inc"
+
+         if (LRMVS .and. (ntp > 0)) then
+            renc(:) = 0.0_DP
+            do j = 1, n
+               renc(j) = RENCSCALE * pl%rhill(j)
+            end do
+            if ((.not. ltide) .and. tp_encounter_raw()) return
+         end if
+
+         if (lfirst) call pl%h2j(cb)
          ! The Jacobi coordinates and masses of the bodies
          do j = 1, NL
             if (j <= n) then
@@ -70,8 +81,6 @@
             vjx(j) = vx(j); vjy(j) = vy(j); vjz(j) = vz(j)
          end do
 
-         include "../swiftest/swiftest_fast_setup2.inc"
-
          ieta(:) = 1.0_DP / eta(:)
          gmeta(:) = gm(:) * ieta(:)
          c2(1) = 0.0_DP
@@ -82,13 +91,6 @@
          if (ntp > 0) then
             call tp_load()
             ltpturn = swiftest_obl_spin_turns(self, param)
-            ! RMVS: the encounter radii (rmvs_step_orbits)
-            renc(:) = 0.0_DP
-            if (LRMVS) then
-               do j = 1, n
-                  renc(j) = RENCSCALE * pl%rhill(j)
-               end do
-            end if
          end if
 
          do k = 1, nmax
@@ -101,9 +103,11 @@
             ! the normal path (rmvs_encounter_check_tp)
             if (LRMVS .and. (ntp > 0)) then
                vsx(:) = vx(:); vsy(:) = vy(:); vsz(:) = vz(:)
-               if (tp_encounter()) then
-                  call undo()
-                  exit
+               if ((k > 1) .or. ltide) then
+                  if (tp_encounter()) then
+                     call undo()
+                     exit
+                  end if
                end if
             end if
 
