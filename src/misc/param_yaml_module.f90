@@ -76,7 +76,7 @@ contains
       character(len=LINEMAX) :: buffer
       character(len=:), allocatable :: text, key, value, section
       integer(I4B) :: unit, iostat, lineno, indent, child_indent
-      logical :: lsection_core
+      logical :: lsection_core, lnested
 
       ierr = 0
       errmsg = ""
@@ -144,7 +144,10 @@ contains
                call fail("entries of a section must all have the same indentation, one level deep")
                exit
             end if
-            if (len(value) == 0 .or. value(1:1) == "{") then
+            ! Fortran may evaluate both operands of .or., so value(1:1) is read only when value has a character
+            lnested = (len(value) == 0)
+            if (.not. lnested) lnested = (value(1:1) == "{")
+            if (lnested) then
                call fail("sections nest only one level deep")
                exit
             end if
