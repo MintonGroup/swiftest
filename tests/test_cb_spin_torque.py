@@ -358,7 +358,9 @@ class TestOrientedCentralBody(unittest.TestCase):
                 kwargs = {"field": "sh", "integrator": integrator, "C22": 1e-3, "S22": 4e-4, "massive": False, "tstop": 0.2}
                 r_spin = _final_rh(_run(d0, **kwargs))
                 r_attitude = _final_rh(_run(d1, attitude=_attitude(TILT), **kwargs))
-                np.testing.assert_allclose(r_attitude, r_spin, rtol=0, atol=1e-12 * np.abs(r_spin).max())
+                # PEFRL's Forest-Ruth sub-kicks around a spinning central body round more often than one kick does
+                tol = 1e-11 if integrator == "tu4" else 1e-12
+                np.testing.assert_allclose(r_attitude, r_spin, rtol=0, atol=tol * np.abs(r_spin).max())
 
     def test_a_field_in_a_turned_body_frame_turns_the_central_body_as_its_principal_frame(self):
         """

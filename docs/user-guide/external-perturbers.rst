@@ -195,6 +195,29 @@ steps start afresh at the restart time: the child takes one shorter step, from t
 restart time to the restart time, and goes on from there. Such a run is not the same as one that kept the old step,
 but a later restart with the new step repeats it bit for bit.
 
+Upgrading a run saved before per-frame step sizes
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Older fixed-step Arrow runs keep the original step and epoch in ``metadata.json``. Before changing the step,
+close the run and upgrade both datasets. From the run directory with the default child directory, use
+
+.. code-block:: bash
+
+   swiftest-migrate --upgrade --dry-run data.swiftest external_perturbers/data.swiftest
+   swiftest-migrate --upgrade data.swiftest external_perturbers/data.swiftest
+
+The upgrade checks the frame times against the original grid before adding ``dt`` and ``tgrid`` to
+``run_state.arrows``. It preserves the saved random number states. If a run already has those columns,
+the step-grid upgrade leaves it alone. Once upgraded, reopen the simulation and specify the new step, for
+example in a run saved at time 0.5 with an original step of 0.004:
+
+.. code-block:: python
+
+   import swiftest
+
+   sim = swiftest.Simulation(simdir=".", read_data=True)
+   sim.run(restart_from=-1, dt=0.003, tstop=1.1, tstep_out=0.099)
+
 Parameters
 ----------
 

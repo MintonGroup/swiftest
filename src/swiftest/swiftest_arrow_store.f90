@@ -236,6 +236,7 @@ contains
       write(iu, '(A)') '  "format": "swiftest-arrow-ipc",'
       write(iu, '(A)') '  "swiftest_version": "' // trim(adjustl(VERSION)) // '",'
       write(iu, '(A)') '  "integrator": "' // param%integrator_label() // '",'
+      if (param%integrator == INT_TU4) write(iu, '(A)') '  "composition": "' // trim(param%composition) // '",'
       write(iu, '(A)') '  "out_type": "' // trim(adjustl(param%out_type)) // '",'
       write(iu, '(A)') '  "out_form": "' // trim(adjustl(param%out_form)) // '",'
       write(iu, '(A,ES25.17E3,A)') '  "MU2KG": ', param%MU2KG, ','

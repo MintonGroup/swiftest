@@ -81,7 +81,7 @@ INTEGRATOR_FORTRAN_NAMES = {
 # "ias15" (IAS15). "ringmoons" and "ringmoons-symba" are aliases of SyMBA with the Ringmoons add-on (RINGMOONS_ALIASES).
 # Integrators registered with swiftest.extensions.register_integrator are accepted as well, wherever an integrator name
 # is.
-IntegratorName = typing.Literal["symba", "rmvs", "whm", "helio", "ringmoons", "ringmoons-symba", "tu4", "ias15"]
+IntegratorName = typing.Literal["symba", "rmvs", "whm", "helio", "ringmoons", "ringmoons-symba", "tu", "tu4", "ias15"]
 INTEGRATOR_NAMES = typing.get_args(IntegratorName)
 
 # The built-in integrators built on SyMBA: they share its GMTINY split, collision models and conservation tracking
