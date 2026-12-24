@@ -22,6 +22,11 @@ module encounter
       !! Below this massive body count, triangular loop is faster than sorting
    integer(I8B), parameter :: DOUBLE_BRUTE_THRESHOLD = 256_I8B
       !! Below this pair count (n1 * n2), triangular loop is faster than broad-phase setup
+   integer(I4B), parameter :: ENC_FLUSH_NFRAMES = 16384
+      !! Buffered encounter snapshots that trigger a write of the encounter history before the next dump. Each snapshot holds
+      !! its own body objects, over 10 kB even for one body, so this bounds the buffer at about 200 MB
+   integer(I4B), parameter :: ENC_FLUSH_NBODIES = 131072
+      !! Bodies buffered in trajectory snapshots that trigger the same write, for snapshots of many bodies
 
    type, abstract :: encounter_list
       integer(I8B)                              :: nenc = 0
@@ -104,6 +109,9 @@ module encounter
          !! Cumulative number of rows written to encounter_pl_states.arrows
       integer(I8B) :: arrow_enc_tp_offset   = 0_I8B
          !! Cumulative number of rows written to encounter_tp_states.arrows
+      logical      :: lflush = .false.
+         !! The buffer may be written before the next dump once it is large (set at the first dump, after a restart has
+         !! trimmed the old output, which would otherwise drop the rows written early)
    contains
       procedure :: dump             => encounter_io_dump
          !! Dumps contents of encounter history to file
