@@ -48,7 +48,7 @@ contains
       integer(I4B) :: i, j, k, ks, ksj, npl, ntp, nplc, ntpc, nkeep, ncoll
       integer(I8B) :: kk
       real(DP) :: rmin, tsave
-      logical :: lcand, lvdotr, lcollision, lcb
+      logical :: lcand, lvdotr, lcollision, lcb, lcbshape
       logical,      dimension(:),   allocatable :: lhit_pl, lhit_tp, lv_plc, lv_tpc
       integer(I4B), dimension(:,:), allocatable :: plc, tpc, idcoll
 
@@ -77,17 +77,24 @@ contains
          lhit_pl(:) = .false.
          lhit_tp(:) = .false.
          if (param%rmin >= 0.0_DP) then
+            ! A central body with a shape in use is hit through its shape, or within rmin (COLLISION_GEOMETRY)
+            lcbshape = (swiftest_shape_index(self, 0) > 0)
             rmin = max(param%rmin, cb%radius)
+            if (lcbshape) rmin = param%rmin
             do i = 1, npl
                if (.not. is_active(pl%status(i), pl%lmask(i))) cycle
                ks = NDIM * (i - 1)
                lhit_pl(i) = hits_cb(pl%rh(:, i), pl%vh(:, i), xs(ks + 1:ks + NDIM), vs(ks + 1:ks + NDIM), &
                                     cb%Gmass + pl%Gmass(i))
+               if (lcbshape .and. (.not. lhit_pl(i))) &
+                  lhit_pl(i) = swiftest_shape_pair_hit(self, 0, cb%Gmass + pl%Gmass(i), pl%rh(:, i), pl%vh(:, i), 0.0_DP, t, dt)
             end do
             do i = 1, ntp
                if (.not. is_active(tp%status(i), tp%lmask(i))) cycle
                ks = NDIM * (npl + i - 1)
                lhit_tp(i) = hits_cb(tp%rh(:, i), tp%vh(:, i), xs(ks + 1:ks + NDIM), vs(ks + 1:ks + NDIM), cb%Gmass)
+               if (lcbshape .and. (.not. lhit_tp(i))) &
+                  lhit_tp(i) = swiftest_shape_pair_hit(self, 0, cb%Gmass, tp%rh(:, i), tp%vh(:, i), 0.0_DP, t, dt)
             end do
             lcb = any(lhit_pl(:)) .or. any(lhit_tp(:))
          end if
@@ -105,7 +112,7 @@ contains
                   ksj = NDIM * (npl + j - 1)
                   call pair_test(pl%rh(:, i) - tp%rh(:, j), pl%vh(:, i) - tp%vh(:, j), &
                                  xs(ks + 1:ks + NDIM) - xs(ksj + 1:ksj + NDIM), vs(ks + 1:ks + NDIM) - vs(ksj + 1:ksj + NDIM), &
-                                 pl%radius(i), lcand, lvdotr)
+                                 reach(i), lcand, lvdotr)
                   if (lcand) call push(tpc, lv_tpc, ntpc, i, j, lvdotr)
                end do
                do j = i + 1, npl
@@ -113,7 +120,7 @@ contains
                   ksj = NDIM * (j - 1)
                   call pair_test(pl%rh(:, i) - pl%rh(:, j), pl%vh(:, i) - pl%vh(:, j), &
                                  xs(ks + 1:ks + NDIM) - xs(ksj + 1:ksj + NDIM), vs(ks + 1:ks + NDIM) - vs(ksj + 1:ksj + NDIM), &
-                                 pl%radius(i) + pl%radius(j), lcand, lvdotr)
+                                 reach(i) + reach(j), lcand, lvdotr)
                   if (.not. lcand) cycle
                   if (left_overlapping(pl%id(i), pl%id(j))) cycle
                   ! Kept by id: the indices change when the discards are removed
@@ -221,6 +228,22 @@ contains
       return
 
    contains
+
+      pure function reach(ipl) result(r)
+         !! author: David A. Minton
+         !!
+         !! How far a massive body reaches, for the candidate pairs: the outer radius of its shape if one is in use
+         !! (COLLISION_GEOMETRY), which the collision check then tests, or else its radius
+         implicit none
+         integer(I4B), intent(in) :: ipl !! Index of the massive body
+         real(DP)                 :: r   !! Its reach
+         integer(I4B) :: ks
+
+         r = self%pl%radius(ipl)
+         ks = swiftest_shape_index(self, ipl)
+         if (ks > 0) r = max(r, self%shapes(ks)%r_out)
+      end function reach
+
 
       pure function is_active(status, lmask) result(lactive)
          !! author: David A. Minton

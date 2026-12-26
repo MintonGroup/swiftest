@@ -39,6 +39,10 @@ SET(STRICT_MATH_FILES
             ${SRC}/rmvs/rmvs_step.f90
             ${SRC}/shgrav/shgrav_accel.f90
             ${SRC}/shgrav/shgrav_pot.f90
+            ${SRC}/body_shape/body_shape_ellipsoid.f90
+            ${SRC}/body_shape/body_shape_mesh.f90
+            ${SRC}/body_shape/body_shape_path.f90
+            ${SRC}/swiftest/swiftest_shape.f90
             ${SRC}/swiftest/swiftest_arrow_store.f90
             ${SRC}/swiftest/swiftest_drift.f90    
             ${SRC}/swiftest/swiftest_gr.f90       
@@ -90,6 +94,7 @@ SET(FAST_MATH_FILES
             ${SRC}/tu4/tu4_module.f90
             ${SRC}/ias15/ias15_module.f90
             ${SRC}/shgrav/shgrav_module.f90
+            ${SRC}/body_shape/body_shape_module.f90
             # ${SRC}/dust/dust_module.f90
             ${SRC}/ringmoons/ringmoons_module.f90
             ${SRC}/collision/collision_check.f90  

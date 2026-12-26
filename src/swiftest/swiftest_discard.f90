@@ -180,6 +180,7 @@ contains
       real(DP)            :: energy, vb2, rb2, rh2, rmin2, rmax2, rmaxu2
       character(len=STRMAX) :: idstr, timestr, message
       logical, allocatable, dimension(:) :: ldiscard
+      logical :: lcbshape
 
       associate(nbody => body%nbody, &
                 cb => nbody_system%cb, &
@@ -189,7 +190,13 @@ contains
                 impactors => nbody_system%collider%impactors, &
                 collision_history => nbody_system%collision_history)
 
-         rmin2 = max(param%rmin * param%rmin, cb%radius * cb%radius)
+         ! A central body with a shape in use is hit through its shape, or within rmin (COLLISION_GEOMETRY)
+         lcbshape = (swiftest_shape_index(nbody_system, 0) > 0)
+         if (lcbshape) then
+            rmin2 = param%rmin * param%rmin
+         else
+            rmin2 = max(param%rmin * param%rmin, cb%radius * cb%radius)
+         end if
          rmax2 = param%rmax**2
          rmaxu2 = param%rmaxu**2
          do i = 1, nbody
@@ -208,7 +215,7 @@ contains
                   call body%info(i)%set_value(status="DISCARDED_RMAX", discard_time=nbody_system%t, discard_rh=body%rh(:, i), &
                                             discard_vh=body%vh(:, i))
                   impactors%regime = REGIME_EJECTED
-               else if ((param%rmin >= 0.0_DP) .and. (rh2 < rmin2)) then
+               else if ((param%rmin >= 0.0_DP) .and. ((rh2 < rmin2) .or. hits_cb_shape(i))) then
                   call swiftest_discard_cb_impact_body(body, nbody_system, param, i)
                   cycle
                else if (param%rmaxu >= 0.0_DP) then
@@ -252,6 +259,22 @@ contains
       end associate
 
       return
+
+   contains
+
+      function hits_cb_shape(ib) result(lhit)
+         !! Whether a body passed through the central body's shape during the step, when that shape is in use
+         !! (COLLISION_GEOMETRY)
+         implicit none
+         integer(I4B), intent(in) :: ib !! Index of the body
+         logical                  :: lhit
+
+         lhit = .false.
+         if (.not. lcbshape) return
+         lhit = swiftest_shape_pair_hit(nbody_system, 0, nbody_system%cb%Gmass, body%rh(:, ib), body%vh(:, ib), 0.0_DP, &
+                                        nbody_system%t, param%dt)
+      end function hits_cb_shape
+
    end subroutine swiftest_discard_cb_body
 
 

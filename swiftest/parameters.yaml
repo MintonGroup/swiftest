@@ -297,6 +297,13 @@ parameters:
     section: collisions
     integrators: [symba, ias15]
     description: How collisions between bodies are resolved
+  - key: COLLISION_GEOMETRY
+    argument: collision_geometry
+    type: choice
+    choices: [SPHERE, ELLIPSOID, SHAPE]
+    default: SPHERE
+    section: collisions
+    description: What stands in for a body in collision detection, its radius, its ellipsoid or its shape model; a body without the one asked for falls back to its ellipsoid, then to its radius
   - key: GMTINY
     swifter: true
     argument: gmtiny
