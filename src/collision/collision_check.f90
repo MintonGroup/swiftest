@@ -165,6 +165,9 @@ contains
             end if
          end do
 
+         ! A pair in which a body has a shape in use is tested against the shape instead (COLLISION_GEOMETRY)
+         if (sys%lshape_collisions) call check_shapes_plpl(lmask, lcollision, rlim_enc)
+
          lany_collision = any(lcollision(1:nenc))
          lany_closest = (param%lenc_save_closest .and. any(self%lclosest(1:nenc)))
 
@@ -205,6 +208,45 @@ contains
          ! Take snapshots of pairs of bodies at close approach (but not collision) if requested
          if (lany_closest) call sys%encounter_history%take_snapshot(param, sys, t, "closest")
       end subroutine run_check_plpl
+
+
+      subroutine check_shapes_plpl(lmask, lcollision, rlim_enc)
+         !! The pairs in which a body has a shape in use: the shape, seen from its body, against the other body as a sphere
+         !! along their path over the step (swiftest_shape_pair_hit). When both have one, the larger shape (by r_out) is
+         !! tested against the smaller body's sphere. That sphere's radius is the pair's collision separation less the
+         !! shaped body's radius, so the symba_pl%collision_radius hook still applies to it.
+         implicit none
+         logical,  dimension(:), intent(in)    :: lmask
+         logical,  dimension(:), intent(inout) :: lcollision
+         real(DP), dimension(:), intent(in)    :: rlim_enc
+         integer(I4B) :: ia, ib, ka, kb
+         real(DP) :: rb
+
+         do k = 1_I8B, nenc
+            if (.not. lmask(k)) cycle
+            i = self%index1(k)
+            j = self%index2(k)
+            ka = swiftest_shape_index(sys, i)
+            kb = swiftest_shape_index(sys, j)
+            if ((ka == 0) .and. (kb == 0)) cycle
+            ia = i
+            ib = j
+            if (ka == 0) then
+               ia = j
+               ib = i
+            else if (kb > 0) then
+               if (sys%shapes(kb)%r_out > sys%shapes(ka)%r_out) then
+                  ia = j
+                  ib = i
+               end if
+            end if
+            rb = max(rlim_enc(k) - sys%pl%radius(ia), 0.0_DP)
+            lcollision(k) = swiftest_shape_pair_hit(sys, ia, sys%pl%Gmass(i) + sys%pl%Gmass(j), &
+                                                    sys%pl%rh(:, ib) - sys%pl%rh(:, ia), sys%pl%vb(:, ib) - sys%pl%vb(:, ia), &
+                                                    rb, t, dt)
+            if (lcollision(k)) self%lclosest(k) = .false.
+         end do
+      end subroutine check_shapes_plpl
 
    end subroutine collision_check_plpl
 
@@ -295,6 +337,20 @@ contains
                                         self%lclosest(k))
             end if
          end do
+
+         ! A massive body with a shape in use is tested by its shape against the test particle as a point
+         ! (COLLISION_GEOMETRY)
+         if (sys%lshape_collisions) then
+            do k = 1_I8B, nenc
+               if (.not. lmask(k)) cycle
+               i = self%index1(k)
+               j = self%index2(k)
+               if (swiftest_shape_index(sys, i) == 0) cycle
+               lcollision(k) = swiftest_shape_pair_hit(sys, i, sys%pl%Gmass(i), sys%tp%rh(:, j) - sys%pl%rh(:, i), &
+                                                       sys%tp%vb(:, j) - sys%pl%vb(:, i), 0.0_DP, t, dt)
+               if (lcollision(k)) self%lclosest(k) = .false.
+            end do
+         end if
 
          lany_collision = any(lcollision(1:nenc))
          lany_closest = (param%lenc_save_closest .and. any(self%lclosest(1:nenc)))

@@ -18,6 +18,8 @@ In this user guide, you will find detailed descriptions and examples that descri
 
 - Understanding the :doc:`Gravitational Harmonics capabilities <gravitational-harmonics>`
 
+- Giving bodies :doc:`Shape models and collision geometry <shape-models>`
+
 - Modeling the :doc:`Yarkovsky effect <Yarkovsky-effect>`
 
 - Modeling :doc:`Radiation pressure and Poynting-Robertson drag <radiation-forces>`
@@ -42,6 +44,7 @@ In this user guide, you will find detailed descriptions and examples that descri
    Using the standalone executable <standalone-executable>
    Parameter reference <parameters>
    Using SHTOOLS to model non-spherical central bodies <gravitational-harmonics>
+   Shape models and collision geometry <shape-models>
    The Yarkovsky effect <Yarkovsky-effect>
    Radiation pressure and Poynting-Robertson drag <radiation-forces>
    Secular spin evolution <spin-evolution>

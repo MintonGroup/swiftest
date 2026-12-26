@@ -69,6 +69,7 @@ swiftest/_version.py
 !src/ringmoons/
 !src/rmvs/
 !src/shgrav/
+!src/body_shape/
 !src/swiftest/
 !src/symba/
 !src/tidews/

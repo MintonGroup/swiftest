@@ -86,6 +86,9 @@ module globals
 
    integer(I4B), parameter :: TIDE_MODEL_CONSTANT_TIME_LAG = 1 !! Integer code of the TIDE_MODEL option CONSTANT_TIME_LAG
    integer(I4B), parameter :: TIDE_MODEL_CONSTANT_Q        = 2 !! Integer code of the TIDE_MODEL option CONSTANT_Q
+   integer(I4B), parameter :: COLLISION_GEOMETRY_SPHERE    = 1 !! Integer code of the COLLISION_GEOMETRY option SPHERE
+   integer(I4B), parameter :: COLLISION_GEOMETRY_ELLIPSOID = 2 !! Integer code of the COLLISION_GEOMETRY option ELLIPSOID
+   integer(I4B), parameter :: COLLISION_GEOMETRY_SHAPE     = 3 !! Integer code of the COLLISION_GEOMETRY option SHAPE
    integer(I4B), parameter :: YARKOVSKY_MODEL_VOKROUHLICKY = 1 !! Integer code of the YARKOVSKY_MODEL option VOKROUHLICKY
    integer(I4B), parameter :: YARKOVSKY_MODEL_VERAS        = 2 !! Integer code of the YARKOVSKY_MODEL option VERAS
    integer(I4B), parameter :: THERMAL_D1    = 1 !! Row of the thermal state: thickness of the surface layer (DU; 0 = not set)

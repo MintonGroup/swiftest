@@ -1395,6 +1395,9 @@ contains
                case ("COLLISION_MODEL")
                   call swiftest_io_toupper(param_value)
                   read(param_value, *) param%collision_model
+               case ("COLLISION_GEOMETRY")
+                  call swiftest_io_toupper(param_value)
+                  param%collision_geometry = trim(param_value)
                case ("GMTINY")
                   read(param_value, *) param%GMTINY
                case ("INTEGRATOR")
@@ -1879,6 +1882,19 @@ contains
             return
          end if
 
+         select case (trim(param%collision_geometry))
+         case ("SPHERE")
+            param%icollision_geometry = COLLISION_GEOMETRY_SPHERE
+         case ("ELLIPSOID")
+            param%icollision_geometry = COLLISION_GEOMETRY_ELLIPSOID
+         case ("SHAPE")
+            param%icollision_geometry = COLLISION_GEOMETRY_SHAPE
+         case default
+            iomsg = "COLLISION_GEOMETRY must be SPHERE, ELLIPSOID or SHAPE, not " // trim(param%collision_geometry)
+            iostat = -1
+            return
+         end select
+
          if (seed_set) then
             call random_seed(put = param%seed)
          else
@@ -2249,6 +2265,8 @@ contains
                                                         .or. param%lringmoons_conversions)) &
             call io_param_writer_one("MIN_GMFRAG", param%min_GMfrag, unit)
          if (lall .or. lcollide) call io_param_writer_one("COLLISION_MODEL", param%collision_model, unit)
+         if (lall .or. (param%collision_geometry /= "SPHERE")) &
+            call io_param_writer_one("COLLISION_GEOMETRY", param%collision_geometry, unit)
          if (((param%collision_model == "BOUNCE") .or. (param%collision_model == "FRAGGLE")) .and. (lall .or. lcollide)) then
             call io_param_writer_one("COEFFICIENT_OF_RESTITUTION", param%restitution, unit)
          end if
@@ -2644,6 +2662,8 @@ contains
 
       ! The inertia tensors of the bodies with an attitude and a field are those their fields give (#291)
       call swiftest_figure_setup(self, param)
+      ! The shapes that stand in for the bodies in collision detection (COLLISION_GEOMETRY)
+      call swiftest_shape_setup(self, param)
       param%lnon_spherical_cb = (self%cb%j2rp2 /= 0.0_DP) .or. (self%cb%j4rp4 /= 0.0_DP) .or. allocated(self%cb%c_lm)
       if (.not.param%lnon_spherical_cb) then
          if (allocated(self%pl%aobl)) deallocate(self%pl%aobl)

@@ -326,6 +326,7 @@ BODY_ARGUMENT_UNITS: Mapping[str, str] = {
     "rot": "deg / TU",
     "rotation_period": "TU",
     "surface_flux": "MU / TU**3",
+    "semi_axes": "DU",
 }
 
 

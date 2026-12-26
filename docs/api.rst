@@ -102,6 +102,16 @@ Gravitional Harmonics Functions
     shgrav.clm_from_ellipsoid
     shgrav.clm_from_relief
 
+Shape Models
+============
+
+.. autosummary::
+    :toctree: generated/
+
+    shape.load_shape
+    shape.ShapeModel
+    shape.BodyShape
+
 Rheology Functions
 ==================
 

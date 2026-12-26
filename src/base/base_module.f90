@@ -156,6 +156,11 @@ module base
          !! Include semi-interacting massive bodies
       character(STRMAX) :: collision_model      = "FRAGGLE"
          !! The Coll
+      character(NAMELEN):: collision_geometry   = "SPHERE"
+         !! What stands in for a body in collision detection: SPHERE (its radius), ELLIPSOID (its ellipsoid) or SHAPE
+         !! (its shape model). A body without the one asked for falls back to its ellipsoid, then to its radius.
+      integer(I4B)      :: icollision_geometry  = COLLISION_GEOMETRY_SPHERE
+         !! Integer code of collision_geometry, set by the parameter reader
       character(STRMAX) :: encounter_save       = "NONE"
          !! Indicate if and how encounter data should be saved
       logical           :: lenc_save_trajectory = .false.

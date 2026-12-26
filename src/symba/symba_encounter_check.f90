@@ -191,6 +191,23 @@ contains
             end if
          end do
 
+         ! A pair in which a body has a shape in use overlaps only when the other body's sphere is inside the shape's inner
+         ! sphere: within the sum of the radii, the shape may still be clear of it (COLLISION_GEOMETRY)
+         if (nbody_system%lshape_collisions) then
+            do lidx = 1_I8B, nenc_enc
+               if (lencounter(lidx)) cycle
+               k = eidx(lidx)
+               i = self%index1(k)
+               j = self%index2(k)
+               if ((swiftest_shape_index(nbody_system, i) == 0) .and. (swiftest_shape_index(nbody_system, j) == 0)) cycle
+               dx = pl%rh(1, j) - pl%rh(1, i); dy = pl%rh(2, j) - pl%rh(2, i); dz = pl%rh(3, j) - pl%rh(3, i)
+               dvx = pl%vb(1, j) - pl%vb(1, i); dvy = pl%vb(2, j) - pl%vb(2, i); dvz = pl%vb(3, j) - pl%vb(3, i)
+               rcrit12 = (pl%shell_radius(i) + pl%shell_radius(j)) * rshell_irec
+               call encounter_check_one(dx, dy, dz, dvx, dvy, dvz, rcrit12, dt, lencounter(lidx), self%lvdotr(k))
+               if (lencounter(lidx)) lencounter(lidx) = (dx**2 + dy**2 + dz**2) > shape_overlap(i, j)**2
+            end do
+         end if
+
          nkeep = 0_I8B
          do lidx = 1_I8B, nenc_enc
             if (.not. lencounter(lidx)) cycle
@@ -206,6 +223,30 @@ contains
          end do
          lany_encounter = (nkeep > 0_I8B)
       end subroutine check_list_plpl
+
+
+      function shape_overlap(i, j) result(rlim)
+         !! Separation within which a pair with a shape in use surely overlaps: the inner radius of the larger shape plus the
+         !! other body's share of the collision separation
+         implicit none
+         integer(I4B), intent(in) :: i, j
+         real(DP)                 :: rlim
+         integer(I4B) :: ki, kj, ia
+
+         ki = swiftest_shape_index(nbody_system, i)
+         kj = swiftest_shape_index(nbody_system, j)
+         ia = i
+         if (ki == 0) then
+            ia = j
+            ki = kj
+         else if (kj > 0) then
+            if (nbody_system%shapes(kj)%r_out > nbody_system%shapes(ki)%r_out) then
+               ia = j
+               ki = kj
+            end if
+         end if
+         rlim = nbody_system%shapes(ki)%r_in + max(pl%collision_radius(i, j) - pl%radius(ia), 0.0_DP)
+      end function shape_overlap
 
    end function symba_encounter_check_list_plpl
 
