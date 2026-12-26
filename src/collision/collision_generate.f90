@@ -263,13 +263,24 @@ contains
       !! hyperbola, and its pericenter is the incoming one turned by the predicted shift in the direction of motion, in the
       !! plane of the incoming orbit (as in collresolve_resolve_c2019). The bodies are placed on the outgoing branch where they
       !! just separate, keeping their center of mass and its velocity. The change in the angular momentum of the relative
-      !! orbit is given to the spins of the two bodies as a common change in angular velocity. The energy lost is recorded
-      !! in Qloss.
+      !! orbit goes into the spins of the two bodies. In a graze they exchange it through equal and opposite tangential forces
+      !! where they touch, whose lever arms are their radii, so each takes the share of it that its radius is of the sum of
+      !! the radii. The runner, with the smaller moment of inertia, is spun up much faster than the target, as in SPH
+      !! simulations of hit and runs (Asphaug et al. 2006; Asphaug 2010; Emsenhuber & Asphaug 2019). A body that this would
+      !! spin past the spin limit is spun up to it, and the rest goes to the other body. If that costs more energy than the
+      !! orbit gives up, the angular momentum is shared as a common change in angular velocity, the split that costs the
+      !! least energy. The energy lost is recorded in Qloss.
       !!
       !! References:
+      !!    Asphaug, E., 2010. Similar-sized collisions and the diversity of planets. Chemie der Erde 70, 199-219.
+      !!       https://doi.org/10.1016/j.chemer.2010.01.004
+      !!    Asphaug, E., Agnor, C.B., Williams, Q., 2006. Hit-and-run planetary collisions. Nature 439, 155-160.
+      !!       https://doi.org/10.1038/nature04311
       !!    Cambioni, S., Asphaug, E., Emsenhuber, A., Gabriel, T.S.J., Furfaro, R., Schwartz, S.R., 2019. Realistic On-the-fly
       !!       Outcomes of Planetary Collisions: Machine Learning Applied to Simulations of Giant Impacts. ApJ 875, 40.
       !!       https://doi.org/10.3847/1538-4357/ab0e8a
+      !!    Emsenhuber, A., Asphaug, E., 2019. Fate of the Runner in Hit-and-run Collisions. ApJ 875, 95.
+      !!       https://doi.org/10.3847/1538-4357/ab0c1d
       implicit none
       ! Arguments
       class(collision_basic),       intent(inout) :: collider
@@ -283,12 +294,13 @@ contains
       ! Internals
       real(DP), parameter :: DREL = 1.01_DP
          !! Separation at which the bodies are placed, in units of the sum of their radii
-      integer(I4B) :: k
+      integer(I4B) :: k, isplit
       integer(I4B), dimension(2) :: j
       real(DP), dimension(2) :: mass, Gmass, radius, inertia
-      real(DP), dimension(NDIM) :: rcom, vcom, dr, dv, h, h_unit, ecc, maj, q, rrel, vrel, dL, domega, rcm_t, vcm_t
-      real(DP), dimension(NDIM, 2) :: rb, vb, rot
-      real(DP) :: mtot, mu_red, GM, rsep, E_orb, b_orb, p, e_af, cf, sf, vscale, srot, crot, E_before, E_after
+      real(DP), dimension(NDIM) :: rcom, vcom, dr, dv, h, h_unit, ecc, maj, q, rrel, vrel, dL, rcm_t, vcm_t
+      real(DP), dimension(NDIM, 2) :: rb, vb, rot, domega
+      real(DP) :: mtot, mu_red, GM, rsep, E_orb, b_orb, p, e_af, cf, sf, vscale, srot, crot, E_before, E_after, wmax
+      logical :: lsplit
 
       lorbit = .false.
       associate(impactors => collider%impactors, pl => nbody_system%pl, cb => nbody_system%cb)
@@ -345,22 +357,31 @@ contains
          vscale = sqrt(GM / (rsep * p))
          vrel(:) = vscale * (-sf * maj(:) + (e_af + cf) * q(:))
 
-         ! The change in the angular momentum of the relative orbit goes into the spins
+         ! The change in the angular momentum of the relative orbit goes into the spins: first split by the lever arms of the
+         ! contact forces, then, if that costs more energy than the orbit gives up, as a common change in angular velocity
          dL(:) = mu_red * ((dr(:) .cross. dv(:)) - (rrel(:) .cross. vrel(:)))
-         domega(:) = dL(:) / sum(inertia(:))
-         reason = "the spins would pass the spin limit"
-         do k = 1, 2
-            if (.mag. (rot(:, k) + domega(:)) * RAD2DEG > collider%max_rot) return
-         end do
-
-         ! Energy of the relative motion and the spins, before and after
+         wmax = collider%max_rot * DEG2RAD
          E_before = 0.5_DP * mu_red * dot_product(dv, dv) - Gmass(1) * mass(2) / .mag. dr(:) &
                   + 0.5_DP * sum(inertia(:) * [dot_product(rot(:, 1), rot(:, 1)), dot_product(rot(:, 2), rot(:, 2))])
-         E_after = 0.5_DP * mu_red * dot_product(vrel, vrel) - Gmass(1) * mass(2) / .mag. rrel(:) &
-                 + 0.5_DP * sum(inertia(:) * [dot_product(rot(:, 1) + domega(:), rot(:, 1) + domega(:)), &
-                                              dot_product(rot(:, 2) + domega(:), rot(:, 2) + domega(:))])
-         reason = "the predicted orbit would gain energy"
-         if (E_after > E_before) return
+         lsplit = .false.
+         do isplit = 1, 2
+            if (isplit == 1) then
+               call split_by_lever_arms(domega)
+            else
+               domega(:, 1) = dL(:) / sum(inertia(:))
+               domega(:, 2) = domega(:, 1)
+            end if
+            reason = "the spins would pass the spin limit"
+            if (any([(.mag. (rot(:, k) + domega(:, k)) > wmax * (1.0_DP + 10 * epsilon(1.0_DP)), k = 1, 2)])) cycle
+            E_after = 0.5_DP * mu_red * dot_product(vrel, vrel) - Gmass(1) * mass(2) / .mag. rrel(:) &
+                    + 0.5_DP * sum(inertia(:) * [dot_product(rot(:, 1) + domega(:, 1), rot(:, 1) + domega(:, 1)), &
+                                                 dot_product(rot(:, 2) + domega(:, 2), rot(:, 2) + domega(:, 2))])
+            reason = "the predicted orbit would gain energy"
+            if (E_after > E_before) cycle
+            lsplit = .true.
+            exit
+         end do
+         if (.not. lsplit) return
 
          do k = 1, 2
             if (k == 1) then
@@ -375,13 +396,53 @@ contains
             pl%rh(:, j(k)) = rcm_t(:) - cb%rb(:)
             pl%vb(:, j(k)) = vcm_t(:)
             pl%vh(:, j(k)) = vcm_t(:) - cb%vb(:)
-            pl%rot(:, j(k)) = (rot(:, k) + domega(:)) * RAD2DEG
+            pl%rot(:, j(k)) = (rot(:, k) + domega(:, k)) * RAD2DEG
          end do
          impactors%Qloss = E_before - E_after
          lorbit = .true.
       end associate
 
       return
+
+   contains
+
+      subroutine split_by_lever_arms(domega)
+         !! author: David A. Minton
+         !!
+         !! Changes in angular velocity that give each body the share of dL that its radius is of the sum of the radii. A body
+         !! that this would spin past the spin limit is spun up to it, and the rest of its share goes to the other body.
+         implicit none
+         real(DP), dimension(NDIM, 2), intent(out) :: domega
+            !! Changes in the angular velocities of the two bodies
+         integer(I4B) :: k, o
+         real(DP) :: a_d, d2, a2, s
+         real(DP), dimension(2) :: share
+
+         share(:) = radius(:) / rsep
+         do k = 1, 2
+            o = 3 - k
+            domega(:, k) = share(k) * dL(:) / inertia(k)
+            if (.mag. (rot(:, k) + domega(:, k)) <= wmax) cycle
+            ! The fraction s of the body's share that brings it to the spin limit: |rot + s domega| = wmax
+            a_d = dot_product(rot(:, k), domega(:, k))
+            d2 = dot_product(domega(:, k), domega(:, k))
+            a2 = dot_product(rot(:, k), rot(:, k))
+            if (a2 >= wmax**2) then
+               s = 0.0_DP
+            else
+               s = (-a_d + sqrt(max(a_d**2 - d2 * (a2 - wmax**2), 0.0_DP))) / d2
+               s = min(max(s, 0.0_DP), 1.0_DP)
+            end if
+            domega(:, k) = s * domega(:, k)
+            share(o) = share(o) + (1.0_DP - s) * share(k)
+            share(k) = s * share(k)
+         end do
+         ! The share of the first body may have grown after its change was set
+         domega(:, 1) = share(1) * dL(:) / inertia(1)
+
+         return
+      end subroutine split_by_lever_arms
+
    end subroutine collision_generate_hitandrun_orbit
 
 

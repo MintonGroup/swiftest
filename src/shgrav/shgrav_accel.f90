@@ -229,16 +229,21 @@ contains
    end subroutine shgrav_plmbar
 
 
-   pure subroutine shgrav_g_batch(nb, GMcb, r_0, cpc, spc, rl, c_lm, l_max, nlm, f1, f2, sqr, rn, p, pd, cm, sm, g)
+   pure subroutine shgrav_g_batch(nb, GMcb, r_0, cpc, spc, rl, c_lm, l_max, nlm, f1, f2, sqr, rn, env, lpot, p, pd, cm, &
+                                  sm, g, u)
       !! author: Kaustub P. Anand and David A. Minton
       !!
       !! Acceleration from the spherical harmonic terms (degree 1 and up) at nb points at once (one per SIMD lane), in the
       !! central body's frame. The angles come from the position's components, cos and sin of m * phi from the angle-sum
       !! recurrence, and r_0**l / r**l from a running product, so a point costs one Legendre recurrence and no trigonometric
-      !! functions. The sum at a point stops at the first degree l with (r_0 / r)**l below the machine epsilon: the
-      !! coefficients are below 1 when they are normalized, so those terms are below the rounding of the monopole, and a
-      !! distant point costs only a few degrees. The points share the recurrence up to the largest of their degrees; a point's
-      !! terms above its own degree are added as zeros, so each point gets the same sum, to the bit, as on its own.
+      !! functions. The sum at a point stops at the first degree l from which all of the terms together are below the
+      !! machine epsilon times the monopole: with q = r_0 / r < 1, they are below env(l) * q**l / (1 - q) times it (see
+      !! shgrav_envelope), which takes the size of the coefficients into account, so the cut is right for a body whose
+      !! coefficients grow with the degree (an elongated body with r_0 its mean radius) and comes early for one with small
+      !! coefficients. Inside r_0 every degree is summed. The points share the recurrence up to the largest of their degrees;
+      !! a point's terms above its own degree are added as zeros, so each point gets the same sum, to the bit, as on its own.
+      !! With lpot, also returns the potential energy per unit mass of the same terms, so that the acceleration is minus its
+      !! gradient.
       implicit none
       integer(I4B), intent(in) :: nb
          !! Number of points (at most NLANE)
@@ -254,18 +259,25 @@ contains
          !! Largest degree, and (l_max + 1) * (l_max + 2) / 2
       real(DP), dimension(:), intent(in) :: f1, f2, sqr, rn
          !! Tables from shgrav_tables
+      real(DP), dimension(:), intent(in) :: env
+         !! Bounds on the terms of each degree and above, relative to the monopole (l_max; see shgrav_envelope)
+      logical, intent(in) :: lpot
+         !! Whether to compute the potential too
       real(DP), dimension(NLANE, nlm), intent(out) :: p, pd
          !! Work space for the Legendre functions
       real(DP), dimension(NLANE, 0:l_max), intent(out) :: cm, sm
          !! Work space for cos and sin of m * phi
       real(DP), dimension(NLANE, NDIM), intent(out) :: g
          !! Accelerations in the central body's frame
+      real(DP), dimension(NLANE), intent(out) :: u
+         !! Potential energies per unit mass, if lpot
       real(DP), dimension(NLANE) :: rho, r_mag, cos_theta, sin_theta, cphi, sphi, cpb, spb, z, q, r_fac
       integer(I4B), dimension(NLANE) :: l_top
       real(DP) :: plm, plm1, ccss, cssc, fac1, fac2, c, s, ql, rf
       integer(I4B) :: i, l, m, k, l_all
 
       g(1:nb, :) = 0.0_DP
+      u(1:nb) = 0.0_DP
       do i = 1, nb
          rho(i) = sqrt(rl(i, 1)**2 + rl(i, 2)**2)
          r_mag(i) = sqrt(rho(i)**2 + rl(i, 3)**2)
@@ -282,12 +294,15 @@ contains
       end do
       ! The degrees that are above the rounding of the monopole at each point
       do i = 1, nb
-         l_top(i) = 0
+         l_top(i) = l_max
+         if (q(i) >= 1.0_DP) cycle
          ql = 1.0_DP
          do l = 1, l_max
             ql = ql * q(i)
-            if (ql < epsilon(1.0_DP)) exit
-            l_top(i) = l
+            if (env(l) * ql < epsilon(1.0_DP) * (1.0_DP - q(i))) then
+               l_top(i) = l - 1
+               exit
+            end if
          end do
       end do
       l_all = maxval(l_top(1:nb))
@@ -328,33 +343,93 @@ contains
             if (abs(c) < epsilon(0.0_DP) .and. abs(s) < epsilon(0.0_DP)) cycle
 
             k = l * (l + 1) / 2 + m + 1
-            do i = 1, nb
-               plm = p(i, k)
-               ccss = c * cm(i, m) + s * sm(i, m)    ! C_lm * cos(m * phi_bar) + S_lm * sin(m * phi_bar)
-               cssc = -c * sm(i, m) + s * cm(i, m)   ! - C_lm * sin(m * phi_bar) + S_lm * cos(m * phi_bar), d/dphi / m
-               if (m < l) then
-                  plm1 = p(i, k+1) * rn(k)           ! p_l,m+1, renormalized to the norm of p_l,m
-               else
-                  plm1 = 0.0_DP
-               end if
+            ! Two versions of the loop, so that the acceleration alone costs no more for the potential
+            if (lpot) then
+               do i = 1, nb
+                  plm = p(i, k)
+                  ccss = c * cm(i, m) + s * sm(i, m)    ! C_lm * cos(m * phi_bar) + S_lm * sin(m * phi_bar)
+                  cssc = -c * sm(i, m) + s * cm(i, m)   ! - C_lm * sin(m * phi_bar) + S_lm * cos(m * phi_bar), d/dphi / m
+                  if (m < l) then
+                     plm1 = p(i, k+1) * rn(k)           ! p_l,m+1, renormalized to the norm of p_l,m
+                  else
+                     plm1 = 0.0_DP
+                  end if
 
-               fac1 = m * pd(i, k)                   ! m * p_l,m / sin(theta), which stays finite on the pole for m = 1
-               fac2 = plm * (l + m + 1) * sin_theta(i) + plm1 * cos_theta(i)
+                  fac1 = m * pd(i, k)                   ! m * p_l,m / sin(theta), which stays finite on the pole for m = 1
+                  fac2 = plm * (l + m + 1) * sin_theta(i) + plm1 * cos_theta(i)
 
-               ! Zero beyond the point's own degrees
-               rf = merge(r_fac(i), 0.0_DP, l <= l_top(i))
-               g(i, 1) = g(i, 1) + rf * (cssc * fac1 * sphi(i) + ccss * (fac2 - fac1) * cphi(i))
-               g(i, 2) = g(i, 2) + rf * (-cssc * fac1 * cphi(i) + ccss * (fac2 - fac1) * sphi(i))
-               g(i, 3) = g(i, 3) + rf * ccss * (plm * (l + m + 1) * cos_theta(i) - plm1 * sin_theta(i))
-            end do
+                  ! Zero beyond the point's own degrees
+                  rf = merge(r_fac(i), 0.0_DP, l <= l_top(i))
+                  g(i, 1) = g(i, 1) + rf * (cssc * fac1 * sphi(i) + ccss * (fac2 - fac1) * cphi(i))
+                  g(i, 2) = g(i, 2) + rf * (-cssc * fac1 * cphi(i) + ccss * (fac2 - fac1) * sphi(i))
+                  g(i, 3) = g(i, 3) + rf * ccss * (plm * (l + m + 1) * cos_theta(i) - plm1 * sin_theta(i))
+                  ! The potential over r_mag
+                  u(i) = u(i) + rf * plm * ccss
+               end do
+            else
+               do i = 1, nb
+                  plm = p(i, k)
+                  ccss = c * cm(i, m) + s * sm(i, m)    ! C_lm * cos(m * phi_bar) + S_lm * sin(m * phi_bar)
+                  cssc = -c * sm(i, m) + s * cm(i, m)   ! - C_lm * sin(m * phi_bar) + S_lm * cos(m * phi_bar), d/dphi / m
+                  if (m < l) then
+                     plm1 = p(i, k+1) * rn(k)           ! p_l,m+1, renormalized to the norm of p_l,m
+                  else
+                     plm1 = 0.0_DP
+                  end if
+
+                  fac1 = m * pd(i, k)                   ! m * p_l,m / sin(theta), which stays finite on the pole for m = 1
+                  fac2 = plm * (l + m + 1) * sin_theta(i) + plm1 * cos_theta(i)
+
+                  ! Zero beyond the point's own degrees
+                  rf = merge(r_fac(i), 0.0_DP, l <= l_top(i))
+                  g(i, 1) = g(i, 1) + rf * (cssc * fac1 * sphi(i) + ccss * (fac2 - fac1) * cphi(i))
+                  g(i, 2) = g(i, 2) + rf * (-cssc * fac1 * cphi(i) + ccss * (fac2 - fac1) * sphi(i))
+                  g(i, 3) = g(i, 3) + rf * ccss * (plm * (l + m + 1) * cos_theta(i) - plm1 * sin_theta(i))
+               end do
+            end if
          end do
       end do
+      if (lpot) then
+         do i = 1, nb
+            u(i) = u(i) * r_mag(i)  ! -GMcb * r_0**l / r_mag**(l + 1) * p_l,m * (C_lm cos + S_lm sin)
+         end do
+      end if
 
       return
    end subroutine shgrav_g_batch
 
 
-   module subroutine shgrav_acc_points(GMcb, r_0, phase, rot, c_lm, r, acc, lmask)
+   pure subroutine shgrav_envelope(c_lm, l_max, env)
+      !! author: David A. Minton
+      !!
+      !! Bounds on the acceleration of the terms of each degree and above, relative to the monopole's GMcb / r**2, for
+      !! q = r_0 / r < 1: the degree l terms are at most (2l + 1) sqrt(l + 1) sigma_l q**l times it, where sigma_l is the
+      !! root sum of squares of their coefficients. With 4-pi normalization the squares of the harmonics of a degree sum to
+      !! 2l + 1 everywhere, which bounds the potential of the terms by sqrt(2l + 1) sigma_l q**l GMcb / r, and their
+      !! gradient's radial part by (l + 1) and its other part by sqrt(l (l + 1)) times that over r. env(l) is the largest of
+      !! these factors from degree l up, so that the terms from degree l up are below env(l) * q**l / (1 - q) times the
+      !! monopole, however the sizes of the coefficients vary with the degree (the odd terms of a symmetric body vanish).
+      implicit none
+      real(DP), dimension(:,:,:), intent(in) :: c_lm
+         !! Spherical harmonic coefficients
+      integer(I4B), intent(in) :: l_max
+         !! Largest degree
+      real(DP), dimension(:), intent(out) :: env
+         !! The bounds (l_max)
+      integer(I4B) :: l
+
+      do l = 1, l_max
+         env(l) = (2 * l + 1) * sqrt((l + 1) * (sum(c_lm(1:l+1, l+1, 1)**2) + sum(c_lm(1:l+1, l+1, 2)**2)))
+      end do
+      do l = l_max - 1, 1, -1
+         env(l) = max(env(l), env(l + 1))
+      end do
+
+      return
+   end subroutine shgrav_envelope
+
+
+   module subroutine shgrav_acc_points(GMcb, r_0, phase, rot, c_lm, r, acc, lmask, pot)
       !! author: David A. Minton
       !!
       !! Acceleration from the spherical harmonic terms (degree 1 and up) of the central body's field at a set of points.
@@ -362,7 +437,9 @@ contains
       !! field of the same or a lower degree. The points are taken NLANE at a time, one per SIMD lane, and the batches are
       !! spread over the OpenMP threads when there are enough of them. With one thread, as for the few points of a small
       !! system, it enters no parallel region, whose team costs as much as the field at a point or two, and it keeps its
-      !! work space between calls unless it is called from within a parallel region.
+      !! work space between calls unless it is called from within a parallel region. With pot, also returns the potential
+      !! energy per unit mass of the same terms, from the same recurrence, so that the acceleration is minus its gradient
+      !! (as for shgrav_pot_one, but with the same degrees as the acceleration).
       use omp_tuning, only: omp_tuning_nthreads
       !$ use omp_lib, only: omp_in_parallel
       implicit none
@@ -380,6 +457,8 @@ contains
          !! Accelerations (NDIM, n); left alone at masked points
       logical, dimension(:), intent(in), optional :: lmask
          !! The points to compute (default: all)
+      real(DP), dimension(:), intent(inout), optional :: pot
+         !! Potential energies per unit mass of the degree 1 and up terms (n); left alone at masked points
       ! Internals
       integer(I4B) :: j, n, na, nbatch, l_max, nlm, nth
       real(DP) :: cpc, spc
@@ -391,11 +470,13 @@ contains
       integer(I4B), dimension(:), allocatable, save :: idx_saved
       real(DP), dimension(:,:), allocatable, save :: p_saved, pd_saved, cm_saved, sm_saved
       logical :: lsaved
+      real(DP), dimension(size(c_lm, 2) - 1) :: env
 
       n = size(r, 2)
       if (n == 0) return
       l_max = size(c_lm, 2) - 1
       nlm = (l_max + 1) * (l_max + 2) / 2
+      call shgrav_envelope(c_lm, l_max, env)
       lsaved = .true.
       !$ lsaved = .not. omp_in_parallel()
       if (lsaved) then
@@ -467,6 +548,7 @@ contains
          real(DP),     dimension(NLANE, 0:l_max),  intent(inout) :: cmw, smw !! Work space for the longitude terms
          integer(I4B) :: i, k, ib, nb
          real(DP), dimension(NLANE, NDIM) :: rl, g
+         real(DP), dimension(NLANE) :: u
 
          !$omp do schedule(static)
          do ib = 1, nbatch
@@ -475,13 +557,18 @@ contains
                k = ix((ib - 1) * NLANE + i)
                rl(i, :) = E(:, 1) * r(1, k) + E(:, 2) * r(2, k) + E(:, 3) * r(3, k)
             end do
-            call shgrav_g_batch(nb, GMcb, r_0, cpc, spc, rl, c_lm, l_max, nlm, tab%f1, tab%f2, tab%sqr, tab%rn, pw, pdw, &
-                                cmw, smw, g)
+            call shgrav_g_batch(nb, GMcb, r_0, cpc, spc, rl, c_lm, l_max, nlm, tab%f1, tab%f2, tab%sqr, tab%rn, env, &
+                                present(pot), pw, pdw, cmw, smw, g, u)
             do i = 1, nb
                k = ix((ib - 1) * NLANE + i)
                ! Back to the reference frame with the transpose of E
                acc(1:NDIM, k) = E(1, :) * g(i, 1) + E(2, :) * g(i, 2) + E(3, :) * g(i, 3)
             end do
+            if (present(pot)) then
+               do i = 1, nb
+                  pot(ix((ib - 1) * NLANE + i)) = u(i)
+               end do
+            end if
          end do
          !$omp end do
       end subroutine batches
