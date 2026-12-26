@@ -376,9 +376,13 @@ contains
       !!   cannot pay for it.
       !! - The momentum p is the one that makes the energy lost Qloss. It is less than the projectile's momentum p0, so the
       !!   orbital angular momentum falls short of the projectile's by (p0 - p) b0, where b0 is the projectile's lever arm
-      !!   about the target. As in a grazing impact, the target takes this up as spin, up to the spin limit. Any remainder
-      !!   moves the arm's line away from the target, in the plane of the encounter, which lengthens its lever arm. Spinning
-      !!   up the target costs energy, so if no solution is found that way, the line alone carries the remainder.
+      !!   about the target. As in a grazing impact, the target and the runner take this up as spin. They exchange it through
+      !!   equal and opposite tangential forces where they touch, whose lever arms are the radii of the target and the
+      !!   projectile, so the runner takes the share of it that the projectile's radius is of the sum of the radii, and the
+      !!   target the rest, each up to the spin limit (what the runner cannot take goes to the target). The runner, with the
+      !!   smaller moment of inertia, is spun up much faster, as in SPH simulations. Any remainder moves the arm's line away
+      !!   from the target, in the plane of the encounter, which lengthens its lever arm. Spinning up the bodies costs energy,
+      !!   so if no solution is found that way, the line alone carries the remainder.
       !! - The target keeps its own spin angular momentum besides, and the projectile's fragments share its spin angular
       !!   momentum, spinning at a common rate. What the spin limits leave is removed as a small rigid rotation of the
       !!   fragments.
@@ -422,9 +426,9 @@ contains
       integer(I4B), dimension(:), allocatable :: ind, order
       real(DP), dimension(:), allocatable :: key, s, ds
       real(DP), dimension(:,:), allocatable :: offset
-      real(DP), dimension(NDIM) :: uhat, nhat, e1, e2, coef_a, coef_b, Lspin, rot_common, r21, rot1_keep, Lhat, rot1
-      real(DP) :: mproj, smean, Sms, Smss, phi, rho, I1new, Itot, vesc_proj, p0, p, pnew, b0, lambda, g, Kfac, Eother, Etarget
-      real(DP) :: dLspin, g0
+      real(DP), dimension(NDIM) :: uhat, nhat, e1, e2, coef_a, coef_b, Lspin, rot_common, r21, rot1_keep, Lhat
+      real(DP) :: mproj, smean, Sms, Smss, phi, rho, I1new, I2new, Itot, vesc_proj, p0, p, pnew, b0, lambda, g, Kfac, Eother
+      real(DP) :: Etarget, g0, share_runner
       logical :: lsolved, lspinup
       character(len=STRMAX) :: message
 
@@ -493,6 +497,8 @@ contains
             fragments%rot(:, i) = rot_common(:)
          end do
          fragments%rotmag(:) = .mag.fragments%rot(:,:)
+         I2new = fragments%mass(2) * fragments%Ip(3, 2) * fragments%radius(2)**2
+         share_runner = impactors%radius(2) / (impactors%radius(1) + impactors%radius(2))
 
          ! The lever arm of the projectile about the target, and the direction away from the target across the arm
          r21(:) = impactors%rc(:, 2) - impactors%rc(:, 1)
@@ -567,42 +573,64 @@ contains
       subroutine share_angular_momentum(p, lambda)
          !! author: David A. Minton
          !!
-         !! Gives the target the spin that takes up the orbital angular momentum the arm lacks with momentum p, up to the spin
-         !! limit, and returns the distance by which the arm's line must move away from the target to carry the rest
+         !! Gives the runner and the target the spins that take up the orbital angular momentum the arm lacks with momentum p:
+         !! the runner its share by the lever arms of the contact forces and the target the rest, each up to the spin limit.
+         !! Returns the distance by which the arm's line must move away from the target to carry what is left.
          implicit none
          real(DP), intent(in)  :: p
             !! Momentum of the arm
          real(DP), intent(out) :: lambda
             !! Distance by which the arm's line is moved away from the target
-         real(DP), dimension(NDIM) :: rot_try
-         real(DP) :: dL, lo, hi, mid
-         integer(I4B) :: k
+         real(DP) :: dL, dLr, dLt
 
          dL = max((p0 - p) * b0, 0.0_DP)
-         rot_try(:) = rot1_keep(:) + dL / I1new * Lhat(:)
-         if (.not. lspinup) then
-            dLspin = 0.0_DP
-         else if (.mag.rot_try(:) <= collider%max_rot) then
-            dLspin = dL
-         else ! Find the largest share of dL that keeps the target under the spin limit
-            lo = 0.0_DP
-            hi = dL
-            do k = 1, 60
-               mid = 0.5_DP * (lo + hi)
-               rot_try(:) = rot1_keep(:) + mid / I1new * Lhat(:)
-               if (.mag.rot_try(:) <= collider%max_rot) then
-                  lo = mid
-               else
-                  hi = mid
-               end if
-            end do
-            dLspin = lo
+         dLr = 0.0_DP
+         dLt = 0.0_DP
+         if (lspinup) then
+            dLr = largest_spinup(rot_common, I2new, share_runner * dL)
+            dLt = largest_spinup(rot1_keep, I1new, dL - dLr)
          end if
-         rot1(:) = rot1_keep(:) + dLspin / I1new * Lhat(:)
-         collider%fragments%rot(:, 1) = rot1(:)
-         collider%fragments%rotmag(1) = .mag.rot1(:)
-         lambda = (p0 * b0 - dLspin) / p - b0
+         associate(fragments => collider%fragments)
+            fragments%rot(:, 1) = rot1_keep(:) + dLt / I1new * Lhat(:)
+            fragments%rot(:, 2) = rot_common(:) + dLr / I2new * Lhat(:)
+            fragments%rotmag(1:2) = .mag.fragments%rot(:, 1:2)
+         end associate
+         lambda = (p0 * b0 - dLr - dLt) / p - b0
       end subroutine share_angular_momentum
+
+      function largest_spinup(rot0, inertia, dL) result(dLspin)
+         !! author: David A. Minton
+         !!
+         !! The largest part of the angular momentum dL, along Lhat, that a body spinning at rot0 can take up without passing
+         !! the spin limit
+         implicit none
+         real(DP), dimension(NDIM), intent(in) :: rot0
+            !! Spin of the body before
+         real(DP),                  intent(in) :: inertia
+            !! Moment of inertia of the body
+         real(DP),                  intent(in) :: dL
+            !! Angular momentum to take up
+         real(DP) :: dLspin
+            !! The part of it the body takes up
+         real(DP) :: lo, hi, mid
+         integer(I4B) :: k
+
+         if (.mag.(rot0(:) + dL / inertia * Lhat(:)) <= collider%max_rot) then
+            dLspin = dL
+            return
+         end if
+         lo = 0.0_DP
+         hi = dL
+         do k = 1, 60
+            mid = 0.5_DP * (lo + hi)
+            if (.mag.(rot0(:) + mid / inertia * Lhat(:)) <= collider%max_rot) then
+               lo = mid
+            else
+               hi = mid
+            end if
+         end do
+         dLspin = lo
+      end function largest_spinup
 
       subroutine place_arm(lambda)
          !! author: David A. Minton
