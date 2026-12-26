@@ -485,7 +485,8 @@ def _collision_tracks(sim: Any, times: np.ndarray) -> tuple[np.ndarray, np.ndarr
     frames = sim.frames
     cb_ids = {int(b.id) for b in sim.bodies if str(b.particle_type) == "Central Body"}
     ids = set(frames.pl.id[0].tolist()) - cb_ids
-    impacts, births = {}, {}
+    impacts: dict[int, list] = {}
+    births: dict[int, list] = {}
     for event in sim.collision_tree:
         ids.update(event.after.id.tolist())
         for body in event.before:
@@ -501,8 +502,18 @@ def _collision_tracks(sim: Any, times: np.ndarray) -> tuple[np.ndarray, np.ndarr
     for j, body_id in enumerate(sorted(ids)):
         track = sim.trajectory(body_id, include_encounters=True)
         if len(track) > 0:
-            fields = (track.time, track.rh.x, track.rh.y, track.vh.x, track.vh.y, track.Gmass, track.radius)
-            fields += (track.rot.x, track.rot.y, track.rot.z)
+            fields = (
+                track.time,
+                track.rh.x,
+                track.rh.y,
+                track.vh.x,
+                track.vh.y,
+                track.Gmass,
+                track.radius,
+                track.rot.x,
+                track.rot.y,
+                track.rot.z,
+            )
             samples = np.column_stack([np.asarray(field) for field in fields])
         else:  # A fragment destroyed in the step it was made in appears only in the collision tree
             samples = np.empty((0, 10))
