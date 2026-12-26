@@ -26,6 +26,10 @@ submodule(ias15) s_ias15_step
       !! Change in the last coefficient, relative to the largest acceleration, that ends the predictor-corrector
    real(DP), parameter :: RATIO_MAX = 20.0_DP
       !! Growth of the sub-step beyond which the next sub-step is not predicted from the last
+   real(DP), parameter :: TURN_MIN = 1.0e-3_DP
+      !! Angle (rad) an attitude must turn through in a sub-step to take part in choosing the next. The error of a sub-step
+      !! in a turn of angle theta is of order theta**8, below round-off for a smaller turn, and the rate of an attitude that
+      !! does not turn is round-off, whose coefficients look like a timescale of a few sub-steps however short they are.
 
    real(DP), dimension(0:7), parameter :: H = [0.0_DP, 0.0562625605369221464656521910318_DP, &
       0.180240691736892364987579942780_DP, 0.352624717113169637373907769648_DP, 0.547153626330555383001448554766_DP, &
@@ -408,9 +412,12 @@ contains
             do i = 1, npl + ntp
                if (self%lmask_ias(i)) call ias15_step_timescale(a0, b, NDIM * (i - 1) + 1, NDIM * i, lfound, min_ts2)
             end do
+            ! An attitude turns through twice its rate (of a unit quaternion) times the sub-step
             do k = nb3 + 1, n3
-               if (self%lq_ias(k) .and. (.not. self%lq_ias(k - 1))) &
-                  call ias15_step_timescale(a0, b, k, k + 3, lfound, min_ts2)
+               if (self%lq_ias(k) .and. (.not. self%lq_ias(k - 1))) then
+                  if (2.0_DP * norm2(a0(k:k + 3)) * abs(dt_done) >= TURN_MIN) &
+                     call ias15_step_timescale(a0, b, k, k + 3, lfound, min_ts2)
+               end if
             end do
             if (self%rot_ode_n > 0) then
                do i = 1, size(self%rot_ode_modes)
@@ -553,7 +560,7 @@ contains
       !!
       !! The square of the shortest timescale of the accelerations a0(k0:k1) of a body over the sub-step, relative to its
       !! length, from their coefficients b (Pham, Rein & Spiegel 2024), taken into min_ts2 if it is the shortest so far.
-      !! A body with no acceleration, or with one that is not finite, is skipped.
+      !! A body with no acceleration, or with one that is not finite, is skipped. So is a zero timescale.
       implicit none
       ! Arguments
       real(DP), dimension(:),     contiguous, intent(in)    :: a0
@@ -585,9 +592,11 @@ contains
              + 30.0_DP * b(k, 5) + 42.0_DP * b(k, 6)
          y4 = y4 + tmp * tmp
       end do
-      if (.not. ieee_is_normal(a0i)) return
+      ! Fortran's ieee_is_normal is true for zero, unlike C's isnormal in REBOUND, so zero is tested for as well. A block
+      ! with no acceleration (an attitude that does not turn) has only round-off in b, which gives no timescale.
+      if ((a0i <= 0.0_DP) .or. (.not. ieee_is_normal(a0i))) return
       ts2 = 2.0_DP * y2 / (y3 + sqrt(y4 * y2))
-      if (ieee_is_normal(ts2) .and. ((.not. lfound) .or. (ts2 < min_ts2))) then
+      if ((ts2 > 0.0_DP) .and. ieee_is_normal(ts2) .and. ((.not. lfound) .or. (ts2 < min_ts2))) then
          min_ts2 = ts2
          lfound = .true.
       end if
@@ -1031,7 +1040,7 @@ contains
 
       a = a_in
       scale = 1.0_DP
-      do while ((a < 1.0e-7_DP) .and. ieee_is_normal(a))
+      do while ((a < 1.0e-7_DP) .and. (a > 0.0_DP) .and. ieee_is_normal(a))
          scale = scale * 0.1_DP
          a = a * 1.0e7_DP
       end do
