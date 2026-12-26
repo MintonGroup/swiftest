@@ -6882,7 +6882,7 @@ class Simulation:
             self.init_cond = store.to_xarray(kind="data")
             if store.ring is not None:
                 self.ring = store.ring
-        self.shapes = read_shape_streams(init_cond_file, self._distance_unit())
+        self.shapes = read_shape_streams(init_cond_file, self._distance_unit)
 
         return
 
@@ -7182,7 +7182,7 @@ class Simulation:
                 self._close_arrow_store()
                 self._arrow_store = SwiftestArrowStore(param_tmp["BIN_OUT"])
                 if not self.shapes:
-                    self.shapes = read_shape_streams(param_tmp["BIN_OUT"], self._distance_unit())
+                    self.shapes = read_shape_streams(param_tmp["BIN_OUT"], self._distance_unit)
                 if not getattr(self, "_integrator_explicit", True):
                     # Python writes its own integrator names here, the Fortran writer its long ones ("Wisdom-Holman
                     # Method", "RINGMOONS_SyMBA", ...)

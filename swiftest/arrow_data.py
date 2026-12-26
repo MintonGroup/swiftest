@@ -2849,7 +2849,8 @@ def write_shape_streams(out_path: os.PathLike | str, shapes: dict[int, Any]) -> 
 def read_shape_streams(dataset_dir: os.PathLike | str, du_unit: Any = None) -> dict[int, Any]:
     """
     Read the shapes of the bodies from a dataset directory (see :func:`write_shape_streams`), by id. Empty if it has
-    none. ``du_unit`` is the simulation's distance unit, which the meshes are tagged with.
+    none. ``du_unit`` is the simulation's distance unit, which the meshes are tagged with, or a function that gives it:
+    called only when there are shapes, so that a dataset without them does not need astropy.
     """
     from .shape import BodyShape, ShapeModel
 
@@ -2872,6 +2873,8 @@ def read_shape_streams(dataset_dir: os.PathLike | str, du_unit: Any = None) -> d
         tri = np.column_stack([ft.column(c).to_numpy() for c in ("v1", "v2", "v3")]).astype(np.int64)
         for body_id in set(tbl["id"]):
             meshes[int(body_id)] = (xyz[vids == body_id], tri[fids == body_id])
+    if callable(du_unit):
+        du_unit = du_unit()
     unit = du_unit if du_unit is not None else "m"
     shapes: dict[int, Any] = {}
     for k, body_id in enumerate(tbl["id"]):
