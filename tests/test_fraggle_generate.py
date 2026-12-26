@@ -16,6 +16,7 @@ checks the bodies that come out of the collision, from the collision record:
 - energy is lost, by no more than the loss the regime model allows (and exactly that loss for a merger);
 - no fragment is lighter than the minimum fragment mass, spins faster than the spin limit, or overlaps another;
 - the same seed gives the same fragments;
+- the debris of a hit and run starts along the projectile's path, stretching homologously;
 - the two bodies of a hit and run that makes no debris leave on the relative orbit of Cambioni et al. (2019).
 """
 
@@ -263,6 +264,37 @@ def test_disruption_ejecta_cone(name):
     weight = mass[debris] / mass[debris].sum()
     assert weight @ angle < 45.0
     assert weight @ (angle < 60.0) > 0.9
+
+
+@pytest.mark.parametrize("name", ["hitandrun_disruptive", "hitandrun_small_projectile"])
+def test_hit_and_run_debris_arm(name):
+    """
+    The runner and the debris of a hit and run start strung along the projectile's path, as the tidal arm of SPH
+    simulations of hit and runs: downrange of where the projectile was, close to the line through it along its velocity
+    relative to the center of mass, and moving along that line, faster the farther downrange.
+    """
+    o = outcome(name)
+    bf, af = o.before, o.after
+    if len(af.mass) <= 2:
+        pytest.skip("the hit and run made no debris")
+    t, p = np.argmax(bf.mass), np.argmin(bf.mass)
+    uhat = bf.vh[p] - bf.vcom
+    uhat /= np.linalg.norm(uhat)
+    # Positions relative to the target, which stays where it was
+    k = np.argmax(af.mass)
+    arm = np.arange(len(af.mass)) != k
+    d = (af.rh[arm] - af.rh[k]) - (bf.rh[p] - bf.rh[t])
+    along = d @ uhat
+    across = np.linalg.norm(d - np.outer(along, uhat), axis=1)
+    rproj = bf.radius[p]
+    assert np.all(along > -rproj), "a fragment starts behind the projectile"
+    assert np.all(across < rproj), "a fragment starts off the projectile's path"
+    v = af.vh[arm] - af.vcom
+    vpar = v @ uhat
+    vperp = np.linalg.norm(v - np.outer(vpar, uhat), axis=1)
+    assert np.all(vperp < 0.05 * np.abs(vpar).max())
+    order = np.argsort(along)
+    assert np.all(np.diff(vpar[order]) > 0.0), "the arm does not stretch homologously"
 
 
 def test_hit_and_run_runner_orbit():
