@@ -40,7 +40,7 @@ dependencies = [
 [project.optional-dependencies]
 # JPL Horizons queries (add_solar_system_body for a date or body outside the built-in catalogue)
 horizons = ["astroquery>=0.4.7", "requests>=2.28.0"]
-plot = ["matplotlib>=3.7.0"]
+plot = ["matplotlib>=3.7.0", "pyvista>=0.47"]
 all = ["swiftest[horizons,plot]"]
 pyshtools = ["pyshtools>=4.13.1"]
 hep = ["pyarrow>=17.0.0", "awkward>=2.6.0", "vector>=1.4.0", "uproot>=5.7.0", "hist>=2.7.0", "dask-awkward>=2024.1.0"]

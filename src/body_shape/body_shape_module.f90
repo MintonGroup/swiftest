@@ -10,8 +10,8 @@
 module body_shape
    !! author: David A. Minton
    !!
-   !! Shapes of bodies for collision detection: ellipsoids and closed triangle meshes, in the body's own frame with the
-   !! body's centre at the origin.
+   !! Shapes of bodies for collision detection, ellipsoids and closed triangle meshes, and the gravity of a uniform body
+   !! of a mesh's shape, in the body's own frame with the body's centre at the origin.
    !!
    !! Every shape answers the same queries: its signed distance $s$ (negative inside), cheap bounds on it, and whether a
    !! sphere moving along a segment or along a curved path touches it, and where first. The signed distance is
@@ -23,7 +23,7 @@ module body_shape
    implicit none
    private
 
-   public :: body_shape_geometry, body_shape_ellipsoid, body_shape_mesh, body_shape_path
+   public :: body_shape_geometry, body_shape_ellipsoid, body_shape_mesh, body_shape_path, body_shape_field
 
    type, abstract :: body_shape_path
       !! A path through a step, which a shape is tested against (body_shape_path_hit). An extension holds what the path
@@ -118,6 +118,38 @@ module body_shape
       procedure :: bounds      => body_shape_mesh_bounds
       procedure :: segment_hit => body_shape_mesh_segment_hit
    end type body_shape_mesh
+
+   type :: body_shape_field
+      !! The gravity of a uniform body bounded by a closed, outward-wound triangle mesh, in closed form, valid outside, on
+      !! and inside it (Werner and Scheeres 1997): one logarithm per edge and one arctangent per face
+      integer(I4B) :: nvert = 0
+         !! Number of vertices
+      integer(I4B) :: nface = 0
+         !! Number of faces
+      integer(I4B) :: nedge = 0
+         !! Number of edges, each shared by two faces
+      real(DP),     dimension(:,:), allocatable :: vert
+         !! Vertex positions in the body's frame (NDIM, nvert)
+      integer(I4B), dimension(:,:), allocatable :: face
+         !! Vertices of each face, counted from 1 (3, nface)
+      integer(I4B), dimension(:,:), allocatable :: edge
+         !! Vertices of each edge (2, nedge)
+      real(DP),     dimension(:,:), allocatable :: fdyad
+         !! Face dyad $\hat n_f \hat n_f^T$ of each face (6, nface), in the order xx, yy, zz, xy, yz, zx
+      real(DP),     dimension(:,:), allocatable :: edyad
+         !! Edge dyad $\hat n_A \hat n^A_e{}^T + \hat n_B \hat n^B_e{}^T$ of each edge (6, nedge), same order
+      real(DP),     dimension(:),   allocatable :: elen
+         !! Length of each edge (nedge)
+      real(DP) :: volume = 0.0_DP
+         !! Volume enclosed
+      real(DP), dimension(NDIM, NDIM) :: second_moment = 0.0_DP
+         !! Second moments of the volume about the origin, $\int x_i x_j \, dV$
+      real(DP) :: r_out = 0.0_DP
+         !! Radius of the sphere about the origin that holds the mesh
+   contains
+      procedure :: setup  => body_shape_field_setup
+      procedure :: points => body_shape_field_points
+   end type body_shape_field
 
    abstract interface
       function geometry_distance(self, x) result(s)
@@ -247,6 +279,35 @@ module body_shape
          real(DP),                  intent(in), optional :: dev
          logical                                         :: lhit
       end function body_shape_mesh_segment_hit
+
+      module subroutine body_shape_field_setup(self, vert, face, ierr, errmsg)
+         !! Finds a mesh's edges and the dyads, edge lengths, volume and outer radius its field needs
+         implicit none
+         class(body_shape_field),      intent(inout) :: self   !! The field
+         real(DP),     dimension(:,:), intent(in)    :: vert   !! Vertex positions in the body's frame (NDIM, nvert)
+         integer(I4B), dimension(:,:), intent(in)    :: face   !! Vertices of each face, counted from 1, wound
+                                                               !! counter-clockwise seen from outside (3, nface)
+         integer(I4B),                 intent(out)   :: ierr   !! 0 on success
+         character(len=*),             intent(out)   :: errmsg !! What went wrong
+      end subroutine body_shape_field_setup
+
+      module subroutine body_shape_field_points(self, grho, x, acc, pot)
+         !! The acceleration and potential of the field at a set of points, NLANE at a time, the batches spread over the
+         !! threads unless called from within a parallel region
+         implicit none
+         class(body_shape_field),  intent(in)  :: self !! The field
+         real(DP),                 intent(in)  :: grho !! $G \rho$
+         real(DP), dimension(:,:), intent(in)  :: x    !! Points in the body's frame (NDIM, n)
+         real(DP), dimension(:,:), intent(out) :: acc  !! Accelerations $\nabla U$ (NDIM, n)
+         real(DP), dimension(:),   intent(out) :: pot  !! Potentials $U > 0$ (n)
+      end subroutine body_shape_field_points
+
+      module subroutine body_shape_sort_index(key, order)
+         !! The order that sorts the keys
+         implicit none
+         integer(I8B), dimension(:), intent(in)  :: key   !! The keys
+         integer(I4B), dimension(:), intent(out) :: order !! Indices of the keys in increasing order
+      end subroutine body_shape_sort_index
    end interface
 
 end module body_shape

@@ -1398,6 +1398,10 @@ contains
                case ("COLLISION_GEOMETRY")
                   call swiftest_io_toupper(param_value)
                   param%collision_geometry = trim(param_value)
+               case ("SHAPE_GRAVITY_INNER")
+                  read(param_value, *, err = 667, iomsg = iomsg) param%shape_gravity_inner
+               case ("SHAPE_GRAVITY_OUTER")
+                  read(param_value, *, err = 667, iomsg = iomsg) param%shape_gravity_outer
                case ("GMTINY")
                   read(param_value, *) param%GMTINY
                case ("INTEGRATOR")
@@ -1895,6 +1899,14 @@ contains
             return
          end select
 
+         ! The spherical harmonics hold only outside the shape (its Brillouin sphere), and the blend needs a shell
+         if ((param%shape_gravity_inner <= 1.0_DP) .or. (param%shape_gravity_outer <= param%shape_gravity_inner)) then
+            write(iomsg, '(A,G0,A,G0)') "SHAPE_GRAVITY_INNER must be above 1 and SHAPE_GRAVITY_OUTER above it, not ", &
+                                        param%shape_gravity_inner, " and ", param%shape_gravity_outer
+            iostat = -1
+            return
+         end if
+
          if (seed_set) then
             call random_seed(put = param%seed)
          else
@@ -2267,6 +2279,10 @@ contains
          if (lall .or. lcollide) call io_param_writer_one("COLLISION_MODEL", param%collision_model, unit)
          if (lall .or. (param%collision_geometry /= "SPHERE")) &
             call io_param_writer_one("COLLISION_GEOMETRY", param%collision_geometry, unit)
+         if (lall .or. (param%shape_gravity_inner /= 1.5_DP) .or. (param%shape_gravity_outer /= 2.0_DP)) then
+            call io_param_writer_one("SHAPE_GRAVITY_INNER", param%shape_gravity_inner, unit)
+            call io_param_writer_one("SHAPE_GRAVITY_OUTER", param%shape_gravity_outer, unit)
+         end if
          if (((param%collision_model == "BOUNCE") .or. (param%collision_model == "FRAGGLE")) .and. (lall .or. lcollide)) then
             call io_param_writer_one("COEFFICIENT_OF_RESTITUTION", param%restitution, unit)
          end if

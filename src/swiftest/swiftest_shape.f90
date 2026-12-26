@@ -22,7 +22,7 @@ submodule (swiftest) s_swiftest_shape
    !! shape_faces.arrows (id, v1, v2, v3, counted from 0, wound counter-clockwise seen from outside). The vertices and faces
    !! of each body are in order and in the order of shapes.arrows.
    use arrow_io
-   use shgrav, only : shgrav_body_frame
+   use shgrav, only : shgrav_body_frame, shgrav_acc_points
    use, intrinsic :: iso_fortran_env, only : ERROR_UNIT
    use, intrinsic :: ieee_arithmetic, only : ieee_is_nan, ieee_value, IEEE_QUIET_NAN
 
@@ -59,7 +59,8 @@ contains
       logical :: lexists
       integer(I8B) :: nbatches, nrows, b, r
       integer(I4B) :: ncols, k, nshape, ntot
-      integer(I4B), dimension(:), allocatable :: id_col, nv_col, nf_col, i1, i2, i3, cursor
+      integer(I4B), dimension(:), allocatable :: id_col, nv_col, nf_col, grav_col, i1, i2, i3, cursor
+      logical :: lgrav_col
       real(DP), dimension(:), allocatable :: a_col, b_col, c_col, q0, q1, q2, q3
       character(len=:), allocatable :: path
 
@@ -74,8 +75,8 @@ contains
       do b = 1_I8B, nbatches
          call reader%read_batch(b, nrows, "swiftest_shape_read shapes")
          if (nrows <= 0_I8B) cycle
-         allocate(id_col(nrows), nv_col(nrows), nf_col(nrows), a_col(nrows), b_col(nrows), c_col(nrows), q0(nrows), &
-                  q1(nrows), q2(nrows), q3(nrows))
+         allocate(id_col(nrows), nv_col(nrows), nf_col(nrows), grav_col(nrows), a_col(nrows), b_col(nrows), c_col(nrows), &
+                  q0(nrows), q1(nrows), q2(nrows), q3(nrows))
          call reader%get_col("id",    id_col, "swiftest_shape_read shapes")
          call reader%get_col("a",     a_col,  "swiftest_shape_read shapes")
          call reader%get_col("b",     b_col,  "swiftest_shape_read shapes")
@@ -86,6 +87,10 @@ contains
          call reader%get_col("q3",    q3,     "swiftest_shape_read shapes")
          call reader%get_col("nvert", nv_col, "swiftest_shape_read shapes")
          call reader%get_col("nface", nf_col, "swiftest_shape_read shapes")
+         ! Datasets written before shapes could give gravity have no such column
+         lgrav_col = reader%has_col("gravity")
+         grav_col(:) = 0
+         if (lgrav_col) call reader%get_col("gravity", grav_col, "swiftest_shape_read shapes")
          do r = 1_I8B, nrows
             block
                type(swiftest_shape) :: shp
@@ -105,6 +110,7 @@ contains
                   end if
                end if
                shp%lmesh = (nv_col(r) > 0) .and. (nf_col(r) > 0)
+               shp%lgravity = grav_col(r) /= 0
                if (shp%lmesh) then
                   allocate(shp%vert(NDIM, nv_col(r)), shp%face(3, nf_col(r)))
                   shp%vert(:,:) = 0.0_DP
@@ -113,7 +119,7 @@ contains
                self%shapes = [self%shapes, shp]
             end block
          end do
-         deallocate(id_col, nv_col, nf_col, a_col, b_col, c_col, q0, q1, q2, q3)
+         deallocate(id_col, nv_col, nf_col, grav_col, a_col, b_col, c_col, q0, q1, q2, q3)
       end do
       call reader%close()
       nshape = size(self%shapes)
@@ -229,7 +235,7 @@ contains
       type(arrow_schema) :: schema
       type(arrow_writer) :: writer
       integer(I4B) :: k, n, nv, nf, iv, ifc
-      integer(I4B), dimension(:), allocatable :: id_col, nv_col, nf_col, i1, i2, i3
+      integer(I4B), dimension(:), allocatable :: id_col, nv_col, nf_col, grav_col, i1, i2, i3
       real(DP), dimension(:), allocatable :: a_col, b_col, c_col, q0, q1, q2, q3
       real(DP) :: qnan
 
@@ -238,7 +244,7 @@ contains
       if (n == 0) return
       qnan = ieee_value(qnan, IEEE_QUIET_NAN)
 
-      allocate(id_col(n), nv_col(n), nf_col(n), a_col(n), b_col(n), c_col(n), q0(n), q1(n), q2(n), q3(n))
+      allocate(id_col(n), nv_col(n), nf_col(n), grav_col(n), a_col(n), b_col(n), c_col(n), q0(n), q1(n), q2(n), q3(n))
       nv = 0
       nf = 0
       do k = 1, n
@@ -257,11 +263,12 @@ contains
                nv_col(k) = size(shp%vert, 2)
                nf_col(k) = size(shp%face, 2)
             end if
+            grav_col(k) = merge(1, 0, shp%lgravity)
             nv = nv + nv_col(k)
             nf = nf + nf_col(k)
          end associate
       end do
-      call schema%init(10_I4B, "swiftest_shape_write shapes")
+      call schema%init(11_I4B, "swiftest_shape_write shapes")
       call schema%set_col(1_I4B,  "id",    ARROW_INT32)
       call schema%set_col(2_I4B,  "a",     ARROW_FLOAT64)
       call schema%set_col(3_I4B,  "b",     ARROW_FLOAT64)
@@ -272,6 +279,7 @@ contains
       call schema%set_col(8_I4B,  "q3",    ARROW_FLOAT64)
       call schema%set_col(9_I4B,  "nvert", ARROW_INT32)
       call schema%set_col(10_I4B, "nface", ARROW_INT32)
+      call schema%set_col(11_I4B, "gravity", ARROW_INT32)
       call writer%open(trim(outdir) // "/shapes.arrows", schema, lappend=.false., call_identifier="swiftest_shape_write")
       call writer%begin_batch(int(n, kind=I8B), "swiftest_shape_write")
       call writer%set_col(1_I4B,  id_col, "swiftest_shape_write")
@@ -284,6 +292,7 @@ contains
       call writer%set_col(8_I4B,  q3,     "swiftest_shape_write")
       call writer%set_col(9_I4B,  nv_col, "swiftest_shape_write")
       call writer%set_col(10_I4B, nf_col, "swiftest_shape_write")
+      call writer%set_col(11_I4B, grav_col, "swiftest_shape_write")
       call writer%write_batch("swiftest_shape_write")
       call writer%close("swiftest_shape_write")
       call schema%destroy()
@@ -367,6 +376,7 @@ contains
       character(len=STRMAX) :: errmsg
 
       self%lshape_collisions = .false.
+      self%ishape_gravity = 0
       if (allocated(self%shape_of_id)) deallocate(self%shape_of_id)
       if (.not. allocated(self%shapes)) return
       do k = 1, size(self%shapes)
@@ -400,8 +410,60 @@ contains
          end associate
       end do
       call swiftest_shape_index_build(self)
+      call gravity_setup()
 
       return
+
+   contains
+
+      subroutine gravity_setup()
+         !! Sets up the gravity of the central body's mesh, if its shape gives its gravity
+         implicit none
+         integer(I4B) :: i
+         real(DP), dimension(NDIM, NDIM) :: inertia
+
+         self%ishape_gravity = 0
+         do k = 1, size(self%shapes)
+            associate(shp => self%shapes(k))
+               if (.not. shp%lgravity) cycle
+               if (shp%id /= 0) then
+                  write(ERROR_UNIT, '(A,I0,A)') "Error: the shape of body ", shp%id, " gives its gravity, but only the " &
+                                                // "central body's shape can"
+                  call base_util_exit(FAILURE, param%display_unit)
+               end if
+               if (.not. shp%lmesh) then
+                  write(ERROR_UNIT, '(A)') "Error: the central body's shape gives its gravity, but it has no mesh"
+                  call base_util_exit(FAILURE, param%display_unit)
+               end if
+               ! Far from the body the field is its spherical harmonics
+               if (.not. allocated(self%cb%c_lm)) then
+                  write(ERROR_UNIT, '(A)') "Error: the central body's shape gives its gravity, which needs its spherical " &
+                                           // "harmonics (c_lm) for far from it, and ROTATION on"
+                  call base_util_exit(FAILURE, param%display_unit)
+               end if
+               call shp%field%setup(shp%vert, shp%face, ierr, errmsg)
+               if (ierr /= 0) then
+                  write(ERROR_UNIT, '(A)') "Error in the mesh of the central body's gravity: " // trim(errmsg)
+                  call base_util_exit(FAILURE, param%display_unit)
+               end if
+               ! The degree-2 field of the uniform body of the mesh, from its inertia tensor per M R^2 (the mesh's, not the
+               ! central body's c_lm, which a figure that responds has changed by a restart)
+               associate(sm => shp%field%second_moment)
+                  inertia(:,:) = -sm(:,:)
+                  do i = 1, NDIM
+                     inertia(i, i) = inertia(i, i) + (sm(1, 1) + sm(2, 2) + sm(3, 3))
+                  end do
+               end associate
+               shp%c2_mesh(:) = rigid_body_inertia_stokes(inertia / (shp%field%volume * self%cb%radius**2))
+               shp%r_grav_in = param%shape_gravity_inner * shp%field%r_out
+               shp%r_grav_out = param%shape_gravity_outer * shp%field%r_out
+               self%ishape_gravity = k
+            end associate
+         end do
+
+         return
+      end subroutine gravity_setup
+
    end subroutine swiftest_shape_setup
 
 
@@ -699,5 +761,147 @@ contains
       end if
       x(:) = matmul(transpose(self%att), rotate_about(xi, self%w, -norm2(self%w) * (self%tend + h - self%tatt)))
    end function shape_kepler_path_at
+
+   module subroutine swiftest_shape_cb_field(self, phase, axis, r, acc, lmask, pot)
+      !! author: David A. Minton
+      !!
+      !! The central body's field beyond its monopole when its shape gives its gravity. Inside r_grav_in it is the field of
+      !! a uniform body of its mesh (body_shape_field), exact near and on the body, where the spherical harmonics diverge
+      !! (inside the sphere that holds the shape); beyond r_grav_out it is the spherical harmonics' (shgrav_acc_points);
+      !! between the two the potentials are blended,
+      !!
+      !! $$ U = w U_p + (1 - w) U_s, \qquad \nabla U = w \nabla U_p + (1 - w) \nabla U_s + (U_p - U_s) \nabla w, $$
+      !!
+      !! with the weight $w = 1 - S(u)$ of the radius alone, $u = (r - r_\mathrm{in}) / (r_\mathrm{out} - r_\mathrm{in})$
+      !! and $S(u) = 35 u^4 - 84 u^5 + 70 u^6 - 20 u^7$, whose first three derivatives vanish at both ends. The acceleration
+      !! is the exact gradient of the potential, so the field stays conservative across the shell: a blend of the
+      !! accelerations without the $\nabla w$ term would not be the gradient of anything, and the energy would drift.
+      !!
+      !! The mesh is in the body frame of the harmonics (the frame of shgrav_body_frame turned by the rotation phase).
+      !! Its density is uniform, the central body's mass over the mesh's volume.
+      !!
+      !! A figure that responds to its spin and the tides (swiftest_figure_deform) changes the degree-2 terms of c_lm. The
+      !! mesh is the shape the body is observed to have, and the frozen part of its figure that shape less its response at
+      !! the start (swiftest_figure_start), so the near field is the mesh's plus the degree-2 field of the change of the
+      !! figure since then: of c_lm's degree-2 terms less those of the mesh (c2_mesh), zero at the start. The harmonics
+      !! farther out have the change already.
+      implicit none
+      ! Arguments
+      class(swiftest_nbody_system),         intent(in)    :: self
+      real(DP),                             intent(in)    :: phase
+      real(DP), dimension(NDIM),            intent(in)    :: axis
+      real(DP), dimension(:,:),             intent(in)    :: r
+      real(DP), dimension(:,:),             intent(inout) :: acc
+      logical,  dimension(:),     optional, intent(in)    :: lmask
+      real(DP), dimension(:),     optional, intent(inout) :: pot
+      ! Internals
+      integer(I4B) :: n, np, i, j
+      logical,  dimension(:),   allocatable :: lsel, lsh
+      integer(I4B), dimension(:), allocatable :: idx
+      real(DP), dimension(:),   allocatable :: rmag, psh, up
+      real(DP), dimension(:,:), allocatable :: xb, ab, rp, ad
+      real(DP), dimension(:),   allocatable :: pd
+      real(DP), dimension(3, 3, 2) :: dclm
+      real(DP), dimension(5) :: dc2
+      logical :: ldelta
+      real(DP), dimension(NDIM, NDIM) :: E
+      real(DP), dimension(NDIM) :: rl, al, ap
+      real(DP) :: cp, sp, grho, r1, r2, h, u, w, dwdr, upp, usp, rj
+
+      n = size(r, 2)
+      if (n == 0) return
+      associate(cb => self%cb, shp => self%shapes(self%ishape_gravity))
+         r1 = shp%r_grav_in
+         r2 = shp%r_grav_out
+         allocate(lsel(n), lsh(n), rmag(n), psh(n))
+         lsel(:) = .true.
+         if (present(lmask)) lsel(:) = lmask(1:n)
+         do j = 1, n
+            rmag(j) = norm2(r(:, j))
+         end do
+         psh(:) = 0.0_DP
+
+         ! The spherical harmonics, beyond the inner radius
+         lsh(:) = lsel(:) .and. (rmag(:) > r1)
+         if (any(lsh)) call shgrav_acc_points(cb%Gmass, cb%radius, phase * DEG2RAD, axis, cb%c_lm, r, acc, lsh, pot=psh)
+         if (present(pot)) then
+            do j = 1, n
+               if (lsh(j)) pot(j) = psh(j)
+            end do
+         end if
+
+         ! The mesh, inside the outer radius
+         np = count(lsel(:) .and. (rmag(:) < r2))
+         if (np == 0) return
+         allocate(idx(np), xb(NDIM, np), ab(NDIM, np), up(np))
+         E = shgrav_body_frame(axis)
+         cp = cos(phase * DEG2RAD)
+         sp = sin(phase * DEG2RAD)
+         i = 0
+         do j = 1, n
+            if (.not. (lsel(j) .and. (rmag(j) < r2))) cycle
+            i = i + 1
+            idx(i) = j
+            ! Into the field's frame, then turned back by the rotation phase into the body frame
+            rl(:) = E(:, 1) * r(1, j) + E(:, 2) * r(2, j) + E(:, 3) * r(3, j)
+            xb(:, i) = [cp * rl(1) + sp * rl(2), -sp * rl(1) + cp * rl(2), rl(3)]
+         end do
+         grho = cb%Gmass / shp%field%volume
+         call shp%field%points(grho, xb, ab, up)
+
+         ! The change of a figure that responds, of degree 2
+         ldelta = .false.
+         if (self%figure_cb > 0) then
+            dc2(:) = [sqrt(5.0_DP) * cb%c_lm(1, 3, 1), sqrt(5.0_DP / 3) * cb%c_lm(2, 3, 1), &
+                      sqrt(5.0_DP / 3) * cb%c_lm(2, 3, 2), sqrt(5.0_DP / 12) * cb%c_lm(3, 3, 1), &
+                      sqrt(5.0_DP / 12) * cb%c_lm(3, 3, 2)] - shp%c2_mesh(:)
+            ldelta = any(dc2(:) /= 0.0_DP)
+         end if
+         if (ldelta) then
+            dclm(:,:,:) = 0.0_DP
+            dclm(1, 3, 1) = dc2(1) / sqrt(5.0_DP)
+            dclm(2, 3, 1) = dc2(2) / sqrt(5.0_DP / 3)
+            dclm(2, 3, 2) = dc2(3) / sqrt(5.0_DP / 3)
+            dclm(3, 3, 1) = dc2(4) / sqrt(5.0_DP / 12)
+            dclm(3, 3, 2) = dc2(5) / sqrt(5.0_DP / 12)
+            allocate(rp(NDIM, np), ad(NDIM, np), pd(np))
+            do i = 1, np
+               rp(:, i) = r(:, idx(i))
+            end do
+            pd(:) = 0.0_DP
+            call shgrav_acc_points(cb%Gmass, cb%radius, phase * DEG2RAD, axis, dclm, rp, ad, pot=pd)
+         end if
+
+         h = r2 - r1
+         do i = 1, np
+            j = idx(i)
+            rj = rmag(j)
+            ! Back to the reference frame
+            al(:) = [cp * ab(1, i) - sp * ab(2, i), sp * ab(1, i) + cp * ab(2, i), ab(3, i)]
+            ap(:) = E(1, :) * al(1) + E(2, :) * al(2) + E(3, :) * al(3)
+            ! Beyond the monopole
+            ap(:) = ap(:) + cb%Gmass * r(:, j) / rj**3
+            upp = up(i) - cb%Gmass / rj
+            if (ldelta) then
+               ap(:) = ap(:) + ad(:, i)
+               upp = upp - pd(i)
+            end if
+            if (rj <= r1) then
+               acc(:, j) = ap(:)
+               if (present(pot)) pot(j) = -upp
+            else
+               u = (rj - r1) / h
+               w = 1.0_DP - u**4 * (35.0_DP + u * (-84.0_DP + u * (70.0_DP - 20.0_DP * u)))
+               dwdr = -140.0_DP * u**3 * (1.0_DP - u)**3 / h
+               ! The harmonics' potential beyond the monopole (shgrav's pot is the potential energy, -U)
+               usp = -psh(j)
+               acc(:, j) = w * ap(:) + (1.0_DP - w) * acc(:, j) + (upp - usp) * dwdr * r(:, j) / rj
+               if (present(pot)) pot(j) = -(w * upp + (1.0_DP - w) * usp)
+            end if
+         end do
+      end associate
+
+      return
+   end subroutine swiftest_shape_cb_field
 
 end submodule s_swiftest_shape

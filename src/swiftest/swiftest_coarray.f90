@@ -131,6 +131,8 @@ contains
       call co_broadcast(param%collision_model, 1)
       call co_broadcast(param%collision_geometry, 1)
       call co_broadcast(param%icollision_geometry, 1)
+      call co_broadcast(param%shape_gravity_inner, 1)
+      call co_broadcast(param%shape_gravity_outer, 1)
       call co_broadcast(param%encounter_save, 1)
       call co_broadcast(param%lenc_save_trajectory, 1)
       call co_broadcast(param%lenc_save_closest, 1)

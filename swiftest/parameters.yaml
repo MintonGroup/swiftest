@@ -304,6 +304,18 @@ parameters:
     default: SPHERE
     section: collisions
     description: What stands in for a body in collision detection, its radius, its ellipsoid or its shape model; a body without the one asked for falls back to its ellipsoid, then to its radius
+  - key: SHAPE_GRAVITY_INNER
+    argument: shape_gravity_inner
+    type: float
+    default: 1.5
+    section: collisions
+    description: Inside this many times the radius of the sphere that holds the central body's mesh, a central body whose shape gives its gravity (shape_gravity) has the exact field of its mesh
+  - key: SHAPE_GRAVITY_OUTER
+    argument: shape_gravity_outer
+    type: float
+    default: 2.0
+    section: collisions
+    description: Beyond this many times the radius of the sphere that holds the central body's mesh, a central body whose shape gives its gravity has the field of its spherical harmonics; the two are blended in between
   - key: GMTINY
     swifter: true
     argument: gmtiny

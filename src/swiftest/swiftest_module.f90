@@ -192,7 +192,8 @@ module swiftest
    type :: swiftest_shape
       !! The shape of a body for collision detection (COLLISION_GEOMETRY): an ellipsoid, a closed triangle mesh, or both, in
       !! the body's frame (that of its attitude) with its centre of mass at the origin. A body with one stands in for its
-      !! sphere when the collision geometry asks for it (swiftest_shape_pair_hit).
+      !! sphere when the collision geometry asks for it (swiftest_shape_pair_hit). The central body's mesh can also give
+      !! the gravity near it (swiftest_shape_cb_field).
       integer(I4B) :: id = 0
          !! Identifier of the body (0: the central body)
       logical :: lellipsoid = .false.
@@ -218,6 +219,17 @@ module swiftest
          !! Radius of the sphere about the centre that the shape in use holds
       real(DP) :: r_out = 0.0_DP
          !! Radius of the sphere about the centre that holds the shape in use
+      logical :: lgravity = .false.
+         !! The body's gravity near it is that of a uniform body of its mesh (only the central body's, for now)
+      type(body_shape_field) :: field
+         !! The gravity of the mesh, set up when lgravity
+      real(DP) :: r_grav_in = 0.0_DP
+         !! Inside this radius the field is the mesh's alone (DU)
+      real(DP) :: r_grav_out = 0.0_DP
+         !! Beyond this radius the field is the spherical harmonics' alone (DU)
+      real(DP), dimension(5) :: c2_mesh = 0.0_DP
+         !! Unnormalized degree-2 coefficients C20, C21, S21, C22, S22 of the uniform body of the mesh, about the body's
+         !! radius: a figure that responds adds the field of its own less these to the mesh's
    end type swiftest_shape
 
    ! The following extended types or their children should be used, where possible, as the base of any types defined in additional
@@ -1118,6 +1130,8 @@ module swiftest
          !! Index in shapes of each body id, from 0 for the central body (0: none)
       logical :: lshape_collisions = .false.
          !! Some body's shape stands in for its sphere in collision detection
+      integer(I4B) :: ishape_gravity = 0
+         !! Index in shapes of the central body's shape when its mesh gives the gravity near it (0: none)
       logical :: lrotation_in_orbits = .false.
          !! The orbital step integrates the rotation of the bodies with an attitude and the response of the figures with the
          !! orbits (IAS15, see swiftest_rotation_ode_rates), so the kicks and drifts of the rotation that bracket it in
@@ -3475,6 +3489,27 @@ module swiftest
          logical                                  :: linside
             !! The point is inside the central body's shape
       end function swiftest_shape_cb_inside
+
+      module subroutine swiftest_shape_cb_field(self, phase, axis, r, acc, lmask, pot)
+         !! The central body's field beyond its monopole where its shape gives its gravity: the polyhedron's near it, the
+         !! spherical harmonics' far from it, their potentials blended between (as shgrav_acc_points, which it stands in
+         !! for)
+         implicit none
+         class(swiftest_nbody_system),         intent(in)    :: self
+            !! Swiftest nbody system object
+         real(DP),                             intent(in)    :: phase
+            !! Rotation phase of the field (degrees), as swiftest_obl_cb_field_frame gives it
+         real(DP), dimension(NDIM),            intent(in)    :: axis
+            !! Pole of the field
+         real(DP), dimension(:,:),             intent(in)    :: r
+            !! Positions relative to the central body (NDIM, n)
+         real(DP), dimension(:,:),             intent(inout) :: acc
+            !! Accelerations beyond the monopole's (NDIM, n); left alone at masked points
+         logical,  dimension(:),     optional, intent(in)    :: lmask
+            !! The points to compute (default: all)
+         real(DP), dimension(:),     optional, intent(inout) :: pot
+            !! Potential energies per unit mass beyond the monopole's (n); left alone at masked points
+      end subroutine swiftest_shape_cb_field
 
       pure module subroutine swiftest_figure_frame(a, axis, phase)
          implicit none

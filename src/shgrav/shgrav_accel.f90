@@ -648,8 +648,13 @@ contains
          class default
             call cb%field_frame(t, cb%rot, cb%rotphase_at(t), axis, phase)
          end select
-         call shgrav_acc_points(cb%Gmass, cb%radius, phase * DEG2RAD, axis, cb%c_lm, body%rh(:, 1:n), body%aobl(:, 1:n), &
-                                body%lmask(1:n))
+         if (nbody_system%ishape_gravity > 0) then
+            ! The central body's shape gives its gravity near it
+            call swiftest_shape_cb_field(nbody_system, phase, axis, body%rh(:, 1:n), body%aobl(:, 1:n), body%lmask(1:n))
+         else
+            call shgrav_acc_points(cb%Gmass, cb%radius, phase * DEG2RAD, axis, cb%c_lm, body%rh(:, 1:n), &
+                                   body%aobl(:, 1:n), body%lmask(1:n))
+         end if
 
          ! The reaction on the central body, summed in body order so that it does not depend on the threads
          select type(body)

@@ -8,6 +8,13 @@ scipy
 pyshtools>=4.13.1
 bottleneck
 matplotlib
+pyvista>=0.47
+trame
+trame-vtk
+trame-vuetify
+trame-client
+trame-server
+trame-pyvista
 astropy>=6
 pyyaml>=6
 astroquery

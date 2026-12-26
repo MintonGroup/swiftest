@@ -341,6 +341,47 @@ class ShapeModel:
         v, f = _icosphere(int(subdivisions))
         return cls(v * np.array([a, b, c], dtype=np.float64), f, unit=unit, name="ellipsoid")
 
+    @classmethod
+    def from_radius_grid(cls, lats: npt.ArrayLike, lons: npt.ArrayLike, radii: npt.ArrayLike, *, unit: Any = "km",
+                         name: str | None = None) -> ShapeModel:  # fmt: skip
+        """
+        A closed mesh from the radii of a body on a grid of latitudes and longitudes about its origin, as in the radius
+        grids of the PDS (which :func:`load_shape` reads whole). Use it to make a coarser model from a grid, by taking
+        every other row and column.
+
+        Parameters
+        ----------
+        lats : (nlat,) array-like of float
+            Latitudes of the rows (degrees). A row at a pole becomes one vertex; a grid that stops short of a pole is
+            closed by a vertex on the axis.
+        lons : (nlon,) array-like of float
+            East longitudes of the columns (degrees), evenly spaced around the body; a column at 360 degrees that
+            repeats the one at 0 is dropped.
+        radii : (nlat, nlon) array-like of float
+            Radius at each latitude and longitude.
+        unit : str or astropy unit, default "km"
+            Unit of the radii.
+        name : str, optional
+            Name of the model.
+        """
+        lats = np.asarray(lats, dtype=np.float64)
+        lons = np.asarray(lons, dtype=np.float64)
+        grid = np.asarray(radii, dtype=np.float64)
+        if grid.shape != (lats.size, lons.size):
+            raise ValueError(f"radii must have the shape (nlat, nlon) = {(lats.size, lons.size)}, not {grid.shape}")
+        if np.isnan(grid).any() or np.any(grid <= 0.0):
+            raise ValueError("The radii must be positive")
+        order = np.argsort(lats)[::-1]
+        lats, grid = lats[order], grid[order]
+        order = np.argsort(lons)
+        lons, grid = lons[order], grid[:, order]
+        if lons.size > 1 and np.isclose(lons[-1] - lons[0], 360.0):
+            lons, grid = lons[:-1], grid[:, :-1]
+        v, f = _latlon_grid_to_mesh(grid, lats, lons)
+        shape = cls(v, f, unit=unit, name=name)
+        shape.check()
+        return shape
+
 
 @dataclass(frozen=True, eq=False)
 class BodyShape:
@@ -359,15 +400,22 @@ class BodyShape:
     ellipsoid_frame : ndarray, shape (4,)
         Quaternion (scalar first) of the ellipsoid's axes in the body frame: the columns of its rotation matrix are the
         directions of ``semi_axes``.
+    gravity : bool
+        The mesh gives the body's gravity near it (only the central body's can): the field of a uniform body filling
+        the mesh, exact on and near the surface, blended into the body's spherical harmonics (``c_lm``) farther out.
     """
 
     mesh: ShapeModel | None = None
     semi_axes: np.ndarray | None = None
     ellipsoid_frame: np.ndarray = field(default_factory=lambda: np.array([1.0, 0.0, 0.0, 0.0]))
+    gravity: bool = False
 
     def __post_init__(self) -> None:
         if self.mesh is None and self.semi_axes is None:
             raise ValueError("A body shape needs a mesh or semi-axes")
+        if self.gravity and self.mesh is None:
+            raise ValueError("A body shape that gives the body's gravity needs a mesh")
+        object.__setattr__(self, "gravity", bool(self.gravity))
         if self.semi_axes is not None:
             semi = np.asarray(self.semi_axes, dtype=np.float64).reshape(3)
             if not np.all(semi > 0.0):
@@ -404,6 +452,7 @@ def body_shape_properties(
     du_unit: Any,
     ellipsoid_fit: str = "inertia",
     shape_lmax: int = 0,
+    shape_gravity: bool = False,
     radius: float | None = None,
     attitude: npt.ArrayLike | None = None,
     rotating: bool = True,
@@ -429,6 +478,8 @@ def body_shape_properties(
         How the ellipsoid is fitted to the shape (:meth:`ShapeModel.ellipsoid`), when ``semi_axes`` is not given.
     shape_lmax : int, default 0
         Largest degree of the gravity field worked out from the shape (0: none).
+    shape_gravity : bool, default False
+        The mesh gives the body's gravity near it (:attr:`BodyShape.gravity`). Needs ``shape`` and ``shape_lmax >= 2``.
     radius : float, optional
         The body's radius (DU), to which ``c_lm`` and ``Ip`` refer. Defaults to the radius of the sphere of the shape's
         volume, or of the ellipsoid's.
@@ -444,6 +495,8 @@ def body_shape_properties(
     dict
         ``radius`` and ``volume`` (DU, DU**3), ``Ip``, ``c_lm`` (or None) and ``attitude`` (or None).
     """
+    if shape_gravity and (shape is None or int(shape_lmax or 0) < 2):
+        raise ValueError("shape_gravity needs a shape model and shape_lmax >= 2")
     if shape is not None and not isinstance(shape, ShapeModel):
         shape = load_shape(shape)
     props: dict[str, Any] = {"c_lm": None, "attitude": None}
@@ -478,7 +531,7 @@ def body_shape_properties(
             props["attitude"] = np.array([1.0, 0.0, 0.0, 0.0])
         props["radius"] = r_ref
         props["volume"] = volume
-        body = BodyShape(mesh=mesh, semi_axes=semi, ellipsoid_frame=eframe)
+        body = BodyShape(mesh=mesh, semi_axes=semi, ellipsoid_frame=eframe, gravity=bool(shape_gravity))
     else:
         semi = np.asarray(semi_axes, dtype=np.float64).reshape(3)
         volume = 4.0 * math.pi * float(np.prod(semi)) / 3.0
@@ -708,7 +761,6 @@ def _bounding_semi_axes(x: np.ndarray, guess: np.ndarray) -> np.ndarray:
     semi = 1.0 / np.sqrt(u)
     # Make sure of the enclosure despite the solver's tolerance
     return semi * max(1.0, float(np.max(np.sqrt(np.sum((pts / semi) ** 2, axis=1)))))
-
 
 
 def _signed_volume(v: np.ndarray, f: np.ndarray) -> float:
@@ -1060,9 +1112,7 @@ def _read_generic(path: Path) -> tuple[np.ndarray, np.ndarray]:
     try:
         import meshio
     except ModuleNotFoundError as exc:
-        raise ValueError(
-            f"{path}: unknown shape model format. Install trimesh or meshio to read it, or pass fmt=."
-        ) from exc
+        raise ValueError(f"{path}: unknown shape model format. Install trimesh or meshio to read it, or pass fmt=.") from exc
     mesh = meshio.read(path)
     tri = mesh.cells_dict.get("triangle")
     if tri is None:
