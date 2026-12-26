@@ -71,8 +71,3 @@ integrators changed, so compare the frame counts in the JSON file (`extra.n_fram
 Add an entry to `TASKS` and a branch in `_task()` in `bench_releases.py`. Use only the arguments of `Simulation`,
 `add_body`, `set_parameter` and `run` that every release you compare accepts, and return the wall time of the part to
 be measured.
-
-## Spin and Yarkovsky models
-
-`spin/` holds the scripts that compare Swiftest's spin, YORP and Yarkovsky models with the RMVS3 code of Brož. See
-`spin/README.md` and `spin/YARKOVSKY.md`.

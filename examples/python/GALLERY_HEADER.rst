@@ -6,7 +6,6 @@
 Example Gallery
 ###############
 
-Below is a collection of complete, runnable examples demonstrating Swiftest's N-body integrators,
-collisional fragmentation engine (SyMBA + Fraggle), non-Keplerian force models, ring-moon dynamics,
-and zero-copy Arrow IPC / Awkward Array analysis workflow. Each example can be downloaded as a
-standalone Python script or Jupyter notebook.
+Complete, runnable examples of Swiftest's N-body integrators, its non-Keplerian force models, spin and tidal
+evolution, collisional fragmentation (SyMBA with Fraggle), and the Ringmoons ring-satellite model. Each example can be
+downloaded as a standalone Python script or a Jupyter notebook.

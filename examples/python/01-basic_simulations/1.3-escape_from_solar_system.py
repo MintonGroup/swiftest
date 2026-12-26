@@ -10,6 +10,7 @@ away by escaped bodies, preserving global conservation across the discard event.
 
 import tempfile
 
+import astropy.units as u
 import awkward as ak
 import matplotlib.pyplot as plt
 import numpy as np
@@ -32,9 +33,6 @@ with tempfile.TemporaryDirectory() as tmpdir:
     )
     sim.add_solar_system_body(["Sun", "Jupiter", "Saturn", "Uranus", "Neptune"])
 
-    density = 3000.0 * sim.KG2MU / sim.M2DU**3
-    mass = 1e-4 * swiftest.MEarth * sim.KG2MU
-    radius = (3.0 * mass / (4.0 * np.pi * density)) ** (1.0 / 3.0)
 
     # Hyperbolic orbit with perihelion q = 1.0 AU (semi-major axis a = q / (e - 1) = 10 AU for e = 1.1)
     e_hyp = 1.1
@@ -48,9 +46,8 @@ with tempfile.TemporaryDirectory() as tmpdir:
         capom=30.0,
         omega=0.0,
         capm=0.0,
-        mass=mass,
-        radius=radius,
-        Ip=[0.4, 0.4, 0.4],
+        mass=1e-4 * u.M_earth,
+        density=3000.0 * u.kg / u.m**3,
         rot=[0.0, 0.0, 1.0e5],
     )
 
@@ -60,7 +57,7 @@ with tempfile.TemporaryDirectory() as tmpdir:
         dt=0.02,
         tstep_out=0.1,
         rmax=50.0,
-        mtiny=2.0 * mass,
+        mtiny=(2e-4 * u.M_earth).to_value(u.M_sun),
     )
 
     # %%

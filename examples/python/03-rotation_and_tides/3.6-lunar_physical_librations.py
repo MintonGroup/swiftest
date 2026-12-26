@@ -33,6 +33,8 @@ The run covers 60 years, which takes about a second.
 
 import tempfile
 
+import astropy.constants as const
+import astropy.units as u
 import matplotlib.pyplot as plt
 import numpy as np
 import pyshtools
@@ -52,15 +54,14 @@ import swiftest
 # the figure is built, in units of :math:`m R^2`: the figure itself, and the moments that go with it, come from the
 # degree-2 terms of the field and from the tides.
 
-AUKM = 1.495978707e8  # km
-M_earth, M_sun = 5.9722e24, 1.98847e30  # kg
-G = 6.6743e-20 * 86400.0**2  # km^3 / (kg d^2)
+M_earth, M_sun = const.M_earth.to_value(u.kg), const.M_sun.to_value(u.kg)
+G = const.G.to_value(u.km**3 / (u.kg * u.day**2))
 
 grail = pyshtools.datasets.Moon.GRGM1200B(lmax=3)
 c_lm = grail.coeffs.copy()
 c_lm[:, 1, :] = 0.0
-R_moon = grail.r0 / 1e3  # km
-M_moon = grail.gm / 6.6743e-11  # kg
+R_moon = (grail.r0 * u.m).to_value(u.km)
+M_moon = (grail.gm * u.m**3 / u.s**2 / const.G).to_value(u.kg)
 J2, C22 = -c_lm[0, 2, 0] * np.sqrt(5), c_lm[0, 2, 2] * np.sqrt(5 / 12)
 beta, gamma, I_mean = 631.0213e-6, 227.7317e-6, 0.392728
 C_moon = I_mean * 3 * (1 + beta) / (3 + beta + gamma - beta * gamma)
@@ -100,10 +101,10 @@ s_i = np.array([-9.4591261374e-7, -6.3419112927e-7, -5.0230520036e-10, -1.709272
                 -1.2295875216e-13, -2.4641040361e-14, -2.4038824848e-14, -7.9022589544e-17])  # 1/s  # fmt: skip
 r_i = np.array([8.1074541438e-10, 8.5289052773e-10, 2.8740137719e-14, 6.2186426095e-15, 1.5631724063e-12,
                 3.4739850530e-14, 8.1522986569e-17, 2.1438046989e-17, 4.0680469600e-20])  # fmt: skip
-tau_gmr = -1 / s_i / 86400  # d
-k_gmr = r_i * tau_gmr * 86400
+tau_gmr = (-1 / s_i * u.s).to_value(u.day)
+k_gmr = -r_i / s_i
 k_E_gmr = 0.024068
-month, year = 27.212, 365.25  # d
+month, year = 27.212, u.yr.to(u.day)  # d
 k2_month = 0.02416
 
 
@@ -183,8 +184,9 @@ dt = 0.25  # d
 
 def vectors(target, center):
     v = Horizons(id=target, location=center, epochs=2451545.0, id_type=None).vectors(refplane="ecliptic")
-    return (np.array([float(v[k][0]) for k in ("x", "y", "z")]) * AUKM,
-            np.array([float(v[k][0]) for k in ("vx", "vy", "vz")]) * AUKM)  # fmt: skip
+    au = u.au.to(u.km)  # Horizons gives AU and AU/d
+    return (np.array([float(v[k][0]) for k in ("x", "y", "z")]) * au,
+            np.array([float(v[k][0]) for k in ("vx", "vy", "vz")]) * au)  # fmt: skip
 
 
 moon_rv = vectors("301", "500@399")
@@ -193,9 +195,9 @@ earth_rv = vectors("399", "500@10")
 
 def lunar_system(simdir, years, att=None, rate=None):
     """The Earth, the Moon and the Sun. With att, the Moon's principal axes (columns) and its spin rate (rad/d)."""
-    sim = swiftest.Simulation(simdir=simdir, integrator="whm", DU="km", TU="d", MU="kg", tstop=years * 365.25, dt=dt,
+    sim = swiftest.Simulation(simdir=simdir, integrator="whm", DU="km", TU="d", MU="kg", tstop=years * u.yr, dt=dt,
                               tstep_out=1.0, rotation=True, general_relativity=False, verbose=False)  # fmt: skip
-    sim.add_body(name="Earth", mass=M_earth, radius=6378.137, rh=[0.0, 0.0, 0.0], vh=[0.0, 0.0, 0.0])
+    sim.add_body(name="Earth", mass=M_earth, radius=const.R_earth.to_value(u.km), rh=[0.0, 0.0, 0.0], vh=[0.0, 0.0, 0.0])
     kw = {}
     if att is not None:
         q = Rotation.from_matrix(att).as_quat()
@@ -213,7 +215,7 @@ def lunar_system(simdir, years, att=None, rate=None):
         }
     sim.add_body(name="Moon", mass=M_moon, radius=R_moon, rh=moon_rv[0], vh=moon_rv[1], **kw)
     child = sim.add_external_perturbers(host_rh=earth_rv[0], host_vh=earth_rv[1], step_multiplier=16, verbose=False)
-    child.add_body(name="Sun", mass=M_sun, radius=696000.0, rh=[0.0, 0.0, 0.0], vh=[0.0, 0.0, 0.0])
+    child.add_body(name="Sun", mass=M_sun, radius=const.R_sun.to_value(u.km), rh=[0.0, 0.0, 0.0], vh=[0.0, 0.0, 0.0])
     sim.run()
     return sim.to_xarray("data")
 
@@ -227,8 +229,8 @@ def orbit(data):
     h_hat /= np.linalg.norm(h_hat, axis=1)[:, None]
     node = np.unwrap(np.arctan2(h_hat[:, 0], -h_hat[:, 1]))
     nvec = np.column_stack([np.cos(node), np.sin(node), np.zeros_like(node)])
-    u = np.arctan2(np.sum(np.cross(nvec, rh) * h_hat, axis=1), np.sum(nvec * rh, axis=1))
-    lam = np.unwrap(node + u)
+    arg_lat = np.arctan2(np.sum(np.cross(nvec, rh) * h_hat, axis=1), np.sum(nvec * rh, axis=1))
+    lam = np.unwrap(node + arg_lat)
     varpi = np.unwrap(np.radians(m.capom.values + m.omega.values))
     return {
         "t": t,
@@ -249,7 +251,7 @@ r = np.linalg.norm(o["rh"], axis=1)
 K = 3 * G * M_earth * np.mean(r**-3.0) / (2 * n * abs(g)) * (J2 + 2 * C22) / C_moon
 i_orb = np.radians(o["inc"])
 theta = brentq(lambda x: K * np.cos(x) * np.sin(x) - np.sin(x - i_orb), i_orb, i_orb + 0.1) - i_orb
-print(f"node period {2 * np.pi / abs(g) / 365.25:.2f} yr, i = {o['inc']:.4f} deg")
+print(f"node period {(2 * np.pi / abs(g) * u.day).to(u.yr):.2f}, i = {o['inc']:.4f} deg")
 print(f"Peale tilt {np.degrees(theta):.4f} deg")
 
 h0 = np.cross(*moon_rv)
@@ -281,7 +283,7 @@ att = np.column_stack([x_b, np.cross(s_hat, x_b), s_hat])
 
 years = 60.0
 args_names = ["l'", "l", "2F-2D", "2l-2D", "l-2D", "2l-2F", "l-F", "Omega", "2l'", "2l", "2D"]
-arcsec = np.degrees(1.0) * 3600
+arcsec = u.rad.to(u.arcsec)
 
 
 def librations(data, o, P=None):
@@ -357,9 +359,10 @@ tau_forced = (lib["tau"] - c[0] - c[1] * t - free) * arcsec
 model = sum(v * np.sin(lib["args"][args_names.index(k)]) for k, v in eckhardt.items())
 
 fig, (ax1, ax2) = plt.subplots(2, 1, figsize=(7, 7))
-show = t < 4 * 365.25
-ax1.plot(t[show] / 365.25, tau_forced[show], lw=2, label="Swiftest")
-ax1.plot(t[show] / 365.25, model[show], lw=1, ls="--", color="k", label="Eckhardt (1981), three largest terms")
+t_yr = (t * u.day).to_value(u.yr)
+show = t_yr < 4
+ax1.plot(t_yr[show], tau_forced[show], lw=2, label="Swiftest")
+ax1.plot(t_yr[show], model[show], lw=1, ls="--", color="k", label="Eckhardt (1981), three largest terms")
 ax1.set_ylim(-140, 180)
 ax1.legend(loc="upper right", ncol=2, fontsize="small")
 ax1.set_xlabel("Years since J2000")
@@ -393,8 +396,8 @@ tilt = np.degrees(np.arccos(zb[:, 2]))
 print(f"tilt of the spin axis from the ecliptic pole: {tilt.mean():.4f} deg (LLR 1.543 deg)")
 
 
-def deg_xy(u):
-    return np.degrees(u[:, 0]), np.degrees(u[:, 1])
+def deg_xy(vec):
+    return np.degrees(vec[:, 0]), np.degrees(vec[:, 1])
 
 
 fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(10, 5), gridspec_kw={"width_ratios": [1, 1.1]})
@@ -402,7 +405,7 @@ ax1.plot(*deg_xy(o["h_hat"]), lw=1, label="Orbit pole")
 ax1.plot(*deg_xy(zb), lw=1, label="Spin axis of the mantle")
 ax1.plot(*deg_xy(core_hat), lw=1, label="Spin axis of the core")
 ax1.plot(0, 0, "k+", ms=10)
-for k in np.linspace(0, 18.6 * 365.25, 4, endpoint=False).astype(int):
+for k in np.linspace(0, (18.6 * u.yr).to_value(u.day), 4, endpoint=False).astype(int):  # daily frames
     ax1.plot([np.degrees(o["h_hat"][k, 0]), np.degrees(zb[k, 0])], [np.degrees(o["h_hat"][k, 1]), np.degrees(zb[k, 1])],
              "k:", lw=1)  # fmt: skip
 ax1.set_aspect("equal")
@@ -410,11 +413,11 @@ ax1.set_xlabel("Ecliptic x (deg)")
 ax1.set_ylabel("Ecliptic y (deg)")
 ax1.set_title("Poles seen from the ecliptic pole (+); the core's stays near it")
 ax1.legend(loc="upper right", fontsize="small")
-ax2.plot(t / 365.25, tilt, lw=1, color="C1", label="Mantle from the ecliptic pole")
+ax2.plot(t_yr, tilt, lw=1, color="C1", label="Mantle from the ecliptic pole")
 core_tilt = np.degrees(np.arccos(np.clip(core_hat[:, 2], -1, 1)))
-ax2.plot(t / 365.25, core_tilt, lw=1, color="C2", label="Core from the ecliptic pole")
+ax2.plot(t_yr, core_tilt, lw=1, color="C2", label="Core from the ecliptic pole")
 mc = np.sum(core_hat * zb, axis=1)
-ax2.plot(t / 365.25, np.degrees(np.arccos(np.clip(mc, -1, 1))), lw=1, color="C7", label="Mantle from the core")
+ax2.plot(t_yr, np.degrees(np.arccos(np.clip(mc, -1, 1))), lw=1, color="C7", label="Mantle from the core")
 ax2.axhline(1.543, color="k", ls="--", lw=1, label="LLR tilt")
 ax2.set_xlabel("Years since J2000")
 ax2.set_ylabel("Angle (deg)")

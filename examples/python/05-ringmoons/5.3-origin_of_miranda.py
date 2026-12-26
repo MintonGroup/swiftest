@@ -11,8 +11,7 @@ this way from an ancient ring, which is why it is the innermost of the major moo
 
 This example uses their ring: particles with Miranda's density of 1200 kg/m³, holding :math:`3 \times 10^{20}` kg, with
 a surface density falling as :math:`r^{-3}` from the top of Uranus's atmosphere to the fluid Roche limit (the default
-of :meth:`~swiftest.Simulation.add_ring`). Uranus's tides use :math:`k_2 = 0.104` and :math:`Q = 3000`. The full setup
-is in ``examples/standalone/Ringmoons/Hesselbrock_and_Minton_2019_Origin_of_Miranda``.
+of :meth:`~swiftest.Simulation.add_ring`). Uranus's tides use :math:`k_2 = 0.104` and :math:`Q = 3000`.
 
 .. [#hm2019] Hesselbrock, A. J. & Minton, D. A. (2019). Three dynamical evolution regimes for coupled ring-satellite
    systems and implications for the formation of the Uranian satellite Miranda. The Astronomical Journal 157, 30.

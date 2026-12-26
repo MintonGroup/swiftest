@@ -18,6 +18,7 @@ The test is whether its perilunes remain concentrated around the south pole for
 
 import tempfile
 
+import astropy.units as u
 import matplotlib.pyplot as plt
 import numpy as np
 import pyshtools
@@ -37,13 +38,12 @@ import swiftest
 # The original degree and order 100 truncation of GRGM900C supplies both GM
 # and the 1738 km reference radius. The initial altitude is 50.48 km.
 
-day = 86400.0
 a0, e0, i0, node0, omega0 = 1863.0, 0.04, 90.0, 0.0, 270.0
 grail = pyshtools.datasets.Moon.GRGM900C(lmax=100)
 clm = grail.coeffs.copy()
 clm[:, 1, :] = 0.0
-radius = grail.r0 / 1000
-mu = grail.gm * day**2 / 1e9
+radius = (grail.r0 * u.m).to_value(u.km)
+mu = (grail.gm * u.m**3 / u.s**2).to_value(u.km**3 / u.day**2)
 r0, v0 = el2xv([mu], [a0], [e0], [i0], [node0], [omega0], [0.0])
 
 # %%
@@ -92,16 +92,16 @@ states = {
 
 
 def state(name):
-    """Return the initial position and velocity in km and km/day."""
+    """Return the initial position and velocity in km and km/day (the table gives km and km/s)."""
     rv = np.array(states[name])
-    return rv[:3], rv[3:] * day
+    return rv[:3], (rv[3:] * u.km / u.s).to_value(u.km / u.day)
 
 
 # %%
 # Let the lunar figure respond
 # ----------------------------
 #
-# Use the 14 relaxation modes fitted in Example 3.8, with the same mantle
+# Use the 14 relaxation modes fitted in Example 3.6, with the same mantle
 # moments and fluid-core coupling. Both representations of the Moon start
 # with the same orientation and spin. The central Moon carries the full
 # degree-100 field and the massive Moon in the Earth system carries degrees
@@ -155,7 +155,7 @@ figure = {
 # Integrate the three levels
 # --------------------------
 #
-# Use WHM at all levels for this long run (see Example 4.5 for the integrator
+# Use WHM at all levels for this long run (see Example 3.4 for the integrator
 # comparison). The steps are 20 seconds, 20 minutes and 4 hours. The two
 # outer levels use the Swiftest catalogue for physical properties only.
 # Replace the catalogue state vectors with the DE421 vectors above. Swiftest
@@ -175,7 +175,7 @@ def propagate(folder, step=20):
         general_relativity=False,
         close_encounter_check=True,
         compute_conservation_values=False,
-        dt=step / day,
+        dt=step * u.s,
         tstop=180.0,
         istep_out=120 // step,
         verbose=False,

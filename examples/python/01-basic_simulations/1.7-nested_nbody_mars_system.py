@@ -1,16 +1,24 @@
-"""
-Planetocentric Frame Alignment: Mars, Phobos, and Deimos
-========================================================
+r"""
+A Nested Simulation: Mars's Moons and the Sun
+=============================================
 
-When modeling planetary satellite systems, JPL Horizons returns state vectors in the ecliptic
-frame where a planet's equatorial moons appear artificially inclined by the planet's obliquity.
-Passing ``align_to_central_body_rotation=True`` to ``add_solar_system_body()`` automatically
-rotates the entire system into the central body's equatorial plane so its oblateness (:math:`J_2`,
-:math:`J_4`) aligns with the :math:`z`-axis.
+A satellite system is costly to integrate together with the planets: the step has to resolve the shortest orbit,
+Phobos's 7.7 hours, while the Sun and planets would need a step of days. A *nested* simulation splits the work. The
+main simulation holds Mars, Phobos and Deimos, with a step set by Phobos. The Sun and planets move in a second
+simulation, the *external perturber* simulation, with a step set by their own orbits, and Mars's whole system is a
+single body in it. Each step of the main simulation feels the tide of the outer bodies, interpolated between the outer
+simulation's steps (:meth:`~swiftest.Simulation.add_external_perturbers`).
+
+This example runs the Mars system twice, alone and nested in the Solar System, and compares the orbit of Deimos.
+Alone, Mars's oblateness makes the orbit precess about Mars's equator at a fixed tilt. Nested, the Sun's tide also pulls
+the orbit toward Mars's orbital plane, and the tilt of Deimos's orbit from the equator changes as it precesses.
+Example 3.2 follows this to the Laplace plane.
 """
 
 import tempfile
+from pathlib import Path
 
+import astropy.units as u
 import awkward as ak
 import matplotlib.pyplot as plt
 import numpy as np
@@ -18,70 +26,55 @@ import numpy as np
 import swiftest
 
 # %%
-# Initialize Mars, Phobos, and Deimos in Mars's Equatorial Frame
-# --------------------------------------------------------------
-# We use Mars-centric units of kilometers, days, and kilograms (``DU="km"``, ``TU="d"``,
-# ``MU="kg"``) and integrate for 30 days (~94 orbits of Phobos).
+# Two Mars systems
+# ----------------
+# Units are kilometers, days and kilograms. The bodies come from the catalogue, in ecliptic axes, as the outer simulation
+# needs (it shares the axes of the main one). ``add_external_perturbers`` adds the Sun and the planets to a simulation of
+# their own, with Mars's system as its host.
+years = 60.0
+planets = ["Sun", "Mercury", "Venus", "Earth", "Jupiter", "Saturn", "Uranus", "Neptune"]
+workdir = tempfile.TemporaryDirectory()
+runs = {}
+for label in ("Alone", "Nested"):
+    sim = swiftest.Simulation(simdir=Path(workdir.name) / label, integrator="whm", DU="km", TU="d", MU="kg", verbose=False)
+    sim.add_solar_system_body(["Mars", "Phobos", "Deimos"])
+    dt = sim.suggest_dt()  # set by Phobos's orbit
+    sim.set_parameter(dt=dt, tstop=(years * u.yr).to_value(u.day), istep_out=round(10.0 / dt))  # a frame about every 10 days
+    if label == "Nested":
+        outer = sim.add_external_perturbers(planets, verbose=False)
+    sim.run()
+    runs[label] = sim
 
-with tempfile.TemporaryDirectory() as tmpdir:
-    sim = swiftest.Simulation(
-        simdir=tmpdir,
-        integrator="symba",
-        DU="km",
-        TU="d",
-        MU="kg",
-        verbose=False,
-    )
-    sim.add_solar_system_body(["Mars", "Phobos", "Deimos"], align_to_central_body_rotation=True)
-    sim.run(tstart=0.0, tstop=30.0, dt=0.005, tstep_out=0.05)
-
-    r_mars_km = float(sim.frames.cb.radius[0])
-
-    tr_phobos = sim.trajectory("Phobos", compute_elements=True)
-    tr_deimos = sim.trajectory("Deimos", compute_elements=True)
-
-    t_d = ak.to_numpy(tr_phobos.time)
-    px, py = ak.to_numpy(tr_phobos.rh.x) / r_mars_km, ak.to_numpy(tr_phobos.rh.y) / r_mars_km
-    dx, dy = ak.to_numpy(tr_deimos.rh.x) / r_mars_km, ak.to_numpy(tr_deimos.rh.y) / r_mars_km
-
-    inc_phobos = ak.to_numpy(tr_phobos.inc)
-    inc_deimos = ak.to_numpy(tr_deimos.inc)
-    capom_phobos = np.rad2deg(np.unwrap(np.deg2rad(ak.to_numpy(tr_phobos.capom))))
-    capom_deimos = np.rad2deg(np.unwrap(np.deg2rad(ak.to_numpy(tr_deimos.capom))))
-
-    print(f"Mars radius       : {r_mars_km:.1f} km")
-    print(f"Phobos mean inc   : {np.mean(inc_phobos):.2f} deg (equatorial frame)")
-    print(f"Deimos mean inc   : {np.mean(inc_deimos):.2f} deg (equatorial frame)")
-    print(f"Phobos nodal drift: {capom_phobos[-1] - capom_phobos[0]:+.2f} deg over 30 days")
+print(f"Main step: {(sim.param['DT'] * u.day).to(u.min):.1f}; outer step: {outer.param['DT'] * u.day:.2f}")
 
 # %%
-# Visualize the Equatorial Orbits and :math:`J_2`-Driven Nodal Precession
-# -----------------------------------------------------------------------
-fig, axes = plt.subplots(1, 2, figsize=(11.8, 4.6), constrained_layout=True)
+# Deimos's orbit pole
+# -------------------
+# The direction of Mars's spin axis comes from the catalogue. The orbit pole of Deimos is the direction of its specific
+# angular momentum, :math:`\mathbf{r} \times \mathbf{v}`, relative to Mars.
+spin = sim.init_cond.rot.sel(name="Mars").squeeze().values
+spin_axis = spin / np.linalg.norm(spin)
+tilt = {}
+for label, run in runs.items():
+    deimos = run.trajectory("Deimos")
+    r = np.column_stack([ak.to_numpy(deimos.rh[c]) for c in "xyz"])
+    v = np.column_stack([ak.to_numpy(deimos.vh[c]) for c in "xyz"])
+    pole = np.cross(r, v)
+    pole /= np.linalg.norm(pole, axis=1, keepdims=True)
+    tilt[label] = np.degrees(np.arccos(pole @ spin_axis))
+    time = (ak.to_numpy(deimos.time) * u.day).to_value(u.yr)
+    print(f"{label:6s}: Deimos's orbit is tilted {tilt[label].min():.2f} to {tilt[label].max():.2f} deg from the equator")
+workdir.cleanup()
 
-# Panel 1: Equatorial x-y plane in Mars radii
-ax = axes[0]
-theta = np.linspace(0.0, 2.0 * np.pi, 200)
-ax.fill(np.cos(theta), np.sin(theta), color="#c1440e", edgecolor="black", lw=0.8, zorder=5, label="Mars ($1\\,R_{\\rm Mars}$)")
-ax.plot(px, py, color="#1f77b4", lw=1.4, label=r"Phobos ($a \approx 2.76\,R_{\rm Mars}$)")
-ax.plot(dx, dy, color="#2ca02c", lw=1.4, label=r"Deimos ($a \approx 6.92\,R_{\rm Mars}$)")
-ax.set_aspect("equal")
-ax.set_xlim(-8.0, 8.0)
-ax.set_ylim(-8.0, 8.0)
-ax.set_xlabel(r"$x$ ($R_{\rm Mars}$)")
-ax.set_ylabel(r"$y$ ($R_{\rm Mars}$)")
-ax.set_title("Martian System in Mars's Equatorial Plane")
-ax.legend(fontsize=8.5, loc="upper right", frameon=True)
-ax.grid(alpha=0.25)
-
-# Panel 2: J2-driven nodal regression of Phobos and Deimos
-ax = axes[1]
-ax.plot(t_d, capom_phobos - capom_phobos[0], color="#1f77b4", lw=2.0, label="Phobos ($\\Delta\\Omega$)")
-ax.plot(t_d, capom_deimos - capom_deimos[0], color="#2ca02c", lw=2.0, label="Deimos ($\\Delta\\Omega$)")
-ax.set_xlabel("Time (days)")
-ax.set_ylabel(r"Ascending Node Shift $\Delta\Omega$ (deg)")
-ax.set_title("Oblateness-Driven Nodal Regression ($J_2$)")
-ax.legend(fontsize=9.0, loc="lower left", frameon=True)
-ax.grid(alpha=0.25)
-
+# %%
+# The Sun's tide on Deimos
+# ------------------------
+# Alone, the tilt holds steady apart from short-period wobbles. Nested, it swings with the 54-year precession of Deimos's
+# node: the orbit precesses about its Laplace plane, which is tilted from Mars's equator toward Mars's orbit.
+fig, ax = plt.subplots(figsize=(8, 4), layout="constrained")
+ax.plot(time, tilt["Alone"], color="#7f7f7f", lw=1.5, label="Mars system alone")
+ax.plot(time, tilt["Nested"], color="#257de0", lw=1.5, label="Nested in the Solar System")
+ax.set(xlabel="Time (years)", ylabel="Tilt from Mars's equator (deg)", title="The orbit of Deimos")
+ax.legend(frameon=False)
+ax.spines[["top", "right"]].set_visible(False)
 plt.show()

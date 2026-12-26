@@ -66,11 +66,12 @@ with tempfile.TemporaryDirectory() as tmpdir:
     t_ret, a_ret = run_asteroid(f"{tmpdir}/retrograde", yarkovsky=True, obliquity_deg=180.0)
     t_off, a_off = run_asteroid(f"{tmpdir}/control", yarkovsky=False, obliquity_deg=0.0)
 
-da_pro_km = (a_pro - a_pro[0]) * swiftest.AU2M * 1e-3
-da_ret_km = (a_ret - a_ret[0]) * swiftest.AU2M * 1e-3
-da_off_km = (a_off - a_off[0]) * swiftest.AU2M * 1e-3
+da_pro_km = ((a_pro - a_pro[0]) * u.au).to_value(u.km)
+da_ret_km = ((a_ret - a_ret[0]) * u.au).to_value(u.km)
+da_off_km = ((a_off - a_off[0]) * u.au).to_value(u.km)
 
-print(f"Prograde   da/dt : {(a_pro[-1] - a_pro[0]) / t_pro[-1] * 1e6:+.4f} AU/Myr")
+dadt_pro = (a_pro[-1] - a_pro[0]) * u.au / (t_pro[-1] * u.yr)
+print(f"Prograde   da/dt : {dadt_pro.to_value(u.au / u.Myr):+.4f} AU/Myr")
 print(f"Prograde   1 kyr drift : {da_pro_km[-1]:+.1f} km")
 print(f"Retrograde 1 kyr drift : {da_ret_km[-1]:+.1f} km")
 print(f"No-Yark    1 kyr drift : {da_off_km[-1]:+.3e} km")

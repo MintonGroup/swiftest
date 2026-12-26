@@ -1,10 +1,8 @@
 .. _gal-collisions:
 
-Collisions, Fragmentation, and Close Encounters
-===============================================
+Collisions and Fragmentation
+============================
 
-These examples showcase Swiftest's ``symba`` integrator paired with the ``fraggle`` collisional
-fragmentation model and high-cadence close-encounter logging. They demonstrate inspecting jagged
-collisional histories with ``sim.collision_tree``, tracing progenitor/fragment genealogy with
-``sim.follow_lineage()``, and splicing substep close-encounter trajectories via
-``sim.encounter_log`` and ``sim.trajectory(..., include_encounters=True)``.
+These examples pair the ``symba`` integrator with the ``fraggle`` fragmentation model. They animate the collisional
+regimes that Fraggle resolves, from mergers to supercatastrophic disruptions, and read the collision history of a
+growing planetary system from ``sim.collision_tree``.

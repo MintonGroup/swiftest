@@ -11,6 +11,8 @@ flat segment gives an exact solution while the spin remains within it.
 
 import tempfile
 
+import astropy.constants as const
+import astropy.units as u
 import awkward as ak
 import matplotlib.pyplot as plt
 import numpy as np
@@ -30,12 +32,13 @@ import swiftest
 # The coefficients here illustrate the calculation. A physical prediction needs
 # coefficients for the asteroid's shape and thermal properties.
 
-radius_m = 100.0
-density = 2500.0
+radius = 100.0 * u.m
+density = 2500.0 * u.kg / u.m**3
+mass = (4 * np.pi / 3) * density * radius**3
 initial_obliquity = 60.0
-initial_period = 6 * 3600
+initial_period = 6.0 * u.hour
 initial_tilt = np.deg2rad(initial_obliquity)
-initial_speed = 2 * np.pi / initial_period
+initial_speed = (2 * np.pi / initial_period).to_value(1 / u.s)  # rad/s
 efficiency = 0.33
 axial_coefficient = 3e-4
 tilt_coefficient = -4e-3
@@ -67,18 +70,17 @@ with (
         capom=0.0,
         omega=0.0,
         capm=0.0,
-        mass=(4 * np.pi / 3) * density * radius_m**3 / sim.MU2KG,
-        radius=radius_m / sim.DU2M,
-        Ip=[0.4] * 3,
+        mass=mass,
+        radius=radius,
         obliquity=initial_obliquity,
         precession_angle=0.0,
-        rotation_period=initial_period / sim.TU2S,
+        rotation_period=initial_period,
     )
     sim.run(tstop=1000.0, dt=0.1, tstep_out=5.0)
     trajectory = sim.trajectory("Asteroid", compute_spin_elements=True)
     years = ak.to_numpy(trajectory.time)
-    seconds = years * float(sim.TU2S)
-    period = ak.to_numpy(trajectory.rotation_period) * float(sim.TU2S)
+    seconds = (years * u.yr).to_value(u.s)
+    period = (ak.to_numpy(trajectory.rotation_period) * u.yr).to_value(u.s)
     tilt = np.deg2rad(ak.to_numpy(trajectory.obliquity))
 
 speed = 2 * np.pi / period
@@ -93,9 +95,8 @@ speed = 2 * np.pi / period
 # :math:`\epsilon=\epsilon_0+(g/f)\log(1+ft/\omega_0)`. Both are the
 # coefficients times :math:`\eta F R / (c\,C M)`, with :math:`F = L_\odot / (4 \pi a^2)`.
 
-mass = (4 * np.pi / 3) * density * radius_m**3
-flux = swiftest.L_SUN / (4 * np.pi * (2.5 * swiftest.AU2M) ** 2)
-scale = efficiency * flux * radius_m / (swiftest.einsteinC * 0.4 * mass)
+flux = const.L_sun / (4 * np.pi * (2.5 * u.au) ** 2)
+scale = (efficiency * flux * radius / (const.c * 0.4 * mass)).to_value(u.s**-2)
 f = scale * axial_coefficient
 g = scale * tilt_coefficient
 expected_speed = initial_speed + f * seconds
@@ -107,9 +108,10 @@ np.testing.assert_allclose(tilt, expected_tilt, rtol=0, atol=2e-9)
 print(f"Maximum angular-speed error: {np.max(np.abs(speed - expected_speed)):.3g} rad/s")
 print(f"Maximum obliquity error: {np.max(np.abs(tilt - expected_tilt)):.3g} rad")
 
+p0 = initial_period.to_value(u.s)
 fig, (a, b) = plt.subplots(1, 2, figsize=(9.4, 4), layout="constrained")
 for ax, predicted, exact, ylabel in (
-    (a, period - initial_period, 2 * np.pi / expected_speed - initial_period, "Rotation-period change (s)"),
+    (a, period - p0, 2 * np.pi / expected_speed - p0, "Rotation-period change (s)"),
     (b, np.degrees(tilt), np.degrees(expected_tilt), "Obliquity (degrees)"),
 ):
     ax.plot(years, exact, color="0.25", label="Analytic")

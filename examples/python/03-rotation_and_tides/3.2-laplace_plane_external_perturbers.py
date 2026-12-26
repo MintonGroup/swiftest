@@ -35,6 +35,7 @@ References
 import tempfile
 from pathlib import Path
 
+import astropy.units as u
 import matplotlib.pyplot as plt
 import numpy as np
 
@@ -99,7 +100,7 @@ capom = np.rad2deg(np.arctan2(normals[:, 0], -normals[:, 1]))
 period_laplace = 2 * np.pi * np.sqrt(r_laplace**3 / sim.init_cond.Gmass.sel(name="Mars").item())
 norbits = 1e5
 tstop = norbits * period_laplace
-print(f"Orbital period at the Laplace radius: {period_laplace:.2f} d; run length: {tstop / 365.25:.0f} y")
+print(f"Orbital period at the Laplace radius: {period_laplace:.2f} d; run length: {(tstop * u.day).to(u.yr):.0f}")
 
 sim.add_body(name=names, a=radii, e=np.zeros(4), inc=inc, capom=capom, omega=np.zeros(4), capm=np.linspace(0.0, 270.0, 4))
 dt = sim.suggest_dt()  # set by the innermost orbit
@@ -117,7 +118,7 @@ print(f"Main step: {sim.param['DT']:.4f} d; perturber step: {child.param['DT']:.
       f"({sim.param['EXT_PERT_NSUB']} main steps)")  # fmt: skip
 
 ds = sim.to_xarray("data")
-t = ds.time.values / 365.25
+t = (ds.time.values * u.day).to_value(u.yr)
 # Mars's spin axis precesses under the Sun's torque, so the Laplace plane is rebuilt from the current axis
 s_hat = ds.rot.sel(name="Mars").values
 s_hat /= np.linalg.norm(s_hat, axis=1)[:, None]

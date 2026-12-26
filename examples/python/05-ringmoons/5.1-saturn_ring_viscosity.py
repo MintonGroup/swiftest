@@ -3,13 +3,14 @@ Viscous Spreading of a Gaussian Ring Around Saturn
 ==================================================
 
 This example reproduces the viscous ring-spreading benchmark of Salmon et al. (2010) using
-Swiftest's ``ringmoons`` integrator. A narrow Gaussian ring centered at 110,000 km around Saturn
+Swiftest's ``ringmoons`` add-on. A narrow Gaussian ring centered at 110,000 km around Saturn
 spreads radially over 100,000 years under its own effective viscosity. The resulting radial surface
 density history is read directly from the 2D Xarray dataset ``sim.ring``.
 """
 
 import tempfile
 
+import astropy.units as u
 import matplotlib.pyplot as plt
 import numpy as np
 from matplotlib.colors import PowerNorm
@@ -25,7 +26,7 @@ import swiftest
 with tempfile.TemporaryDirectory() as tmpdir:
     sim = swiftest.Simulation(
         simdir=tmpdir,
-        integrator="ringmoons",
+        ringmoons=True,
         MU="kg",
         DU="m",
         TU="yr",
@@ -33,8 +34,8 @@ with tempfile.TemporaryDirectory() as tmpdir:
     )
     sim.add_solar_system_body(["Saturn"], align_to_central_body_rotation=True)
 
-    r_p = 1.0e-2 * sim.M2DU  # 1 cm ring particles
-    rho_p = 900.0 * sim.KG2MU / sim.M2DU**3
+    r_p = (1.0 * u.cm).to_value(u.m)  # ring particle radius
+    rho_p = 900.0  # ring particle density (kg/m^3)
     m_p = (4.0 / 3.0) * np.pi * r_p**3 * rho_p
 
     sim.add_ring(
@@ -52,9 +53,8 @@ with tempfile.TemporaryDirectory() as tmpdir:
     sim.run(tstart=0.0, tstop=1.0e5, dt=100.0, istep_out=10)
 
     ring = sim.ring
-    t_kyr = ring["time"].values * 1e-3
-    r_vals = ring["r"].values
-    r_1000km = (r_vals[0] if r_vals.ndim == 2 else r_vals) * 1e-6  # 10^3 km
+    t_kyr = (ring["time"].values * u.yr).to_value(u.kyr)
+    r_1000km = (ring.r.isel(time=0).values * u.m).to_value(1000 * u.km)  # bin radii at the start
     sigma_1e4 = ring["sigma"].values * 1e-4  # 10^4 kg/m^2
 
     print(f"Ring grid shape : {sigma_1e4.shape} (time x radial bins)")

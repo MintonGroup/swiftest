@@ -4,16 +4,18 @@ Terrestrial Accretion Disk with SyMBA and Fraggle (Chambers 2013)
 
 This example builds the classic terrestrial planet formation disk from Chambers (2013) — 14
 Mars-sized planetary embryos and 140 smaller planetesimals distributed across 0.3–2.0 AU with a
-broken power-law surface density profile alongside the giant planets — and integrates the early
-dynamical excitation and collisional evolution using ``symba`` with ``collision_model="fraggle"``.
+broken power-law surface density profile alongside the giant planets — and follows the first 200,000 years of its
+dynamical excitation and collisional evolution using ``symba`` with ``collision_model="fraggle"``. Chambers followed
+the disk for 300 million years, until the planets had finished growing.
 """
 
 import tempfile
 
-import awkward as ak
 import astropy.units as u
+import awkward as ak
 import matplotlib.pyplot as plt
 import numpy as np
+from matplotlib.animation import FuncAnimation
 
 import swiftest
 
@@ -93,74 +95,95 @@ with tempfile.TemporaryDirectory() as tmpdir:
     )
 
     # %%
-    # Integrate the Early Dynamical Excitation Phase
-    # ----------------------------------------------
-    # For gallery speed we integrate 500 years (dt ~ 6 days), enough to observe gravitational
-    # stirring of the planetesimal swarm by embryos and Jupiter.
+    # Integrate the disk
+    # ------------------
+    # The step is Chambers's, 1/60 of a year (about 6 days), and a frame is saved every thousand years. Bodies lighter
+    # than half a planetesimal do not interact with each other, and Fraggle makes no fragment smaller than
+    # :math:`10^{-4}` of a planetesimal. The run takes about ten minutes.
 
     sim.run(
         tstart=0.0,
-        tstop=500.0,
-        dt=6.0 / 365.25,
-        tstep_out=50.0,
+        tstop=2.0e5,
+        dt=1.0 / 60.0,
+        tstep_out=1000.0,
         mtiny=0.5 * ms,
         minimum_fragment_mass=1e-4 * ms,
         nfrag_reduction=30.0,
     )
 
+    # %%
+    # Each frame's bodies, with their osculating elements, and the origin of each body (initial conditions or the
+    # outcome of the collision that made it) from the body registry, ``sim.bodies``.
     frames = sim.frames
-    el_init = frames.pl[0].xv2el()
-    el_final = frames.pl[-1].xv2el()
+    origin = dict(zip(ak.to_list(sim.bodies.id), ak.to_list(sim.bodies.origin_type), strict=True))
+    time = (ak.to_numpy(frames.time) * u.yr).to_value(u.kyr)
+    disk = []
+    for pl in frames.pl:
+        el = pl.xv2el()
+        a, e, inc = ak.to_numpy(el.a), ak.to_numpy(el.e), ak.to_numpy(el.inc)
+        keep = (a > 0) & (a < 3.0)  # the terrestrial zone, without the Sun and the giant planets
+        kinds = np.array([origin[i] for i in ak.to_list(pl.id)])
+        disk.append({"a": a[keep], "e": e[keep], "inc": inc[keep], "mass": ak.to_numpy(pl.mass)[keep], "origin": kinds[keep]})
 
-    a0, e0, inc0 = ak.to_numpy(el_init.a), ak.to_numpy(el_init.e), ak.to_numpy(el_init.inc)
-    r0 = ak.to_numpy(frames.pl[0].radius)
-
-    a1, e1, inc1 = ak.to_numpy(el_final.a), ak.to_numpy(el_final.e), ak.to_numpy(el_final.inc)
-    r1 = ak.to_numpy(frames.pl[-1].radius)
-
-    # Restrict to the terrestrial zone (a < 3 AU)
-    m0 = a0 < 3.0
-    m1 = a1 < 3.0
-    a0, e0, inc0, r0 = a0[m0], e0[m0], inc0[m0], r0[m0]
-    a1, e1, inc1, r1 = a1[m1], e1[m1], inc1[m1], r1[m1]
-
-    print(f"Initial disk bodies (a < 3 AU) : {len(a0)}, RMS e = {np.sqrt(np.mean(e0**2)):.4f}")
-    print(f"Final disk bodies   (a < 3 AU) : {len(a1)}, RMS e = {np.sqrt(np.mean(e1**2)):.4f}")
+    print(f"Initial disk bodies (a < 3 AU) : {len(disk[0]['a'])}, RMS e = {np.sqrt(np.mean(disk[0]['e'] ** 2)):.4f}")
+    print(f"Final disk bodies   (a < 3 AU) : {len(disk[-1]['a'])}, RMS e = {np.sqrt(np.mean(disk[-1]['e'] ** 2)):.4f}")
     print(f"Collisions recorded            : {len(sim.collision_tree)}")
 
 # %%
-# Compare Initial vs. Stirred Planetesimal Disk
-# ---------------------------------------------
-fig, axes = plt.subplots(2, 2, figsize=(11.5, 7.2), sharex=True, constrained_layout=True)
-
-r_thresh = 2.0e-5  # AU separates embryos from planetesimals
-
-
-def plot_disk(ax_e, ax_i, a_arr, e_arr, i_arr, r_arr, title_prefix):
-    is_emb = r_arr >= r_thresh
-    s_plan = np.clip(r_arr[~is_emb] * 1.4e6, 8.0, 45.0)
-    s_emb = np.clip(r_arr[is_emb] * 3.5e6, 55.0, 180.0)
-
-    ax_e.scatter(a_arr[~is_emb], e_arr[~is_emb], s=s_plan, color="#1f77b4", alpha=0.65, label="Planetesimals")
-    ax_e.scatter(a_arr[is_emb], e_arr[is_emb], s=s_emb, color="#d62728", edgecolor="black", lw=0.7, zorder=5, label="Embryos")
-    ax_e.set_ylim(0.0, 0.065)
-    ax_e.set_title(f"{title_prefix}: Eccentricity")
-    ax_e.grid(alpha=0.25)
-
-    ax_i.scatter(a_arr[~is_emb], i_arr[~is_emb], s=s_plan, color="#1f77b4", alpha=0.65)
-    ax_i.scatter(a_arr[is_emb], i_arr[is_emb], s=s_emb, color="#d62728", edgecolor="black", lw=0.7, zorder=5)
-    ax_i.set_xlim(0.2, 2.3)
-    ax_i.set_ylim(0.0, 1.8)
-    ax_i.set_xlabel("Semi-major Axis $a$ (AU)")
-    ax_i.set_title(f"{title_prefix}: Inclination")
-    ax_i.grid(alpha=0.25)
+# The stirred disk
+# ----------------
+# The embryos stir the planetesimals, and Jupiter and Saturn excite the outer disk through their secular and mean-motion
+# resonances. Collisions merge bodies and break some of them up; the colours give each body's origin. Marker areas are
+# proportional to mass.
+colors = {
+    "Initial conditions": "0.25",
+    "Merger": "#257de0",
+    "Disruption": "#e0a100",
+    "Supercatastrophic": "#e0247d",
+    "Hit and run fragmentation": "#2ca02c",
+}
+m_scale = 60.0 / mb  # marker area of an embryo
 
 
-plot_disk(axes[0, 0], axes[1, 0], a0, e0, inc0, r0, "Initial Disk ($t = 0$ yr)")
-plot_disk(axes[0, 1], axes[1, 1], a1, e1, inc1, r1, "Evolved Disk ($t = 500$ yr)")
+def scatter_disk(ax, d, y):
+    for kind, color in colors.items():
+        sel = d["origin"] == kind
+        ax.scatter(d["a"][sel], d[y][sel], s=np.maximum(m_scale * d["mass"][sel], 2.0), color=color, alpha=0.8, label=kind)
 
-axes[0, 0].set_ylabel("Eccentricity $e$")
-axes[1, 0].set_ylabel("Inclination $i$ (deg)")
-axes[0, 0].legend(loc="upper right", frameon=True)
 
+fig, axes = plt.subplots(2, 2, figsize=(11.5, 7.2), sharex=True, sharey="row", layout="constrained")
+for col, (k, label) in enumerate([(0, "Initial disk"), (-1, f"After {time[-1]:.0f} kyr")]):
+    scatter_disk(axes[0, col], disk[k], "e")
+    scatter_disk(axes[1, col], disk[k], "inc")
+    axes[0, col].set_title(label)
+    axes[1, col].set_xlabel("Semimajor axis (AU)")
+axes[0, 0].set(ylabel="Eccentricity", ylim=(0.0, 0.25))
+axes[1, 0].set(ylabel="Inclination (deg)", ylim=(0.0, 8.0), xlim=(0.2, 2.6))
+axes[0, 1].legend(loc="upper right", fontsize=8, markerscale=0.6)
+for ax in axes.flat:
+    ax.grid(alpha=0.25)
+
+# %%
+# The disk in motion
+# ------------------
+# Eccentricity against semimajor axis, a frame every thousand years.
+fig_anim, ax = plt.subplots(figsize=(8, 4.5), layout="constrained")
+artists = {kind: ax.scatter([], [], s=[], color=color, alpha=0.8, label=kind) for kind, color in colors.items()}
+label = ax.text(0.5, 1.02, "", transform=ax.transAxes, ha="center", fontsize=11)
+ax.set(xlabel="Semimajor axis (AU)", ylabel="Eccentricity", xlim=(0.2, 2.6), ylim=(0.0, 0.25))
+ax.legend(loc="upper left", fontsize=8, markerscale=0.6)
+ax.grid(alpha=0.25)
+
+
+def draw(k):
+    d = disk[k]
+    for kind, scatter in artists.items():
+        sel = d["origin"] == kind
+        scatter.set_offsets(np.column_stack([d["a"][sel], d["e"][sel]]))
+        scatter.set_sizes(np.maximum(m_scale * d["mass"][sel], 2.0))
+    label.set_text(f"{time[k]:5.0f} kyr, {len(d['a'])} bodies")
+    return (*artists.values(), label)
+
+
+animation = FuncAnimation(fig_anim, draw, frames=len(time), interval=80, blit=True)
 plt.show()

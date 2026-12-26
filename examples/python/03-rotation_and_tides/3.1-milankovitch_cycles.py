@@ -12,6 +12,7 @@ and `Zeebe (2017) <https://doi.org/10.3847/1538-3881/aa8cce>`_.
 
 import tempfile
 
+import astropy.units as u
 import matplotlib.pyplot as plt
 import numpy as np
 from scipy.signal import find_peaks, periodogram
@@ -57,8 +58,8 @@ with (
     mu = sun_gm + earth.Gmass.item()
     sim.run(tstop=1_200_000.0, dt=0.08, tstep_out=200.0)
     frame = sim.to_xarray("data").sel(name="Earth")
-    time = frame.time.values / 1000
-    obliquity = frame.spin_elements().obliquity.values
+    time = (frame.time.values * u.yr).to_value(u.kyr)
+    obliquity = frame.swiftest.spin_elements().obliquity.values
     r, v, spin = frame.rh.values, frame.vh.values, frame.rot.values
 
 # %%

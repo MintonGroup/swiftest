@@ -25,6 +25,7 @@ seconds together.
 
 import tempfile
 
+import astropy.units as u
 import matplotlib.pyplot as plt
 import numpy as np
 from scipy.spatial.transform import Rotation
@@ -82,7 +83,7 @@ def libration_angle(sim):
     long_axis = Rotation.from_quat(body.attitude.values[:, [1, 2, 3, 0]]).apply([1.0, 0.0, 0.0])
     toward = -body.rh.values / np.linalg.norm(body.rh.values, axis=1)[:, np.newaxis]
     angle = np.arctan2(np.cross(toward, long_axis)[:, 2], np.sum(toward * long_axis, axis=1))
-    return body.time.values / 365.25, np.degrees(angle)
+    return (body.time.values * u.day).to_value(u.yr), np.degrees(angle)
 
 
 results = {}
@@ -94,7 +95,7 @@ with tempfile.TemporaryDirectory() as tmp:
         n = np.sqrt(sim.GU * (M_didymos + M_dimorphos) / a_binary**3)
         period = 2 * np.pi / n
         w0 = n * np.sqrt(3 * (Ip[1] - Ip[0]) / Ip[2])
-        sim.set_parameter(tstop=years * 365.25, dt=period / 100, tstep_out=12 * period / 100)
+        sim.set_parameter(tstop=years * u.yr, dt=period / 100, tstep_out=12 * period / 100)
         sim.add_body(name="Didymos", mass=M_didymos, radius=0.38, rh=[0.0, 0.0, 0.0], vh=[0.0, 0.0, 0.0])
         sim.add_body(name="Dimorphos", mass=M_dimorphos, radius=R_dimorphos, a=a_binary,
                      rot=[0.0, 0.0, np.degrees(n + np.radians(libration0) * w0)], Ip=Ip, attitude=[0.0, 0.0, 0.0, 1.0],
@@ -103,9 +104,10 @@ with tempfile.TemporaryDirectory() as tmp:
         t, angle = libration_angle(sim)
         led = sim.ledger
         tides = led[led.name == "tides"]
-        results[label] = (t, angle, np.asarray(tides.time) / 365.25, -np.asarray(tides.E))
+        energy = -np.asarray(tides.E) * u.kg * u.km**2 / u.day**2
+        results[label] = (t, angle, (np.asarray(tides.time) * u.day).to_value(u.yr), energy.to_value(u.J))
         print(f"{label}: libration amplitude over the last month {np.abs(angle[t > years - 1 / 12]).max():.2f} deg")
-print(f"Period of the free libration: {2 * np.pi / w0 * 24:.1f} h, orbital period {period * 24:.2f} h")
+print(f"Period of the free libration: {(2 * np.pi / w0 * u.day).to(u.hour):.1f}, orbital period {(period * u.day).to(u.hour):.2f}")
 
 # %%
 # The Libration and the Energy Dissipated
@@ -117,11 +119,12 @@ print(f"Period of the free libration: {2 * np.pi / w0 * 24:.1f} h, orbital perio
 colors = {"Rigid": "#7f7f7f", "Viscous rubble pile": "#1f77b4", "Frictional rubble pile": "#d62728"}
 fig, (ax1, ax2) = plt.subplots(2, 1, figsize=(7, 6.5), sharex=True)
 for label, (t, angle, te, dissipated) in results.items():
-    window = np.floor(t * 365.25 / 5).astype(int)
+    span = (5 * u.day).to_value(u.yr)  # the envelope's window
+    window = np.floor(t / span).astype(int)
     envelope = np.array([np.abs(angle[window == w]).max() for w in np.unique(window)])
-    ax1.plot((np.unique(window) + 0.5) * 5 / 365.25, envelope, color=colors[label], lw=2, label=label)
+    ax1.plot((np.unique(window) + 0.5) * span, envelope, color=colors[label], lw=2, label=label)
     if label != "Rigid":
-        ax2.plot(te, dissipated * 1e6 / 86400**2, color=colors[label], lw=2, label=label)
+        ax2.plot(te, dissipated, color=colors[label], lw=2, label=label)
 for threshold in np.degrees(thresholds):
     ax1.axhline(threshold, color=colors["Frictional rubble pile"], lw=1, ls="--", alpha=0.6)
 ax1.set_ylabel("Libration amplitude (deg)")

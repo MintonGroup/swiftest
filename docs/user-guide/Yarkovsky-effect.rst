@@ -114,7 +114,7 @@ it on. Backward integration does not support the Yarkovsky force,
 because heat conduction does not run backward.
 
 The gallery example
-:ref:`sphx_glr_auto_examples_04-ringmoons_and_planetocentric_4.4-yarkovsky_schach_saturn_rings.py`
+:ref:`sphx_glr_auto_examples_05-ringmoons_5.4-yarkovsky_schach_saturn_rings.py`
 compares the model with the seasonal planetary Yarkovsky and
 Yarkovsky-Schach accelerations of Saturn's ring particles from
 Vokrouhlický et al. (2007).

@@ -7,5 +7,3 @@
 !python/*/
 !python/*/GALLERY_HEADER.rst
 !python/*/*.py
-!standalone/
-!standalone/**

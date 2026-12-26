@@ -11,6 +11,7 @@ supports full rotating spherical-harmonic gravity fields via :math:`4\pi`-normal
 
 import tempfile
 
+import astropy.units as u
 import awkward as ak
 import matplotlib.pyplot as plt
 import numpy as np
@@ -22,41 +23,18 @@ import swiftest
 # -------------------------------------------------------------------------
 # Following Leiva et al. (2017), Chariklo's Jacobi ellipsoid has semi-axes
 # :math:`a = 157` km, :math:`b = 139` km, :math:`c = 86` km, reference radius :math:`R_0 = 123` km,
-# and rotation period :math:`P_{\rm rot} = 7.004` hours. For a homogeneous triaxial ellipsoid,
-# the exact unnormalized degree-2 and degree-4 Stokes coefficients follow Balmino (1994), which
-# we convert to Swiftest's geodesy (:math:`4\pi`) normalization.
+# and rotation period :math:`P_{\rm rot} = 7.004` hours. :func:`swiftest.clm_from_ellipsoid` expands the gravity field
+# of a homogeneous body of that shape in Swiftest's geodesy (:math:`4\pi`) normalization, relative to :math:`R_0`.
 
-cb_mass = 6.1e18  # kg
+cb_mass = 6.1e18 * u.kg
 ref_radius = 123.0  # km
 a_ax, b_ax, c_ax = 157.0, 139.0, 86.0  # km
-cb_t_rot = 7.004 / 24.0  # days
-cb_rot = [[0.0, 0.0, 360.0 / cb_t_rot]]  # deg / day
+cb_rot = [0.0, 0.0, 1.0] * u.cycle / (7.004 * u.hour)
+density = (cb_mass / (4.0 / 3.0 * np.pi * a_ax * b_ax * c_ax * u.km**3)).to_value(u.kg / u.km**3)
 
-
-def triaxial_ellipsoid_clm(a: float, b: float, c: float, r0: float) -> np.ndarray:
-    """Return 4-pi (geodesy) normalized C_lm up to degree l=4 for a homogeneous triaxial ellipsoid."""
-    c_lm = np.zeros((2, 5, 5), dtype=np.float64)
-    c_lm[0, 0, 0] = 1.0
-
-    # Unnormalized degree-2 terms (Balmino 1994)
-    c20_u = (2.0 * c**2 - a**2 - b**2) / (10.0 * r0**2)
-    c22_u = (a**2 - b**2) / (20.0 * r0**2)
-
-    # Unnormalized degree-4 terms (Balmino 1994)
-    c40_u = (15.0 / 7.0) * (c20_u**2 + 2.0 * c22_u**2)
-    c42_u = (5.0 / 7.0) * c20_u * c22_u
-    c44_u = (5.0 / 28.0) * c22_u**2
-
-    # Convert to 4-pi geodesy normalization: C_lm_bar = C_lm / sqrt((2 - delta_m0)*(2l+1)*(l-m)!/(l+m)!)
-    c_lm[0, 2, 0] = c20_u / np.sqrt(5.0)
-    c_lm[0, 2, 2] = c22_u / np.sqrt(5.0 / 12.0)
-    c_lm[0, 4, 0] = c40_u / np.sqrt(9.0)
-    c_lm[0, 4, 2] = c42_u / np.sqrt(2.0 * 9.0 / 360.0)
-    c_lm[0, 4, 4] = c44_u / np.sqrt(2.0 * 9.0 / 40320.0)
-    return c_lm
-
-
-c_lm = triaxial_ellipsoid_clm(a_ax, b_ax, c_ax, ref_radius)
+c_lm, _ = swiftest.clm_from_ellipsoid(
+    cb_mass.to_value(u.kg), density, a_ax, b_ax, c_ax, lmax=4, lref_radius=True, ref_radius=ref_radius
+)
 
 print(f"Reference radius : {ref_radius:.1f} km")
 print(f"C_20 (oblateness): {c_lm[0, 2, 0]:+.5f}")

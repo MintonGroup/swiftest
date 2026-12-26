@@ -3,7 +3,7 @@
 Basic Simulations and Data Analysis
 ===================================
 
-These examples introduce the core :class:`~swiftest.Simulation` workflow: initializing Solar System
-and custom bodies, running symplectic integrations, inspecting trajectories and discards with
-``sim.frames``, ``sim.bodies``, and ``sim.trajectory()``, monitoring energy and angular momentum
-conservation, and checkpointing/restarting runs.
+These examples introduce the :class:`~swiftest.Simulation` workflow: adding Solar System and custom bodies, running
+the integrators, reading trajectories, discards and close encounters from ``sim.frames``, ``sim.bodies``,
+``sim.trajectory()`` and ``sim.encounter_log``, checking energy and angular momentum, restarting a run, and nesting
+one simulation inside another.

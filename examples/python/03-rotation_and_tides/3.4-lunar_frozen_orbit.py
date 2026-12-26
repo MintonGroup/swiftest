@@ -19,6 +19,7 @@ import tempfile
 from contextlib import chdir
 from time import perf_counter
 
+import astropy.units as u
 import matplotlib.pyplot as plt
 import numpy as np
 import pyshtools
@@ -37,17 +38,16 @@ import swiftest
 # of mass. The first download is cached by SHTOOLS.
 #
 # The default Swiftest catalogue epoch (MBCL) gives all three systems the same ecliptic
-# axes and epoch without a live Horizons query. As in Example 3.6, use planetary system
+# axes and epoch without a live Horizons query. As in Example 3.1, use planetary system
 # masses for unresolved satellites. Earth and the Moon are resolved separately here.
 
-day = 86400.0
-duration = 6624
-sample = 12
+duration = 6624  # s
+sample = 12  # s
 grail = pyshtools.datasets.Moon.GRGM1200B(lmax=100)
 clm = grail.coeffs.copy()
 clm[:, 1, :] = 0.0
-radius = grail.r0 / 1000
-mu = grail.gm * day**2 / 1e9
+radius = (grail.r0 * u.m).to_value(u.km)
+mu = (grail.gm * u.m**3 / u.s**2).to_value(u.km**3 / u.day**2)
 planets = ["Sun", "Mercury", "Venus", "Mars", "Jupiter", "Saturn", "Uranus", "Neptune"]
 
 with tempfile.TemporaryDirectory() as tmp, swiftest.Simulation(simdir=tmp, DU="km", TU="d", MU="kg", verbose=False) as pair:
@@ -59,7 +59,7 @@ with tempfile.TemporaryDirectory() as tmp, swiftest.Simulation(simdir=tmp, DU="k
 # The Moon's tidal response
 # --------------------------
 #
-# Repeat the fit in Example 3.8. Retain the seven slow mantle modes of Gevorgyan, Matsuyama
+# Repeat the fit in Example 3.6. Retain the seven slow mantle modes of Gevorgyan, Matsuyama
 # & Ragazzo (2023) and fit the shorter relaxation times to the lunar laser ranging lag from
 # 10 to 1000 days. The real part of the monthly Love number fixes the elastic term.
 # Relaxation times are in days. The fluid core has its own spin.
@@ -68,9 +68,9 @@ s_i = np.array([-9.4591261374e-7, -6.3419112927e-7, -5.0230520036e-10, -1.709272
                 -1.2295875216e-13, -2.4641040361e-14, -2.4038824848e-14, -7.9022589544e-17])  # 1/s  # fmt: skip
 r_i = np.array([8.1074541438e-10, 8.5289052773e-10, 2.8740137719e-14, 6.2186426095e-15, 1.5631724063e-12,
                 3.4739850530e-14, 8.1522986569e-17, 2.1438046989e-17, 4.0680469600e-20])  # fmt: skip
-tau_gmr = -1 / s_i / 86400  # d
-k_gmr = r_i * tau_gmr * 86400
-month, year = 27.212, 365.25  # d
+tau_gmr = (-1 / s_i * u.s).to_value(u.day)
+k_gmr = -r_i / s_i
+month, year = 27.212, u.yr.to(u.day)  # d
 k2_month = 0.02416
 
 
@@ -98,7 +98,7 @@ k_E = k2_month - np.sum(k_mode / (1 + (2 * np.pi / month * tau_d) ** 2))
 # %%
 # Approximate the Cassini geometry with a pole 1.54 degrees from the ecliptic pole,
 # opposite the orbit pole. Point the long axis toward Earth projected into the equator.
-# This short experiment omits the long free-libration adjustment of Example 3.8.
+# This short experiment omits the long free-libration adjustment of Example 3.6.
 # The columns of ``axes`` define the *initial* lunar equator and prime meridian in inertial
 # space. Keep this reporting frame fixed even as the Moon turns.
 
@@ -151,11 +151,11 @@ r0, v0 = el2xv([mu], [a0], [e0], [i0], [0.0], [g0], [360 - g0])
 # 12, 276 and 1656 seconds. IAS15 can subdivide these intervals adaptively. The Moon
 # appears as the central body and again as the massive host in the Earth simulation.
 # The two copies start with the same spin and rheology and evolve independently.
-# The Earth simulation uses the degree-3 field of Example 3.8. The massless orbiter
+# The Earth simulation uses the degree-3 field of Example 3.6. The massless orbiter
 # samples the degree-100 field. All direct tides pass inward, including the Sun's.
 #
 # Earth enters the outer simulation automatically as the Earth–Moon barycenter, completing
-# the eight planets. Relativity is enabled on that level as in Example 3.6.
+# the eight planets. Relativity is enabled on that level as in Example 3.1.
 
 
 def model(root, methods, step):
@@ -168,8 +168,8 @@ def model(root, methods, step):
         MU="kg",
         integrator=inner,
         rotation=True,
-        dt=step / day,
-        tstop=duration / day,
+        dt=step * u.s,
+        tstop=duration * u.s,
         istep_out=sample // step,
         general_relativity=False,
         close_encounter_check=True,
@@ -209,7 +209,7 @@ def integrate(methods, step, repeats=3):
                 elapsed.append(perf_counter() - start)
         sim.read_output_file(verbose=False)
         state = sim.to_xarray("data").sel(name="Orbiter").transpose("time", ...)
-        np.testing.assert_allclose(state.time.values * day, seconds, rtol=0, atol=1e-8)
+        np.testing.assert_allclose((state.time.values * u.day).to_value(u.s), seconds, rtol=0, atol=1e-8)
         r, v = state.rh.values @ axes, state.vh.values @ axes
         a, e, inc, _, g = xv2el(np.full(len(r), mu), r, v)[:5]
         return r, (a, e, inc, g), np.median(elapsed[1:])
@@ -233,7 +233,7 @@ runs = [integrate(case, sample) for case in cases]
 # read by following the path from the open circle. At very small eccentricity even a small
 # change in the eccentricity vector can move the periapsis through a large angle.
 
-minutes = seconds / 60
+minutes = (seconds * u.s).to_value(u.min)
 colors = ["#174b73", "#cd5229", "#008477", "#80449b"]
 markers = ["o", "s", "^", "D"]
 fig = plt.figure(figsize=(11, 5.9), layout="constrained")

@@ -50,30 +50,28 @@ with tempfile.TemporaryDirectory() as tmpdir:
     tr_nogr = sim_nogr.trajectory("Mercury", compute_elements=True)
 
     t_yr = ak.to_numpy(tr_gr.time)
+    t_century = (t_yr * u.yr).to_value(100 * u.yr)
     varpi_gr = np.unwrap(ak.to_numpy(tr_gr.varpi), period=360.0)
     varpi_nogr = np.unwrap(ak.to_numpy(tr_nogr.varpi), period=360.0)
 
     # Relative precession in arcseconds
-    dvarpi_gr_arcsec = (varpi_gr - varpi_gr[0]) * 3600.0
-    dvarpi_nogr_arcsec = (varpi_nogr - varpi_nogr[0]) * 3600.0
+    deg2arcsec = u.deg.to(u.arcsec)
+    dvarpi_gr_arcsec = (varpi_gr - varpi_gr[0]) * deg2arcsec
+    dvarpi_nogr_arcsec = (varpi_nogr - varpi_nogr[0]) * deg2arcsec
     gr_excess_arcsec = dvarpi_gr_arcsec - dvarpi_nogr_arcsec
 
     # Linear fit over the 2,000-year span (arcsec / century)
-    slope_gr = np.polyfit(t_yr / 100.0, dvarpi_gr_arcsec, 1)[0]
-    slope_nogr = np.polyfit(t_yr / 100.0, dvarpi_nogr_arcsec, 1)[0]
-    slope_excess = np.polyfit(t_yr / 100.0, gr_excess_arcsec, 1)[0]
+    slope_gr = np.polyfit(t_century, dvarpi_gr_arcsec, 1)[0]
+    slope_nogr = np.polyfit(t_century, dvarpi_nogr_arcsec, 1)[0]
+    slope_excess = np.polyfit(t_century, gr_excess_arcsec, 1)[0]
 
     # Analytical Einstein formula: d(varpi)/dt = 6 * pi * GM / (c^2 * a * (1 - e^2) * P)
-    a0 = float(tr_gr.a[0])
+    a0 = float(tr_gr.a[0]) * u.au
     e0 = float(tr_gr.e[0])
-    c_au_yr = const.c.to_value(u.au / u.yr)
-    period_yr = 2.0 * np.pi * np.sqrt(a0**3 / sim_gr.GU)
-    einstein_arcsec_century = (
-        (6.0 * np.pi * sim_gr.GU / (c_au_yr**2 * a0 * (1.0 - e0**2)))
-        * (100.0 / period_yr)
-        * (180.0 / np.pi)
-        * 3600.0
-    )
+    gm_sun = sim_gr.GU * u.au**3 / u.yr**2
+    period = 2.0 * np.pi * np.sqrt(a0**3 / gm_sun)
+    einstein = 6.0 * np.pi * gm_sun / (const.c**2 * a0 * (1.0 - e0**2)) / period * u.rad
+    einstein_arcsec_century = einstein.to_value(u.arcsec / (100 * u.yr))
 
     print(f"Total precession (GR on)      : {slope_gr:7.2f} arcsec/century")
     print(f"Total precession (GR off)     : {slope_nogr:7.2f} arcsec/century")
@@ -86,8 +84,8 @@ with tempfile.TemporaryDirectory() as tmpdir:
 fig, axes = plt.subplots(2, 1, figsize=(9.5, 6.2), sharex=True, constrained_layout=True)
 
 ax = axes[0]
-ax.plot(t_yr, dvarpi_gr_arcsec / 3600.0, color="#1f77b4", lw=2.0, label="Swiftest WHM (GR enabled)")
-ax.plot(t_yr, dvarpi_nogr_arcsec / 3600.0, color="#d62728", ls="--", lw=1.8, label="Swiftest WHM (Newtonian only)")
+ax.plot(t_yr, dvarpi_gr_arcsec / deg2arcsec, color="#1f77b4", lw=2.0, label="Swiftest WHM (GR enabled)")
+ax.plot(t_yr, dvarpi_nogr_arcsec / deg2arcsec, color="#d62728", ls="--", lw=1.8, label="Swiftest WHM (Newtonian only)")
 ax.set_ylabel(r"$\Delta \varpi$ (deg)")
 ax.set_title("Mercury Perihelion Precession Over 2,000 Years")
 ax.legend(loc="upper left", frameon=True)
@@ -97,7 +95,7 @@ ax = axes[1]
 ax.plot(t_yr, gr_excess_arcsec, color="#2ca02c", lw=2.2, label=f"Swiftest GR $-$ Newtonian ({slope_excess:.2f}''/century)")
 ax.plot(
     t_yr,
-    einstein_arcsec_century * (t_yr / 100.0),
+    einstein_arcsec_century * t_century,
     color="black",
     ls=":",
     lw=1.8,

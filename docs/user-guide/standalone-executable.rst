@@ -63,7 +63,7 @@ Both compositions support all of Swiftest's force models, including general rela
 external perturbers, custom forces, radiation, thermal recoil, YORP, migration, and swarm damping. The existing TU
 collision limits apply, and fourth-order convergence assumes smooth motion without impacts or discards.
 
-Run ``examples/01-basic_simulations/1.5-figure_eight.py`` to compare the methods on three equal masses. It
+Run ``examples/python/01-basic_simulations/1.6-figure_eight.py`` to compare the methods on three equal masses. It
 compares position errors at equal step size. Timing at matched error is a separate experiment.
 
 

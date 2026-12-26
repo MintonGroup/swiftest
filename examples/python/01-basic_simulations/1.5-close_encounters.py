@@ -62,7 +62,7 @@ with tempfile.TemporaryDirectory() as tmpdir:
         tstart=0.0,
         tstop=3.0,
         dt=0.02,
-        tstep_out=0.25,
+        istep_out=12,  # a frame every 0.24 years
         mtiny=0.5 * m_ast,
     )
 

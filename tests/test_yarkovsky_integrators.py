@@ -110,7 +110,7 @@ def test_yarkovsky_selection(tmp_path):
     ],
 )
 def test_circular_yarkovsky_drift(tmp_path, model, tilt, expected, rtol, nlayer):
-    """Orbit-averaged drift in au/Myr from the independent Brož and matrix references in SpinBenchmarks."""
+    """Orbit-averaged drift in au/Myr from the independent Brož and matrix references."""
     sim = swiftest.Simulation(
         simdir=tmp_path,
         integrator="rmvs",

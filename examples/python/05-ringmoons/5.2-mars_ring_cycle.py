@@ -12,8 +12,7 @@ This example follows the start of that cycle with the ``ringmoons`` add-on, usin
 Minton: 0.25 m particles of density 1500 kg/m³, with a surface density falling as :math:`r^{-8}` from
 :math:`1.05 \times 10^7` kg/m² at Mars's surface. The ring extends to the fluid Roche limit, the default of
 :meth:`~swiftest.Simulation.add_ring`, rather than to the orbit of Deimos. Satellites are tracked as *seeds*, which
-move only in semimajor axis and mass. The full setup, which follows the cycle for 300 Myr, is in
-``examples/standalone/Ringmoons/Hesselbrock_and_Minton_2017_Mars_Ring_Cycle``.
+move only in semimajor axis and mass.
 
 .. [#hm2017] Hesselbrock, A. J. & Minton, D. A. (2017). An ongoing satellite-ring cycle of Mars and the origins of
    Phobos and Deimos. Nature Geoscience 10, 266-269. `doi:10.1038/ngeo2916 <https://doi.org/10.1038/ngeo2916>`_

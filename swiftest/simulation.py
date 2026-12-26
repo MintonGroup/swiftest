@@ -5248,8 +5248,10 @@ class Simulation:
         mass_distribution: dict
             Dictionary describing the mass distribution of the ring, with its kind under the key "type":
 
-            - "powerlaw": ``sigma0 * (r / R_planet)**alpha`` out to ``r_outer``. Keys "nbins", "alpha", "sigma0",
-              "r_outer".
+            - "powerlaw": ``sigma0 * (r / R_planet)**alpha``. Keys "nbins", "alpha", "sigma0", and optionally
+              "r_outer". Without "r_outer", the grid reaches 1.2 times the fluid Roche limit and the power law stops at
+              the fluid Roche limit, so that the ring starts with no material where satellites form; with it, the
+              power law fills the grid out to "r_outer".
             - "gaussian": ``sigma0 * exp(-(r - mu)**2 / (2 dev**2))``. Keys "nbins", "sigma0", "mu", "dev", and
               optionally "r_outer" (default 1.2 times the fluid Roche limit).
             - "arbitrary": Keys "sigma" (the surface mass density of each bin), "r_inner" and "r_outer".
@@ -5305,7 +5307,7 @@ class Simulation:
 
         dist_type = mass_distribution.get("type")
         required = {
-            "powerlaw": ("nbins", "alpha", "sigma0", "r_outer"),
+            "powerlaw": ("nbins", "alpha", "sigma0"),
             "gaussian": ("nbins", "sigma0", "mu", "dev"),
             "arbitrary": ("sigma", "r_inner", "r_outer"),
         }
@@ -5344,7 +5346,8 @@ class Simulation:
         if dist_type == "powerlaw":
             alpha = mass_distribution["alpha"]
             sigma0 = mass_distribution["sigma0"]
-            inside = (r > r_planet) & (r <= r_outer)
+            edge = r_outer if "r_outer" in mass_distribution else frl
+            inside = (r > r_planet) & (r <= edge)
             sigma = np.where(inside, sigma0 * (r / r_planet) ** alpha, 0.0)
         elif dist_type == "gaussian":
             mu = mass_distribution["mu"]

@@ -211,9 +211,9 @@ Integrators
 Choose each level's integrator independently. WHM, RMVS, Helio, SyMBA, TU4 and IAS15 can all run as
 children. RingMoons can run in the innermost simulation. For a comparison of WHM and IAS15 in a lunar
 orbiter, Earth–Moon and Solar System hierarchy, see
-:ref:`sphx_glr_auto_examples_04-ringmoons_and_planetocentric_4.5-lunar_frozen_orbit.py`.
+:ref:`sphx_glr_auto_examples_03-rotation_and_tides_3.4-lunar_frozen_orbit.py`.
 For a 180-day comparison with a published polar orbit, see
-:ref:`sphx_glr_auto_examples_04-ringmoons_and_planetocentric_4.6-lunar_perilune_sequence.py`.
+:ref:`sphx_glr_auto_examples_03-rotation_and_tides_3.5-lunar_perilune_sequence.py`.
 
 Energy and angular momentum
 ---------------------------
@@ -321,7 +321,7 @@ along with these checks:
 2. **The Laplace plane.** Test particles started on their local Laplace planes around an oblate, tilted Mars stay
    within a tenth of a degree of them for :math:`10^5` orbits, and a particle tilted 5 degrees from its Laplace plane
    precesses about it at a constant tilt. See the gallery example
-   :doc:`../auto_examples/04-ringmoons_and_planetocentric/4.3-laplace_plane_external_perturbers`.
+   :doc:`../auto_examples/03-rotation_and_tides/3.2-laplace_plane_external_perturbers`.
 3. **Hermite and linear interpolation.** With K = 2000 (a child step of 8 days), the positions of the run with Hermite
    interpolation stay within :math:`10^{-9}` of a run whose child steps with the main simulation (K = 1). Linear
    interpolation strays more than a hundred times as far.

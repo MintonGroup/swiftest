@@ -12,6 +12,7 @@ against each other and against the classic analytical secular :math:`J_2` rates.
 import tempfile
 
 import awkward as ak
+import astropy.units as u
 import matplotlib.pyplot as plt
 import numpy as np
 
@@ -23,9 +24,9 @@ import swiftest
 # We construct a flattened oblate body (units: km, days, kg) and compute its unnormalized
 # :math:`J_2` and corresponding :math:`4\pi`-normalized :math:`C_{20} = -J_2 / \sqrt{5}` term.
 
-cb_mass = 6.1e18  # kg
+cb_mass = 6.1e18 * u.kg
 cb_radius = 123.0  # km
-cb_rot = [[0.0, 0.0, 360.0 / (7.004 / 24.0)]]  # deg/day
+cb_rot = [0.0, 0.0, 1.0] * u.cycle / (7.004 * u.hour)
 
 j2 = 0.08
 j2rp2 = j2 * cb_radius**2
@@ -78,7 +79,7 @@ with tempfile.TemporaryDirectory() as tmpdir:
     # :math:`\dot{\Omega} = -\frac{3}{2} n J_2 \left(\frac{R}{p}\right)^2 \cos i`
     # and :math:`\dot{\omega} = \frac{3}{4} n J_2 \left(\frac{R}{p}\right)^2 (5\cos^2 i - 1)`.
 
-    gm_cb = sim_j2.GU * cb_mass
+    gm_cb = sim_j2.GU * cb_mass.to_value(u.kg)
     n_mean = np.sqrt(gm_cb / a0**3)  # rad / day
     p_semi = a0 * (1.0 - e0**2)
     inc_rad = np.deg2rad(inc0)

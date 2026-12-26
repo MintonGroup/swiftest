@@ -10,6 +10,7 @@ persistent ``sim.bodies`` registry (including ``discard_time`` and ``discard_bod
 
 import tempfile
 
+import astropy.units as u
 import awkward as ak
 import matplotlib.pyplot as plt
 import numpy as np
@@ -33,12 +34,9 @@ with tempfile.TemporaryDirectory() as tmpdir:
     )
     sim_pl.add_solar_system_body(["Sun", "Mercury", "Venus", "Earth", "Mars", "Jupiter"])
 
-    density = 3000.0 * sim_pl.KG2MU / sim_pl.M2DU**3
-    q = 0.01 * swiftest.RSun * sim_pl.M2DU
+    r_sun_au = (1.0 * u.R_sun).to_value(u.au)
     a = 0.1
-    e = 1.0 - q / a
-    mass = 2.0 * swiftest.MEarth * sim_pl.KG2MU
-    radius = (3.0 * mass / (4.0 * np.pi * density)) ** (1.0 / 3.0)
+    e = 1.0 - 0.01 * r_sun_au / a
 
     sim_pl.add_body(
         name="Sundiver",
@@ -48,10 +46,9 @@ with tempfile.TemporaryDirectory() as tmpdir:
         capom=0.0,
         omega=0.0,
         capm=180.0,
-        mass=mass,
-        radius=radius,
-        Ip=[0.4, 0.4, 0.4],
-        rot=[0.0, 0.0, 360.0 * 365.25],
+        mass=2.0 * u.M_earth,
+        density=3000.0 * u.kg / u.m**3,  # the radius follows from the mass and density
+        rotation_period=1.0 * u.day,  # spinning about its orbit normal
     )
     sim_pl.run(tstart=0.0, tstop=0.025, dt=1e-4, istep_out=1)
 
@@ -72,20 +69,20 @@ with tempfile.TemporaryDirectory() as tmpdir:
     tr_pl = sim_pl.trajectory("Sundiver")
     tr_tp = sim_tp.trajectory("Sundiver")
 
-    t_pl = ak.to_numpy(tr_pl.time) * 365.25  # days
+    t_pl = (ak.to_numpy(tr_pl.time) * u.yr).to_value(u.day)
     r_pl = ak.to_numpy(tr_pl.rh.mag)
     x_pl, y_pl = ak.to_numpy(tr_pl.rh.x), ak.to_numpy(tr_pl.rh.y)
 
-    t_tp = ak.to_numpy(tr_tp.time) * 365.25  # days
+    t_tp = (ak.to_numpy(tr_tp.time) * u.yr).to_value(u.day)
     r_tp = ak.to_numpy(tr_tp.rh.mag)
 
     # Extract discard records from the body registry
     b_pl = sim_pl.bodies[sim_pl.bodies.name == "Sundiver"][0]
     b_tp = sim_tp.bodies[sim_tp.bodies.name == "Sundiver"][0]
-    r_sun_au = swiftest.RSun * sim_pl.M2DU
 
-    print(f"Massive sundiver  : status={b_pl.status}, discard_time={float(b_pl.discard_time) * 365.25:.3f} d")
-    print(f"Massless sundiver : status={b_tp.status}, discard_time={float(b_tp.discard_time) * 365.25:.3f} d")
+    t_impact = (float(b_pl.discard_time) * u.yr).to_value(u.day)
+    print(f"Massive sundiver  : status={b_pl.status}, discard_time={t_impact:.3f} d")
+    print(f"Massless sundiver : status={b_tp.status}, discard_time={(float(b_tp.discard_time) * u.yr).to(u.day):.3f}")
     print(f"Solar radius      : {r_sun_au:.5f} AU")
 
 # %%
@@ -111,7 +108,7 @@ ax = axes[1]
 ax.plot(t_pl, r_pl, color="#d62728", lw=2.0, label="Massive sundiver ($2\\,M_\\oplus$)")
 ax.plot(t_tp, r_tp, color="#1f77b4", lw=1.6, ls="--", label="Massless test particle")
 ax.axhline(r_sun_au, color="darkorange", ls=":", lw=1.5, label=r"Solar photosphere ($R_\odot$)")
-ax.axvline(float(b_pl.discard_time) * 365.25, color="#d62728", ls="-.", lw=1.1, alpha=0.7, label="Impact discard time")
+ax.axvline(t_impact, color="#d62728", ls="-.", lw=1.1, alpha=0.7, label="Impact discard time")
 ax.set_xlabel("Time (days)")
 ax.set_ylabel("Heliocentric Distance $r$ (AU)")
 ax.set_title("Radial Infall to Solar Impact")

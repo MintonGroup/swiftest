@@ -45,7 +45,7 @@ sim = swiftest.Simulation(
     DU="km",
     TU="d",
     MU="kg",
-    tstop=29.46 * 365.25,  # one Saturn year
+    tstop=29.46 * u.yr,  # one Saturn year
     dt=0.01,
     tstep_out=100.0,
     yarkovsky=True,
@@ -78,7 +78,7 @@ particle = {
     "gamma": np.sqrt(1e-4 * 500 * 820) * u.J / u.m**2 / u.K / u.s**0.5,  # sqrt(K rho C), conductivity 1e-4 W/m/K
 }
 rhos = np.round(np.arange(1.4, 2.51, 0.1), 2)
-spins = np.vstack([np.eye(3), -np.eye(3)]) * 360 * 24  # deg/day
+spins = np.vstack([np.eye(3), -np.eye(3)]) * u.cycle / u.hour
 for rho in rhos:
     a = rho * float(saturn.radius)
     for k, spin in enumerate(spins):
@@ -94,14 +94,14 @@ sim.run()
 # rate :math:`\dot a = 2 f_\tau / n` of a transverse acceleration :math:`f_\tau`.
 
 data = sim.to_xarray("data")
-seconds = float(data.time[-1] - data.time[0]) * 86400.0
-gm_saturn = float(saturn.Gmass) * 1e9 / 86400**2  # m^3/s^2
+duration = float(data.time[-1] - data.time[0]) * u.day
+gm_saturn = float(saturn.Gmass) * u.km**3 / u.day**2
 f_tau = []
 for rho in rhos:
     still = data.a.sel(name=f"{rho}_still")
-    drift = np.mean([float((data.a.sel(name=f"{rho}_{k}") - still)[-1]) for k in range(len(spins))]) * 1e3 / seconds
-    n = np.sqrt(gm_saturn / (rho * r_saturn.to_value(u.m)) ** 3)
-    f_tau.append(drift * n / 2 * 1e12)  # pm/s^2
+    drift = np.mean([float((data.a.sel(name=f"{rho}_{k}") - still)[-1]) for k in range(len(spins))]) * u.km / duration
+    n = np.sqrt(gm_saturn / (rho * r_saturn) ** 3)
+    f_tau.append((drift * n / 2).to_value(u.pm / u.s**2))
 
 fig, ax = plt.subplots(figsize=(7.5, 4.5))
 ax.axhline(0.0, color="#666666", lw=0.8)

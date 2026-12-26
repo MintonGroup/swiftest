@@ -1,9 +1,8 @@
 .. _gal-forces:
 
-Non-Keplerian and Perturbative Forces
-=====================================
+Non-Keplerian Forces
+====================
 
-Beyond Newtonian point-mass gravity, Swiftest supports post-Newtonian General Relativity (GR),
-oblate central-body harmonics (:math:`J_2`, :math:`J_4`), full non-axisymmetric spherical-harmonic
-gravity fields via SHTOOLS (:math:`C_{lm}`), thermal Yarkovsky radiation drift, YORP torques, and gravitational spin precession. These examples
-demonstrate configuring each force model and validating its secular orbital or spin signature.
+Beyond Newtonian point-mass gravity, Swiftest models post-Newtonian general relativity, the zonal harmonics of an
+oblate central body (:math:`J_2`, :math:`J_4`), full spherical-harmonic gravity fields (:math:`C_{lm}`,
+:math:`S_{lm}`), and the thermal Yarkovsky drift. Each example sets up one force and checks its secular signature.
