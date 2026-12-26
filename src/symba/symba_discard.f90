@@ -36,7 +36,12 @@ contains
 
       associate(npl => pl%nbody, cb => nbody_system%cb)
          call nbody_system%set_msys()
-         rmin2 = param%rmin**2
+         ! Within the central body's radius is a hit, unless its shape stands in for it (COLLISION_GEOMETRY)
+         if (swiftest_shape_index(nbody_system, 0) > 0) then
+            rmin2 = param%rmin**2
+         else
+            rmin2 = max(param%rmin, cb%radius)**2
+         end if
          rmax2 = param%rmax**2
          rmaxu2 = param%rmaxu**2
          do i = 1, npl
@@ -61,7 +66,7 @@ contains
                   call swiftest_io_log_one_message(COLLISION_LOG_OUT, "")
                   call pl%info(i)%set_value(status="DISCARDED_RMAX", discard_time=nbody_system%t, discard_rh=pl%rh(:, i), &
                                             discard_vh=pl%vh(:, i))
-               else if ((param%rmin >= 0.0_DP) .and. (rh2 < rmin2)) then
+               else if ((param%rmin >= 0.0_DP) .and. ((rh2 < rmin2) .or. hits_cb_shape(i))) then
                   pl%ldiscard(i) = .true.
                   pl%lcollision(i) = .false.
                   pl%status(i) = DISCARDED_RMIN
@@ -110,6 +115,22 @@ contains
       end associate
 
       return
+
+   contains
+
+      function hits_cb_shape(ipl) result(lhit)
+         !! Whether a massive body passed through the central body's shape during the step, when that shape is in use
+         !! (COLLISION_GEOMETRY)
+         implicit none
+         integer(I4B), intent(in) :: ipl !! Index of the massive body
+         logical                  :: lhit
+
+         lhit = .false.
+         if (swiftest_shape_index(nbody_system, 0) == 0) return
+         lhit = swiftest_shape_pair_hit(nbody_system, 0, nbody_system%cb%Gmass + pl%Gmass(ipl), pl%rh(:, ipl), pl%vh(:, ipl), &
+                                        0.0_DP, nbody_system%t, param%dt)
+      end function hits_cb_shape
+
    end subroutine symba_discard_cb_pl
 
 
@@ -206,7 +227,8 @@ contains
          cb%mass = cb%Gmass / param%GU
          cb%radius = cb%R0 + cb%dR
          ! rmin follows a central body that grows past it, but a larger rmin set by the user is kept
-         param%rmin = max(param%rmin, cb%radius)
+         ! (unless the central body's shape stands in for it, COLLISION_GEOMETRY)
+         if (swiftest_shape_index(nbody_system, 0) == 0) param%rmin = max(param%rmin, cb%radius)
 
          ! Add planet angular momentum to central body accumulator
          ! Add the planet's angular momentum to the central body's, and set its rotation from it

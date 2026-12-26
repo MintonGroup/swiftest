@@ -2570,6 +2570,7 @@ contains
                   call write_c_lm_arrow(join_path(outdir, "c_lm.arrows"), c_lm=nbody_system%cb%c_lm)
                end if
             end if
+            call swiftest_shape_write(nbody_system, outdir)
             if (param%lrigid_rotation .and. allocated(nbody_system%figures)) then
                call write_c_lm_arrow(join_path(outdir, "pl_c_lm.arrows"), figures=nbody_system%figures)
                ! The figures that respond are written once their response starts (swiftest_arrow_write_figures)
@@ -5275,6 +5276,9 @@ contains
             pl%lmask(:)  = .true.
             if (param%lmtiny_pl) pl%nplm = count(pl%Gmass(1:npl) > param%GMTINY)
          end if
+
+         ! The shapes of the bodies, for collision detection (COLLISION_GEOMETRY)
+         call swiftest_shape_read(self, dataset_dir, param)
 
          ! Read test particles (single stream or Coarray shards)
          tp_path = join_path(dataset_dir, "tp_states.arrows")

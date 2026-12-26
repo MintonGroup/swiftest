@@ -48,6 +48,7 @@ module swiftest
    use solver
    use laplace_coefficients
    use rigid_body
+   use body_shape
    !use advisor_annotate
    !$ use omp_lib
    implicit none
@@ -187,6 +188,37 @@ module swiftest
       logical                                    :: lcore_rot = .false.
          !! core_rot is known: given, or read on a restart
    end type swiftest_figure
+
+   type :: swiftest_shape
+      !! The shape of a body for collision detection (COLLISION_GEOMETRY): an ellipsoid, a closed triangle mesh, or both, in
+      !! the body's frame (that of its attitude) with its centre of mass at the origin. A body with one stands in for its
+      !! sphere when the collision geometry asks for it (swiftest_shape_pair_hit).
+      integer(I4B) :: id = 0
+         !! Identifier of the body (0: the central body)
+      logical :: lellipsoid = .false.
+         !! The body has an ellipsoid
+      real(DP), dimension(NDIM) :: semi = 0.0_DP
+         !! Semi-axes of the ellipsoid (DU)
+      real(DP), dimension(4) :: ellipsoid_frame = [1.0_DP, 0.0_DP, 0.0_DP, 0.0_DP]
+         !! Quaternion of the ellipsoid's axes in the body frame
+      type(body_shape_ellipsoid) :: ellipsoid
+         !! The ellipsoid, set up for queries
+      logical :: lmesh = .false.
+         !! The body has a mesh
+      real(DP), dimension(:,:), allocatable :: vert
+         !! Vertices of the mesh in the body frame (NDIM, nvert), DU
+      integer(I4B), dimension(:,:), allocatable :: face
+         !! Vertices of each face of the mesh, counted from 1, wound counter-clockwise seen from outside (3, nface)
+      type(body_shape_mesh) :: mesh
+         !! The mesh, set up for queries
+      integer(I4B) :: igeom = 0
+         !! What stands in for the body in this run: COLLISION_GEOMETRY_ELLIPSOID or COLLISION_GEOMETRY_SHAPE, or 0 for its
+         !! sphere
+      real(DP) :: r_in = 0.0_DP
+         !! Radius of the sphere about the centre that the shape in use holds
+      real(DP) :: r_out = 0.0_DP
+         !! Radius of the sphere about the centre that holds the shape in use
+   end type swiftest_shape
 
    ! The following extended types or their children should be used, where possible, as the base of any types defined in additional
    ! modules, such as new integrators.
@@ -1080,6 +1112,12 @@ module swiftest
          !! Index in figures of each body id (0: none)
       integer(I4B) :: figure_cb = 0
          !! Index in figures of the figure of the central body, the entry of id 0, if it responds (0: none)
+      type(swiftest_shape), dimension(:), allocatable :: shapes
+         !! Shapes of the bodies that have one, for collision detection (COLLISION_GEOMETRY)
+      integer(I4B), dimension(:), allocatable :: shape_of_id
+         !! Index in shapes of each body id, from 0 for the central body (0: none)
+      logical :: lshape_collisions = .false.
+         !! Some body's shape stands in for its sphere in collision detection
       logical :: lrotation_in_orbits = .false.
          !! The orbital step integrates the rotation of the bodies with an attitude and the response of the figures with the
          !! orbits (IAS15, see swiftest_rotation_ode_rates), so the kicks and drifts of the rotation that bracket it in
@@ -1458,13 +1496,13 @@ module swiftest
       pure elemental module subroutine swiftest_drift_one(mu, rx, ry, rz, vx, vy, vz, dt, iflag)
          !$omp declare simd(swiftest_drift_one)
          implicit none
-         real(DP),     intent(in)       :: mu
+         real(DP),     value, intent(in)    :: mu
             !! G * (Mcb + m), G = gravitational constant, Mcb = mass of central body, m = mass of body to drift
-         real(DP),     intent(inout)    :: rx, ry, rz, vx, vy, vz
+         real(DP),            intent(inout) :: rx, ry, rz, vx, vy, vz
             !! Position and velocity of body to drift
-         real(DP),     intent(in)       :: dt
+         real(DP),     value, intent(in)    :: dt
             !! Step size (any sign)
-         integer(I4B), intent(out)      :: iflag
+         integer(I4B),        intent(out)   :: iflag
             !! Error status (0 = OK, nonzero = ERROR)
       end subroutine swiftest_drift_one
 
@@ -2160,36 +2198,6 @@ module swiftest
    end interface
 
    interface
-      pure module subroutine swiftest_kick_getacch_int_one_pl(rji2, xr, yr, zr, Gmi, Gmj, axi, ayi, azi, axj, ayj, azj)
-         !$omp declare simd(swiftest_kick_getacch_int_one_pl)
-         implicit none
-         real(DP), intent(in)  :: rji2
-            !! Square of distance between the two bodies
-         real(DP), intent(in)  :: xr, yr, zr
-            !! Distances between the two bodies in x, y, and z directions
-         real(DP), intent(in)  :: Gmi
-            !! G*mass of body i
-         real(DP), intent(in)  :: Gmj
-            !! G*mass of body j
-         real(DP), intent(inout) :: axi, ayi, azi
-            !! Acceleration vector components of body i
-         real(DP), intent(inout) :: axj, ayj, azj
-            !! Acceleration vector components of body j
-      end subroutine swiftest_kick_getacch_int_one_pl
-
-      pure module subroutine swiftest_kick_getacch_int_one_tp(rji2, xr, yr, zr, Gmpl, ax, ay, az)
-         !$omp declare simd(swiftest_kick_getacch_int_one_tp)
-         implicit none
-         real(DP), intent(in)  :: rji2
-            !! Square of distance between the test particle and massive body
-         real(DP), intent(in)  :: xr, yr, zr
-            !! Distances between the two bodies in x, y, and z directions
-         real(DP), intent(in)  :: Gmpl
-            !! G*mass of massive body
-         real(DP), intent(inout) :: ax, ay, az
-            !! Acceleration vector components of test particle
-      end subroutine swiftest_kick_getacch_int_one_tp
-
       module subroutine swiftest_obl_acc(n, GMcb, j2rp2, j4rp4, rh, lmask, aobl, rot, GMpl, aoblcb)
          implicit none
          integer(I4B),             intent(in)            :: n
@@ -2472,45 +2480,45 @@ module swiftest
       pure module subroutine swiftest_orbel_scget(angle, sx, cx)
          !$omp declare simd(swiftest_orbel_scget)
          implicit none
-         real(DP), intent(in)  :: angle
+         real(DP), value, intent(in)  :: angle
             !! Angle (radians)
-         real(DP), intent(out) :: sx, cx
+         real(DP),        intent(out) :: sx, cx
             !! Sine and cosine of `angle`
       end subroutine swiftest_orbel_scget
 
       pure elemental module subroutine swiftest_orbel_xv2aeq(mu, rx, ry, rz, vx, vy, vz, a, e, q)
          !$omp declare simd(swiftest_orbel_xv2aeq)
          implicit none
-         real(DP), intent(in)  :: mu
+         real(DP), value, intent(in)  :: mu
             !! Gravitational constant
-         real(DP), intent(in)  :: rx, ry, rz
+         real(DP), value, intent(in)  :: rx, ry, rz
             !! Position vector
-         real(DP), intent(in)  :: vx, vy, vz
+         real(DP), value, intent(in)  :: vx, vy, vz
             !! Velocity vector
-         real(DP), intent(out) :: a
+         real(DP),        intent(out) :: a
             !! semimajor axis
-         real(DP), intent(out) :: e
+         real(DP),        intent(out) :: e
             !! eccentricity
-         real(DP), intent(out) :: q
+         real(DP),        intent(out) :: q
             !! periapsis
       end subroutine swiftest_orbel_xv2aeq
 
       pure module subroutine swiftest_orbel_xv2aqt(mu, rx, ry, rz, vx, vy, vz, a, q, capm, tperi)
          !$omp declare simd(swiftest_orbel_xv2aqt)
          implicit none
-         real(DP), intent(in)  :: mu
+         real(DP), value, intent(in)  :: mu
             !! Gravitational constant
-         real(DP), intent(in)  :: rx, ry, rz
+         real(DP), value, intent(in)  :: rx, ry, rz
             !! Position vector
-         real(DP), intent(in)  :: vx, vy, vz
+         real(DP), value, intent(in)  :: vx, vy, vz
             !! Velocity vector
-         real(DP), intent(out) :: a
+         real(DP),        intent(out) :: a
             !! semimajor axis
-         real(DP), intent(out) :: q
+         real(DP),        intent(out) :: q
             !! periapsis
-         real(DP), intent(out) :: capm
+         real(DP),        intent(out) :: capm
             !! mean anomaly
-         real(DP), intent(out) :: tperi
+         real(DP),        intent(out) :: tperi
             !! time of pericenter passage
       end subroutine swiftest_orbel_xv2aqt
 
@@ -3385,6 +3393,89 @@ module swiftest
             !! Swiftest nbody system object
       end subroutine swiftest_figure_index_build
 
+      module subroutine swiftest_shape_read(self, dataset_dir, param)
+         !! Reads the shapes of the bodies (shapes.arrows, shape_vertices.arrows and shape_faces.arrows) from a dataset
+         implicit none
+         class(swiftest_nbody_system), intent(inout) :: self
+            !! Swiftest nbody system object
+         character(len=*),             intent(in)    :: dataset_dir
+            !! Dataset directory
+         class(swiftest_parameters),   intent(inout) :: param
+            !! Current run configuration parameters
+      end subroutine swiftest_shape_read
+
+      module subroutine swiftest_shape_write(self, outdir)
+         !! Writes the shapes of the bodies to an output dataset, which a restart reads back
+         implicit none
+         class(swiftest_nbody_system), intent(in) :: self
+            !! Swiftest nbody system object
+         character(len=*),             intent(in) :: outdir
+            !! Dataset directory
+      end subroutine swiftest_shape_write
+
+      module subroutine swiftest_shape_setup(self, param)
+         !! Sets up the shapes that the collision geometry uses
+         implicit none
+         class(swiftest_nbody_system), intent(inout) :: self
+            !! Swiftest nbody system object
+         class(swiftest_parameters),   intent(inout) :: param
+            !! Current run configuration parameters
+      end subroutine swiftest_shape_setup
+
+      module subroutine swiftest_shape_index_build(self)
+         !! Indexes the shapes by the ids of their bodies
+         implicit none
+         class(swiftest_nbody_system), intent(inout) :: self
+            !! Swiftest nbody system object
+      end subroutine swiftest_shape_index_build
+
+      pure module function swiftest_shape_index(self, ipl) result(k)
+         !! Index in shapes of the shape that stands in for a body in collision detection, 0 for its sphere
+         implicit none
+         class(swiftest_nbody_system), intent(in) :: self
+            !! Swiftest nbody system object
+         integer(I4B),                 intent(in) :: ipl
+            !! Index of the massive body, 0 for the central body
+         integer(I4B)                             :: k
+            !! Index in shapes, 0 for none
+      end function swiftest_shape_index
+
+      module function swiftest_shape_pair_hit(self, ipl, Gmtot, xr, vr, radius, t, dt) result(lhit)
+         !! Whether a sphere touched the shape of a body during a step
+         implicit none
+         class(swiftest_nbody_system), intent(in) :: self
+            !! Swiftest nbody system object
+         integer(I4B),                 intent(in) :: ipl
+            !! Index of the shaped massive body, 0 for the central body
+         real(DP),                     intent(in) :: Gmtot
+            !! G times the mass of the pair
+         real(DP), dimension(NDIM),    intent(in) :: xr
+            !! Position of the sphere's centre relative to the body at the end of the step
+         real(DP), dimension(NDIM),    intent(in) :: vr
+            !! Velocity of the sphere relative to the body at the end of the step
+         real(DP),                     intent(in) :: radius
+            !! Radius of the sphere (0 for a point)
+         real(DP),                     intent(in) :: t
+            !! Time at the end of the step
+         real(DP),                     intent(in) :: dt
+            !! Length of the step
+         logical                                  :: lhit
+            !! The sphere touched the shape during the step
+      end function swiftest_shape_pair_hit
+
+      module function swiftest_shape_cb_inside(self, rh, t) result(linside)
+         !! Whether a point is inside the shape of the central body
+         implicit none
+         class(swiftest_nbody_system), intent(in) :: self
+            !! Swiftest nbody system object
+         real(DP), dimension(NDIM),    intent(in) :: rh
+            !! Position relative to the central body
+         real(DP),                     intent(in) :: t
+            !! Time
+         logical                                  :: linside
+            !! The point is inside the central body's shape
+      end function swiftest_shape_cb_inside
+
       pure module subroutine swiftest_figure_frame(a, axis, phase)
          implicit none
          real(DP), dimension(NDIM, NDIM), intent(in)  :: a
@@ -4010,13 +4101,13 @@ module swiftest
       pure module subroutine swiftest_util_flatten_eucl_ij_to_k(n, i, j, k)
          !$omp declare simd(swiftest_util_flatten_eucl_ij_to_k)
          implicit none
-         integer(I4B), intent(in)  :: n
+         integer(I4B), value, intent(in)  :: n
             !! Number of bodies
-         integer(I4B), intent(in)  :: i
+         integer(I4B), value, intent(in)  :: i
             !! Index of the ith body
-         integer(I4B), intent(in)  :: j
+         integer(I4B), value, intent(in)  :: j
             !! Index of the jth body
-         integer(I8B), intent(out) :: k
+         integer(I8B),        intent(out) :: k
             !! Index of the flattened matrix
       end subroutine swiftest_util_flatten_eucl_ij_to_k
 

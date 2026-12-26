@@ -117,6 +117,16 @@ inertia of an ellipsoid. The ``swiftest`` xarray accessor gives an attitude its 
     orientation.principal_axes_from_attitude
     orientation.Ip_from_ellipsoid
 
+Shape Models
+============
+
+.. autosummary::
+    :toctree: generated/
+
+    shape.load_shape
+    shape.ShapeModel
+    shape.BodyShape
+
 Rheology Functions
 ==================
 

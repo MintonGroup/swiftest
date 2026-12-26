@@ -43,6 +43,7 @@ from .arrow_data import (
     SwiftestLineage,
     is_arrow_dataset_dir,
     is_arrow_type,
+    read_shape_streams,
     write_arrow_init_cond,
 )
 from .constants import IntegratorName
@@ -68,6 +69,7 @@ def _cwd(newdir: Path):
 _UNIT_FACTOR_KEYS = ("MU2KG", "DU2M", "TU2S")
 _KEEP = object()  # marks a unit name that set_unit_system leaves unchanged
 _COLLISION_MODELS = ("MERGE", "BOUNCE", "FRAGGLE")
+_COLLISION_GEOMETRIES = ("SPHERE", "ELLIPSOID", "SHAPE")
 
 
 def _parse_ephemeris_date(value: str) -> str:
@@ -523,6 +525,8 @@ class Simulation:
         self._restart = False
         self._external_perturbers: Simulation | None = None
         self._awaiting_inner_host = False
+        # The shapes of the bodies that have one (swiftest.shape.BodyShape), by id, for collision detection
+        self.shapes: dict[int, Any] = {}
 
         # The parameter file keys that users set, and their arguments of Simulation() and set_parameter(), from the
         # parameter schema. The `_param_to_argument` property adds those of registered integrators.
@@ -1995,6 +1999,10 @@ class Simulation:
             This argument only applies to the Swiftest integrators that find collisions between bodies (SyMBA, Ringmoons
             and IAS15) and will be ignored otherwise.
             Parameter input file equivalent is "COLLISION_MODEL"
+        collision_geometry : {"SPHERE","ELLIPSOID","SHAPE"}, default "SPHERE"
+            What stands in for a body when collisions are found: its radius, its ellipsoid or its shape model. A body
+            without the one asked for falls back to its ellipsoid, then to its radius.
+            Parameter input file equivalent is "COLLISION_GEOMETRY"
         minimum_fragment_gmass : float, optional
             If fragmentation is turned on, this sets the mimimum G*mass of a collisional fragment that can be generated if a
             fragmentation model is enabled. Ignored otherwise.
@@ -2626,6 +2634,7 @@ class Simulation:
         plpl_encounter_check: bool | None = None,
         general_relativity: bool | None = None,
         collision_model: Literal["MERGE", "BOUNCE", "FRAGGLE"] | None = None,
+        collision_geometry: Literal["SPHERE", "ELLIPSOID", "SHAPE"] | None = None,
         minimum_fragment_gmass: float | None = None,
         minimum_fragment_mass: float | None = None,
         nfrag_reduction: float | None = None,
@@ -2688,6 +2697,11 @@ class Simulation:
             This is used to set the collision/fragmentation model. This argument only applies to the Swiftest integrators
             that find collisions between bodies (SyMBA, Ringmoons and IAS15). It will be ignored otherwise. Parameter input
             file equivalent is `COLLISION_MODEL`
+        collision_geometry : {"SPHERE","ELLIPSOID","SHAPE"}, default "SPHERE"
+            What stands in for a body when collisions are found. ``"SPHERE"`` uses each body's radius. ``"ELLIPSOID"``
+            uses the body's ellipsoid (``semi_axes`` in ``add_body``) and ``"SHAPE"`` its shape model (``shape`` in
+            ``add_body``); a body without the one asked for falls back to its ellipsoid, then to its radius.
+            Parameter input file equivalent is `COLLISION_GEOMETRY`
         minimum_fragment_gmass : float, optional
             If fragmentation is turned on, this sets the mimimum G*mass of a collisional fragment that can be generated if a
             fragmentation model is enabled. Ignored otherwise.
@@ -2902,6 +2916,12 @@ class Simulation:
                     collision_model = "MERGE"
                 self.param["COLLISION_MODEL"] = collision_model
                 update_list.append("collision_model")
+
+            if collision_geometry is not None:
+                self.param["COLLISION_GEOMETRY"] = self._choice(
+                    "collision_geometry", collision_geometry, _COLLISION_GEOMETRIES
+                )
+                update_list.append("collision_geometry")
 
             if minimum_fragment_gmass is not None and minimum_fragment_mass is not None:
                 raise ValueError("Give either minimum_fragment_mass or minimum_fragment_gmass, not both")
@@ -3119,6 +3139,7 @@ class Simulation:
             "close_encounter_check",
             "plpl_encounter_check",
             "collision_model",
+            "collision_geometry",
             "encounter_save",
             "minimum_fragment_gmass",
             "nfrag_reduction",
@@ -4865,6 +4886,10 @@ class Simulation:
         tau_a: float | list[float] | npt.NDArray[np.float64] | None = None,
         surface_flux: float | list[float] | npt.NDArray[np.float64] | None = None,
         heat_capacity: float | list[float] | npt.NDArray[np.float64] | None = None,
+        shape: Any = None,
+        semi_axes: list[float] | npt.NDArray[np.float64] | None = None,
+        ellipsoid_fit: Literal["inertia", "bounding"] = "inertia",
+        shape_lmax: int = 0,
         **kwargs: Any,
     ) -> None:
         """
@@ -5043,6 +5068,26 @@ class Simulation:
             (DU**2 / TU**2; the kelvin is left out). An astropy Quantity in J kg^-1 K^-1 is converted. With the body's
             bulk density it sets the volumetric heat capacity rho C, and with ``gamma`` the conductivity
             K = gamma**2 / (rho C). A body without one takes the simulation's ``yarkovsky_rho_cp`` (deprecated).
+        shape : ShapeModel, str or Path, optional
+            The shape model of one massive body or the central body (see :mod:`swiftest.shape`), or a file
+            :func:`swiftest.shape.load_shape` reads, in km. It stands in for the body in collision detection when
+            ``collision_geometry`` is ``"SHAPE"``, and gives the body what is not passed: its ``radius`` (that of the
+            sphere of the shape's volume), its ``mass`` from ``density``, its ``Ip``, its ellipsoid (``"ELLIPSOID"``),
+            an identity ``attitude`` when ``rotation`` is on, and with ``shape_lmax`` its ``c_lm``. The body frame is the
+            shape's principal frame (axes of increasing moment), into which the mesh is turned, unless
+            ``shape_lmax >= 2``, when it is the model's own frame; an ``attitude`` given is that of the model's frame.
+            A body with a shape needs ``mass``, ``Gmass`` or ``density``. Kept in :attr:`shapes`.
+        semi_axes : (3,) array-like of float, optional
+            Semi-axes of an ellipsoid (DU, or an astropy Quantity) along the axes of the body frame, which stands in for
+            the body in collision detection when ``collision_geometry`` is ``"ELLIPSOID"`` (or ``"SHAPE"`` for a body
+            without a shape). Given with ``shape``, it replaces the ellipsoid fitted to the shape. Without one, it gives
+            the body what ``shape`` would.
+        ellipsoid_fit : {"inertia", "bounding"}, default "inertia"
+            The ellipsoid fitted to ``shape``: the equal-volume ellipsoid of the same principal moments, or the smallest
+            one about the centre of mass along the principal axes that holds the whole shape.
+        shape_lmax : int, default 0
+            Largest degree of the spherical harmonic gravity field worked out from ``shape`` for a uniform density (0:
+            none). A field changes the body's gravity, which then acts while it has an attitude.
 
         Returns
         -------
@@ -5058,6 +5103,7 @@ class Simulation:
         arguments = locals().copy()
         arguments.pop("self")
         arguments = self._body_arguments_from_quantities(arguments)
+        body_shape = self._shape_arguments(arguments)
         self._luminosity_from_surface_flux(arguments)
         spin_elements = {key: arguments.pop(key) for key in tool._SPIN_ELEMENT_NAMES}
         set_spin = any(value is not None for value in spin_elements.values())
@@ -5212,7 +5258,15 @@ class Simulation:
             luminosity=luminosity,
         )
 
+        ids_before = set(np.ravel(self.init_cond["id"].values).tolist()) if "id" in self.init_cond else set()
         dsnew, _, GMcb = self._place_new_bodies(dsnew, default_named=default_named)
+        new_ids = [int(i) for i in np.ravel(dsnew["id"].values)]
+        if 0 in new_ids and 0 in ids_before and 0 in self.shapes:
+            # A new central body displaces the old one, which takes the id after the largest in use, with its shape
+            self.shapes[max(ids_before) + 1] = self.shapes.pop(0)
+        if body_shape is not None:
+            # Known before the central body fixes rmin from it (_combine_and_fix_dsnew)
+            self.shapes[new_ids[0]] = body_shape
 
         if rh is None or vh is None:
             dsnew = dsnew.swiftest.el2xv(GMcb)
@@ -6132,6 +6186,8 @@ class Simulation:
             _warn.warn("remove_body removed every body from the simulation")
 
         removing_central_body = np.any(self.init_cond.id.sel(name=names) == 0)
+        for body_id in np.ravel(self.init_cond.id.sel(name=names).values):
+            self.shapes.pop(int(body_id), None)
         self._attribute_central_gravity()
         self.init_cond = self.init_cond.sel(name=keepnames)
         if removing_central_body and "Gmass" in self.init_cond and np.any(self.init_cond.Gmass.isel(time=0) > 0):
@@ -6835,6 +6891,7 @@ class Simulation:
             self.init_cond = store.to_xarray(kind="data")
             if store.ring is not None:
                 self.ring = store.ring
+        self.shapes = read_shape_streams(init_cond_file, self._distance_unit)
 
         return
 
@@ -7133,6 +7190,8 @@ class Simulation:
                     _warn.warn("dask has no effect on Arrow output, which is already read lazily")
                 self._close_arrow_store()
                 self._arrow_store = SwiftestArrowStore(param_tmp["BIN_OUT"])
+                if not self.shapes:
+                    self.shapes = read_shape_streams(param_tmp["BIN_OUT"], self._distance_unit)
                 if not getattr(self, "_integrator_explicit", True):
                     # Python writes its own integrator names here, the Fortran writer its long ones ("Wisdom-Holman
                     # Method", "RINGMOONS_SyMBA", ...)
@@ -7571,6 +7630,7 @@ class Simulation:
                     outdir=infile_name,
                     in_type=self.param["IN_TYPE"],
                     ring_ds=ring_to_write,
+                    shapes=self.shapes,
                     verbose=verbose,
                 )
                 if self._uses_ringmoons:
@@ -8212,6 +8272,12 @@ class Simulation:
         recompute_el = False
         if cbid != 0:
             recompute_el = True
+            # The shapes follow their bodies' ids
+            old_cb_shape = self.shapes.pop(0, None)
+            if cbid in self.shapes:
+                self.shapes[0] = self.shapes.pop(cbid)
+            if old_cb_shape is not None:
+                self.shapes[int(cbid)] = old_cb_shape
             if "name" in self.init_cond.dims:
                 if 0 in self.init_cond.id.values:
                     name_0 = str(self.init_cond.name.isel(name=self.init_cond.id == 0).values[0])
@@ -8264,9 +8330,88 @@ class Simulation:
         if "radius" in cbda:
             value = cbda.radius.isel(time=0) if "time" in cbda.radius.dims else cbda.radius
             radius = float(value.item())
+        # A central body with a shape is hit through its shape when collision_geometry uses it, so rmin follows the
+        # largest sphere the shape holds; the solver keeps the central body's radius as the limit otherwise
+        if 0 in self.shapes:
+            radius = min(radius, self.shapes[0].inner_radius) if radius > 0.0 else self.shapes[0].inner_radius
         self._set_rmin_from_central_body(radius, verbose=verbose)
 
         return
+
+    def _shape_arguments(self, arguments: dict[str, Any]) -> Any:
+        """
+        Takes the shape arguments of add_body out of ``arguments`` and fills in what the shape gives the body.
+
+        Returns the body's :class:`swiftest.shape.BodyShape`, or None if it has none.
+        """
+        from .shape import ELLIPSOID_FITS, body_shape_properties
+
+        shape = arguments.pop("shape", None)
+        semi_axes = arguments.pop("semi_axes", None)
+        fit = str(arguments.pop("ellipsoid_fit", "inertia")).lower()
+        lmax = arguments.pop("shape_lmax", 0)
+        for key in ("CB_TYPE_NAME", "verbose", "kwargs"):
+            arguments.pop(key, None)
+        if shape is None and semi_axes is None:
+            return None
+        if fit not in ELLIPSOID_FITS:
+            raise ValueError(f"ellipsoid_fit must be one of {ELLIPSOID_FITS}, not {fit!r}")
+        if lmax is None or int(lmax) < 0:
+            raise ValueError("shape_lmax must be >= 0")
+
+        def single(key: str, size: int = 1) -> Any:
+            value = arguments.get(key)
+            if value is None:
+                return None
+            flat = np.ravel(np.asarray(value, dtype=np.float64))
+            if flat.size != size:
+                raise ValueError(f"A body given a shape is added on its own: {key} must be one value")
+            return flat if size > 1 else float(flat[0])
+
+        name = arguments.get("name")
+        if name is not None and np.size(name) != 1:
+            raise ValueError("A body given a shape is added on its own: pass one name")
+        if arguments.get("Gmass") is None and arguments.get("mass") is None and arguments.get("density") is None:
+            raise ValueError("A body with a shape needs mass, Gmass or density")
+        if semi_axes is not None:
+            semi_axes = np.ravel(np.asarray(semi_axes, dtype=np.float64))
+            if semi_axes.size != 3:
+                raise ValueError("semi_axes must hold three semi-axes")
+        if shape is not None:
+            from pathlib import Path as _Path
+
+            from .shape import ShapeModel
+
+            if not isinstance(shape, (ShapeModel, str, _Path)):
+                raise TypeError("shape must be a ShapeModel or the path of a shape model file")
+        rotating = bool(self.param.get("ROTATION", False))
+        body, props = body_shape_properties(
+            shape,
+            semi_axes,
+            du_unit=self._distance_unit(),
+            ellipsoid_fit=fit,
+            shape_lmax=int(lmax),
+            radius=single("radius"),
+            attitude=single("attitude", 4),
+            rotating=rotating,
+        )
+        if arguments.get("radius") is None:
+            arguments["radius"] = props["radius"]
+        if arguments.get("Gmass") is None and arguments.get("mass") is None:
+            arguments["mass"] = single("density") * props["volume"]
+        if arguments.get("Ip") is None:
+            arguments["Ip"] = props["Ip"]
+        if props["c_lm"] is not None and arguments.get("c_lm") is None:
+            arguments["c_lm"] = props["c_lm"]
+        if props["attitude"] is not None:
+            arguments["attitude"] = props["attitude"]
+        return body
+
+    def _distance_unit(self) -> Any:
+        """The simulation's distance unit, as an astropy unit."""
+        import astropy.units as u
+
+        return u.Unit(float(self.param["DU2M"]) * u.m)
 
     def _set_rmin_from_central_body(self, cb_radius: float, verbose: bool | None = None) -> None:
         """

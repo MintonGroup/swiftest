@@ -2774,6 +2774,7 @@ def write_arrow_init_cond(
     *,
     in_type: str = "ARROW",
     ring_ds: xr.Dataset | None = None,
+    shapes: dict[int, Any] | None = None,
     verbose: bool = True,
 ) -> Path:
     """
@@ -2803,11 +2804,123 @@ def write_arrow_init_cond(
     staging = staging_dir_for(out_path)
     try:
         _write_arrow_init_cond_into(staging, ds, param, in_type=in_type, ring_ds=ring_ds)
+        if shapes:
+            present = {int(i) for i in np.ravel(ds["id"].values)} if "id" in ds else set(shapes)
+            write_shape_streams(staging, {i: shp for i, shp in shapes.items() if i in present})
         replace_dir(staging, out_path)
     except BaseException:
         shutil.rmtree(staging, ignore_errors=True)
         raise
     return out_path
+
+
+def write_shape_streams(out_path: os.PathLike | str, shapes: dict[int, Any]) -> None:
+    """
+    Write the shapes of the bodies (:class:`swiftest.shape.BodyShape`, by id) to a dataset directory, as the solver
+    reads them for collision detection: ``shapes.arrows`` (one row per body: id, the semi-axes a, b, c of its ellipsoid
+    or NaN, the quaternion q0..q3 of the ellipsoid's axes in the body frame, and the numbers of vertices and faces of
+    its mesh), ``shape_vertices.arrows`` (id, x, y, z in DU, body frame) and ``shape_faces.arrows`` (id, v1, v2, v3,
+    counted from 0). Nothing is written when there are none.
+    """
+    if not shapes:
+        return
+    out_path = Path(out_path)
+    ids = sorted(shapes)
+    semi = np.full((len(ids), 3), np.nan)
+    quat = np.zeros((len(ids), 4))
+    nvert = np.zeros(len(ids), dtype=np.int32)
+    nface = np.zeros(len(ids), dtype=np.int32)
+    vid, verts, fid, faces = [], [], [], []
+    for k, body_id in enumerate(ids):
+        shp = shapes[body_id]
+        if shp.semi_axes is not None:
+            semi[k] = shp.semi_axes
+        quat[k] = shp.ellipsoid_frame
+        if shp.mesh is not None:
+            nvert[k] = shp.mesh.nvert
+            nface[k] = shp.mesh.nface
+            vid.append(np.full(shp.mesh.nvert, body_id, dtype=np.int32))
+            verts.append(shp.mesh.vertices)
+            fid.append(np.full(shp.mesh.nface, body_id, dtype=np.int32))
+            faces.append(shp.mesh.faces)
+    columns = {"id": pa.array(np.asarray(ids, dtype=np.int32))}
+    for j, key in enumerate("abc"):
+        columns[key] = pa.array(semi[:, j], type=pa.float64())
+    for j in range(4):
+        columns[f"q{j}"] = pa.array(quat[:, j], type=pa.float64())
+    columns["nvert"] = pa.array(nvert, type=pa.int32())
+    columns["nface"] = pa.array(nface, type=pa.int32())
+    _write_arrow_stream(out_path / "shapes.arrows", pa.table(columns))
+    if verts:
+        v = np.concatenate(verts)
+        f = np.concatenate(faces).astype(np.int32)
+        _write_arrow_stream(
+            out_path / "shape_vertices.arrows",
+            pa.table(
+                {
+                    "id": pa.array(np.concatenate(vid)),
+                    "x": pa.array(v[:, 0], type=pa.float64()),
+                    "y": pa.array(v[:, 1], type=pa.float64()),
+                    "z": pa.array(v[:, 2], type=pa.float64()),
+                }
+            ),
+        )
+        _write_arrow_stream(
+            out_path / "shape_faces.arrows",
+            pa.table(
+                {
+                    "id": pa.array(np.concatenate(fid)),
+                    "v1": pa.array(f[:, 0]),
+                    "v2": pa.array(f[:, 1]),
+                    "v3": pa.array(f[:, 2]),
+                }
+            ),
+        )
+
+
+def read_shape_streams(dataset_dir: os.PathLike | str, du_unit: Any = None) -> dict[int, Any]:
+    """
+    Read the shapes of the bodies from a dataset directory (see :func:`write_shape_streams`), by id. Empty if it has
+    none. ``du_unit`` is the simulation's distance unit, which the meshes are tagged with, or a function that gives it:
+    called only when there are shapes, so that a dataset without them does not need astropy.
+    """
+    from .shape import BodyShape, ShapeModel
+
+    dataset_dir = Path(dataset_dir)
+    path = dataset_dir / "shapes.arrows"
+    if not path.is_file():
+        return {}
+    _require_arrow_stack()
+    with pa.memory_map(str(path), "r") as source:
+        tbl = pa_ipc.open_stream(source).read_all().to_pydict()
+    meshes: dict[int, tuple[np.ndarray, np.ndarray]] = {}
+    if any(n > 0 for n in tbl["nvert"]):
+        with pa.memory_map(str(dataset_dir / "shape_vertices.arrows"), "r") as source:
+            vt = pa_ipc.open_stream(source).read_all()
+        with pa.memory_map(str(dataset_dir / "shape_faces.arrows"), "r") as source:
+            ft = pa_ipc.open_stream(source).read_all()
+        vids = vt.column("id").to_numpy()
+        xyz = np.column_stack([vt.column(c).to_numpy() for c in ("x", "y", "z")])
+        fids = ft.column("id").to_numpy()
+        tri = np.column_stack([ft.column(c).to_numpy() for c in ("v1", "v2", "v3")]).astype(np.int64)
+        for body_id in set(tbl["id"]):
+            meshes[int(body_id)] = (xyz[vids == body_id], tri[fids == body_id])
+    if callable(du_unit):
+        du_unit = du_unit()
+    unit = du_unit if du_unit is not None else "m"
+    shapes: dict[int, Any] = {}
+    for k, body_id in enumerate(tbl["id"]):
+        semi = np.array([tbl["a"][k], tbl["b"][k], tbl["c"][k]], dtype=np.float64)
+        mesh = None
+        if tbl["nvert"][k] > 0:
+            v, f = meshes[int(body_id)]
+            mesh = ShapeModel(v, f, unit=unit, name=f"body {body_id}")
+        shapes[int(body_id)] = BodyShape(
+            mesh=mesh,
+            semi_axes=None if np.any(np.isnan(semi)) else semi,
+            ellipsoid_frame=np.array([tbl[f"q{j}"][k] for j in range(4)], dtype=np.float64),
+        )
+    return shapes
 
 
 def _write_arrow_init_cond_into(
