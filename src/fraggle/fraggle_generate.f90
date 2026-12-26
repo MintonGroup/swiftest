@@ -163,10 +163,14 @@ contains
          call self%set_natural_scale()
          lfailure = .false.
          call self%get_energy_and_momentum(nbody_system, param, phase="before")
-         call fraggle_generate_pos_vec(self, nbody_system, param, lfailure)
-         if (.not.lfailure) then
-            call fraggle_generate_rot_vec(self, nbody_system, param)
-            call fraggle_generate_vel_vec(self, nbody_system, param, lfailure)
+         if (impactors%regime == COLLRESOLVE_REGIME_HIT_AND_RUN) then
+            call fraggle_generate_hitandrun_arm(self, nbody_system, param, lfailure)
+         else
+            call fraggle_generate_pos_vec(self, nbody_system, param, lfailure)
+            if (.not.lfailure) then
+               call fraggle_generate_rot_vec(self, nbody_system, param)
+               call fraggle_generate_vel_vec(self, nbody_system, param, lfailure)
+            end if
          end if
 
          if (.not.lfailure) then
@@ -351,12 +355,338 @@ contains
    end subroutine fraggle_generate_merge
 
 
+   subroutine fraggle_generate_hitandrun_arm(collider, nbody_system, param, lfailure)
+      !! author: David A. Minton
+      !!
+      !! Places the fragments of a hit and run with disruption, and sets their velocities and spins, in the collision frame and
+      !! system of units. In SPH simulations of hit and runs (Asphaug et al. 2006, Asphaug & Reufer 2014, Emsenhuber & Asphaug
+      !! 2019), the target is barely touched, while the projectile goes on downrange, stretched into a tidal arm of debris
+      !! that clumps along the runner's path. The arm stretches homologously: the clumps nearest the target move slowest, and
+      !! some fall back, while those ahead of the runner move fastest.
+      !!
+      !! - The runner and the debris are strung along a thin arm that points along the projectile's velocity in the collision
+      !!   frame, with the runner near the front. The arm starts at the projectile, and slides downrange along its own line as
+      !!   far as needed to clear the target and the other bodies. Consecutive fragments are spaced so that they cannot overlap,
+      !!   and small offsets across the arm keep it from being a perfect line. The offsets carry no net mass moment, either
+      !!   about the arm's center of mass or along the arm.
+      !! - The arm moves along its line with momentum p, and the target recoils with -p. On top of that, each fragment moves
+      !!   along the arm at a speed proportional to its distance from the arm's center of mass, v_i = (p / M + g (s_i - s_cm)),
+      !!   which leaves the momentum unchanged. The gradient g gives the fragments a spread in speed about the runner equal to
+      !!   the projectile's escape speed, as debris that escapes the runner must have, or less if the energy available
+      !!   cannot pay for it.
+      !! - The momentum p is the one that makes the energy lost Qloss. It is less than the projectile's momentum p0, so the
+      !!   orbital angular momentum falls short of the projectile's by (p0 - p) b0, where b0 is the projectile's lever arm
+      !!   about the target. As in a grazing impact, the target takes this up as spin, up to the spin limit. Any remainder
+      !!   moves the arm's line away from the target, in the plane of the encounter, which lengthens its lever arm. Spinning
+      !!   up the target costs energy, so if no solution is found that way, the line alone carries the remainder.
+      !! - The target keeps its own spin angular momentum besides, and the projectile's fragments share its spin angular
+      !!   momentum, spinning at a common rate. What the spin limits leave is removed as a small rigid rotation of the
+      !!   fragments.
+      !!
+      !! The solution fails, and the hit and run becomes a pure one, if the arm cannot lose the energy Qloss even with no
+      !! spread in speed and no spin-up of the target.
+      !!
+      !! References:
+      !!    Asphaug, E., Agnor, C.B., Williams, Q., 2006. Hit-and-run planetary collisions. Nature 439, 155-160.
+      !!       https://doi.org/10.1038/nature04311
+      !!    Asphaug, E., Reufer, A., 2014. Mercury and other iron-rich planetary bodies as relics of inefficient accretion.
+      !!       Nature Geoscience 7, 564-568. https://doi.org/10.1038/ngeo2189
+      !!    Emsenhuber, A., Asphaug, E., 2019. Fate of the Runner in Hit-and-run Collisions. ApJ 875, 95.
+      !!       https://doi.org/10.3847/1538-4357/ab0c1d
+      implicit none
+      ! Arguments
+      class(collision_fraggle),     intent(inout) :: collider
+         !! Fraggle collision system object
+      class(swiftest_nbody_system), target, intent(inout) :: nbody_system
+         !! Swiftest nbody system object
+      class(swiftest_parameters),   intent(inout) :: param
+         !! Current run configuration parameters
+      logical,                      intent(out)   :: lfailure
+         !! Did the generation fail?
+      ! Internals
+      real(DP), parameter :: rbuffer = 1.1_DP
+         !! Body radii are inflated by this scale factor to prevent immediate secondary collisions
+      real(DP), parameter :: ARM_WIDTH = 0.25_DP
+         !! Largest offset across the arm, in units of the projectile's radius
+      real(DP), parameter :: ARM_GAP = 0.25_DP
+         !! Largest extra gap between consecutive fragments along the arm, in units of the sum of their buffered radii
+      real(DP), parameter :: AHEAD_FRACTION = 0.25_DP
+         !! Fraction of the debris fragments that lead the runner
+      real(DP), parameter :: PTOL = 1e-14_DP
+         !! Relative change in the momentum of the arm at which its solution has converged
+      integer(I4B), parameter :: MAXITER = 50
+         !! Most iterations between the momentum of the arm and the position of its line
+      integer(I4B), parameter :: MAXTRY = 20
+         !! Most halvings of the velocity gradient before it is set to zero
+      integer(I4B) :: i, k, nfrag, npl, nahead, iter, try, mode
+      integer(I4B), dimension(:), allocatable :: ind, order
+      real(DP), dimension(:), allocatable :: key, s, ds
+      real(DP), dimension(:,:), allocatable :: offset
+      real(DP), dimension(NDIM) :: uhat, nhat, e1, e2, coef_a, coef_b, Lspin, rot_common, r21, rot1_keep, Lhat, rot1
+      real(DP) :: mproj, smean, Sms, Smss, phi, rho, I1new, Itot, vesc_proj, p0, p, pnew, b0, lambda, g, Kfac, Eother, Etarget
+      real(DP) :: dLspin, g0
+      logical :: lsolved, lspinup
+      character(len=STRMAX) :: message
+
+      associate(fragments => collider%fragments, impactors => collider%impactors, pl => nbody_system%pl)
+         lfailure = .false.
+         nfrag = fragments%nbody
+         npl = pl%nbody
+         uhat(:) = impactors%bounce_unit(:)
+         call fraggle_generate_perpendicular_basis(uhat, e1, e2)
+         mproj = sum(fragments%mass(2:nfrag))
+
+         ! The order of the fragments along the arm, from its rear to its front: the trailing debris, the runner, and the
+         ! leading debris, with the debris in random order
+         allocate(key(nfrag - 2), order(nfrag - 1))
+         call random_number(key)
+         call util_sort(key, ind)
+         nahead = nint(AHEAD_FRACTION * (nfrag - 2))
+         order(1:nfrag - 2 - nahead) = ind(1:nfrag - 2 - nahead) + 2
+         order(nfrag - 1 - nahead) = 2
+         order(nfrag - nahead:nfrag - 1) = ind(nfrag - 1 - nahead:nfrag - 2) + 2
+
+         ! Positions along the arm, and random offsets across it within a disk
+         allocate(s(nfrag), ds(nfrag), offset(NDIM, nfrag))
+         s(:) = 0.0_DP
+         offset(:, :) = 0.0_DP
+         do k = 2, nfrag - 1
+            call random_number(rho)
+            s(order(k)) = s(order(k - 1)) + rbuffer * (fragments%radius(order(k - 1)) + fragments%radius(order(k))) &
+                                             * (1.0_DP + ARM_GAP * rho)
+         end do
+         do i = 2, nfrag
+            call random_number(phi)
+            call random_number(rho)
+            phi = TWOPI * phi
+            rho = ARM_WIDTH * impactors%radius(2) * sqrt(rho)
+            offset(:, i) = rho * (cos(phi) * e1(:) + sin(phi) * e2(:))
+         end do
+
+         ! Remove the mass-weighted mean and the linear trend along the arm from the offsets, so that sum m d = 0 and
+         ! sum m (s - s_cm) d = 0. Then the arm's orbital angular momentum is that of a point at its line carrying its
+         ! momentum, whatever the velocity gradient.
+         smean = sum(fragments%mass(2:nfrag) * s(2:nfrag)) / mproj
+         ds(2:nfrag) = s(2:nfrag) - smean
+         Smss = sum(fragments%mass(2:nfrag) * ds(2:nfrag)**2)
+         do k = 1, NDIM
+            coef_a(k) = sum(fragments%mass(2:nfrag) * offset(k, 2:nfrag)) / mproj
+            Sms = sum(fragments%mass(2:nfrag) * ds(2:nfrag) * offset(k, 2:nfrag))
+            coef_b(k) = 0.0_DP
+            if (Smss > 0.0_DP) coef_b(k) = Sms / Smss
+         end do
+         do i = 2, nfrag
+            offset(:, i) = offset(:, i) - coef_a(:) - coef_b(:) * ds(i)
+         end do
+
+         ! Spins: the target keeps its spin angular momentum, and the projectile's fragments share its spin angular momentum at
+         ! a common rate
+         I1new = fragments%mass(1) * fragments%Ip(3, 1) * fragments%radius(1)**2
+         rot1_keep(:) = impactors%rot(:, 1) * impactors%mass(1) * impactors%Ip(3, 1) * impactors%radius(1)**2 / I1new
+         if (.mag.rot1_keep(:) > collider%max_rot) rot1_keep(:) = collider%max_rot * .unit.rot1_keep(:)
+         fragments%rot(:, 1) = rot1_keep(:)
+         Lspin(:) = impactors%mass(2) * impactors%Ip(3, 2) * impactors%radius(2)**2 * impactors%rot(:, 2)
+         Itot = sum(fragments%mass(2:nfrag) * fragments%Ip(3, 2:nfrag) * fragments%radius(2:nfrag)**2)
+         rot_common(:) = Lspin(:) / Itot
+         if (.mag.rot_common(:) > collider%max_rot) rot_common(:) = collider%max_rot * .unit.rot_common(:)
+         do i = 2, nfrag
+            fragments%rot(:, i) = rot_common(:)
+         end do
+         fragments%rotmag(:) = .mag.fragments%rot(:,:)
+
+         ! The lever arm of the projectile about the target, and the direction away from the target across the arm
+         r21(:) = impactors%rc(:, 2) - impactors%rc(:, 1)
+         nhat(:) = r21(:) - dot_product(r21(:), uhat(:)) * uhat(:)
+         b0 = .mag.nhat(:)
+         if (b0 > 0.0_DP) then
+            nhat(:) = nhat(:) / b0
+         else
+            nhat(:) = e1(:)
+         end if
+         p0 = impactors%mass(2) * (.mag.impactors%vc(:, 2))
+         Lhat(:) = nhat(:) .cross. uhat(:) ! Direction of the projectile's orbital angular momentum about the target
+         Kfac = 1.0_DP / fragments%mass(1) + 1.0_DP / mproj
+         Etarget = collider%te(1) - impactors%Qloss
+         vesc_proj = sqrt(2 * impactors%Gmass(2) / impactors%radius(2))
+         g0 = 0.0_DP
+         if (Smss > 0.0_DP) g0 = vesc_proj / sqrt(Smss / mproj)
+
+         ! Find the momentum of the arm that loses Qloss. The kinetic energy is p**2 Kfac / 2 + g**2 Smss / 2 plus the spins,
+         ! and only the potential energy depends on where the arm's line is, so iterate between the two.
+         lsolved = .false.
+         modes: do mode = 1, 2
+            lspinup = (mode == 1)
+            g = g0
+            do try = 1, MAXTRY + 1
+               p = p0
+               do iter = 1, MAXITER
+                  call share_angular_momentum(p, lambda)
+                  call place_arm(lambda)
+                  call set_velocities(p, g)
+                  call collider%get_energy_and_momentum(nbody_system, param, phase="after")
+                  Eother = collider%te(2) - 0.5_DP * Kfac * p**2
+                  if (Etarget <= Eother) exit
+                  pnew = sqrt(2 * (Etarget - Eother) / Kfac)
+                  if (abs(pnew - p) <= PTOL * p0) then
+                     lsolved = .true.
+                     p = pnew
+                     exit modes
+                  end if
+                  p = pnew
+               end do
+               if (try == MAXTRY) then
+                  g = 0.0_DP
+               else
+                  g = 0.5_DP * g
+               end if
+            end do
+         end do modes
+         if (.not. lsolved) then
+            call swiftest_io_log_one_message(COLLISION_LOG_OUT, &
+                                             "Fraggle could not find a hit and run arm that loses the energy Qloss.")
+            lfailure = .true.
+            return
+         end if
+         call set_velocities(p, g)
+
+         ! Remove what the spin limit and the last iteration left of the angular momentum
+         call fraggle_util_remove_angular_momentum(collider, nbody_system, param, istart=2)
+         do i = 1, nfrag
+            fragments%vb(:, i) = fragments%vc(:, i) + impactors%vbcom(:)
+         end do
+         write(message, *) "Fraggle placed the hit and run fragments along an arm. p/p0 = ", p / p0, &
+                           ", speed spread / projectile escape speed = ", g * sqrt(Smss / mproj) / vesc_proj, &
+                           ", line offset / b0 = ", lambda / max(b0, tiny(1.0_DP))
+         call swiftest_io_log_one_message(COLLISION_LOG_OUT, message)
+      end associate
+
+      return
+
+   contains
+
+      subroutine share_angular_momentum(p, lambda)
+         !! author: David A. Minton
+         !!
+         !! Gives the target the spin that takes up the orbital angular momentum the arm lacks with momentum p, up to the spin
+         !! limit, and returns the distance by which the arm's line must move away from the target to carry the rest
+         implicit none
+         real(DP), intent(in)  :: p
+            !! Momentum of the arm
+         real(DP), intent(out) :: lambda
+            !! Distance by which the arm's line is moved away from the target
+         real(DP), dimension(NDIM) :: rot_try
+         real(DP) :: dL, lo, hi, mid
+         integer(I4B) :: k
+
+         dL = max((p0 - p) * b0, 0.0_DP)
+         rot_try(:) = rot1_keep(:) + dL / I1new * Lhat(:)
+         if (.not. lspinup) then
+            dLspin = 0.0_DP
+         else if (.mag.rot_try(:) <= collider%max_rot) then
+            dLspin = dL
+         else ! Find the largest share of dL that keeps the target under the spin limit
+            lo = 0.0_DP
+            hi = dL
+            do k = 1, 60
+               mid = 0.5_DP * (lo + hi)
+               rot_try(:) = rot1_keep(:) + mid / I1new * Lhat(:)
+               if (.mag.rot_try(:) <= collider%max_rot) then
+                  lo = mid
+               else
+                  hi = mid
+               end if
+            end do
+            dLspin = lo
+         end if
+         rot1(:) = rot1_keep(:) + dLspin / I1new * Lhat(:)
+         collider%fragments%rot(:, 1) = rot1(:)
+         collider%fragments%rotmag(1) = .mag.rot1(:)
+         lambda = (p0 * b0 - dLspin) / p - b0
+      end subroutine share_angular_momentum
+
+      subroutine place_arm(lambda)
+         !! author: David A. Minton
+         !!
+         !! Places the target and the arm, with the arm's line moved lambda away from the target, slid downrange to clear the
+         !! other bodies, and the whole set shifted so that its center of mass is at the origin
+         implicit none
+         real(DP), intent(in) :: lambda
+            !! Distance by which the arm's line is moved away from the target
+         real(DP) :: shift
+         integer(I4B) :: i, k
+
+         associate(fragments => collider%fragments, impactors => collider%impactors, pl => nbody_system%pl)
+            fragments%rc(:, 1) = impactors%rc(:, 1)
+            shift = 0.0_DP
+            do i = 2, nfrag
+               fragments%rc(:, i) = impactors%rc(:, 2) + lambda * nhat(:) + s(i) * uhat(:) + offset(:, i)
+               call clear_shift(fragments%rc(:, i) - fragments%rc(:, 1), &
+                                rbuffer * (fragments%radius(1) + fragments%radius(i)), shift)
+               do k = 1, npl
+                  if (any(impactors%id(:) == k)) cycle
+                  call clear_shift(fragments%rc(:, i) - (pl%rb(:, k) / collider%dscale - impactors%rbcom(:)), &
+                                   rbuffer * (pl%radius(k) / collider%dscale + fragments%radius(i)), shift)
+               end do
+            end do
+            do i = 2, nfrag
+               fragments%rc(:, i) = fragments%rc(:, i) + shift * uhat(:)
+            end do
+            call collision_util_shift_vector_to_origin(fragments%mass, fragments%rc)
+            call collider%set_coordinate_system()
+            do i = 1, nfrag
+               fragments%rb(:, i) = fragments%rc(:, i) + impactors%rbcom(:)
+            end do
+         end associate
+      end subroutine place_arm
+
+      subroutine set_velocities(p, g)
+         !! author: David A. Minton
+         !!
+         !! Sets the target's recoil and the arm's motion along its line, with momentum p and velocity gradient g
+         implicit none
+         real(DP), intent(in) :: p
+            !! Momentum of the arm
+         real(DP), intent(in) :: g
+            !! Velocity gradient along the arm
+         integer(I4B) :: i
+
+         associate(fragments => collider%fragments)
+            fragments%vc(:, 1) = -p / fragments%mass(1) * uhat(:)
+            do i = 2, nfrag
+               fragments%vc(:, i) = (p / mproj + g * ds(i)) * uhat(:)
+            end do
+            fragments%vmag(:) = .mag.fragments%vc(:,:)
+            call fragments%set_coordinate_system()
+         end associate
+      end subroutine set_velocities
+
+      pure subroutine clear_shift(w, dmin, shift)
+         !! author: David A. Minton
+         !!
+         !! Raises shift to the smallest shift along uhat past which a point at w from a body's center stays at least dmin away.
+         !! A point at w clears the body for every shift past the larger root of |w + t uhat| = dmin.
+         implicit none
+         real(DP), dimension(NDIM), intent(in)    :: w
+            !! Position of the point relative to the body's center
+         real(DP),                  intent(in)    :: dmin
+            !! Smallest allowed distance
+         real(DP),                  intent(inout) :: shift
+            !! Shift along uhat, raised if needed
+         real(DP) :: wu, disc
+
+         wu = dot_product(w, uhat)
+         disc = wu**2 - dot_product(w, w) + dmin**2
+         if (disc > 0.0_DP) shift = max(shift, -wu + sqrt(disc))
+      end subroutine clear_shift
+
+   end subroutine fraggle_generate_hitandrun_arm
+
+
    module subroutine fraggle_generate_pos_vec(collider, nbody_system, param, lfailure)
       !! author: Jennifer L.L. Pouplin, Carlisle A. Wishard, and David A. Minton
       !!
-      !! Initializes the position vectors of the fragments around the center of mass based on the collision style.
-      !! - Hit and run with disruption: the fragments are generated in a random cloud around the smallest of the two colliders
-      !!   (body 2), stretched downrange.
+      !! Initializes the position vectors of the fragments around the center of mass based on the collision style. (The fragments
+      !! of a hit and run are placed by fraggle_generate_hitandrun_arm instead.)
       !! - Disruption: the largest remnant stays at the target, and the debris is placed in an ejecta cone with its apex at the
       !!   impact point and its axis along the target's surface normal there, opening away from the target. The target blocks
       !!   the other directions.
@@ -381,7 +711,7 @@ contains
       logical, dimension(collider%fragments%nbody) :: loverlap
       real(DP), dimension(collider%fragments%nbody) :: mass_rscale, phi, theta, u
       integer(I4B) :: i, j, loop, istart, nfrag, npl, ntp
-      logical :: lsupercat, lhitandrun
+      logical :: lsupercat
       integer(I4B), parameter :: MAXLOOP = 10000
       real(DP), parameter :: rbuffer = 1.1_DP ! Body radii are inflated by this scale factor to prevent secondary collisions
       real(DP), parameter :: pack_density = 0.5236_DP ! packing density of loose spheres
@@ -395,15 +725,11 @@ contains
          npl = nbody_system%pl%nbody
          ntp = nbody_system%tp%nbody
          lsupercat = (impactors%regime == COLLRESOLVE_REGIME_SUPERCATASTROPHIC)
-         lhitandrun = (impactors%regime == COLLRESOLVE_REGIME_HIT_AND_RUN)
 
          ! We will treat the first two fragments of the list as special cases.
          ! Place the first two bodies at the centers of the two fragment clouds, but be sure they are sufficiently far apart to
          ! avoid overlap
-         if (lhitandrun) then
-            rdistance = impactors%radius(2)
-            istart = 2
-         else if (lsupercat) then
+         if (lsupercat) then
             rdistance = 0.5_DP * sum(impactors%radius(:))
             istart = 1 ! All of the fragments go in the disk
             call fraggle_generate_perpendicular_basis(impactors%v_unit(:), e1, e2)
@@ -427,20 +753,13 @@ contains
          loverlap(:) = .true.
          do loop = 1, MAXLOOP
             if (.not.any(loverlap(:))) exit
-            if (lhitandrun) then  ! Keep the target unchanged and set the 2nd fragment cloud to be centered on the projectile
-               fragment_cloud_radius(1) = rbuffer * max(fragments%radius(1), impactors%radius(1))
-               fragment_cloud_radius(2) = rbuffer * max(fragments%radius(2), impactors%radius(2)) / pack_density
-               fragment_cloud_center(:, 1) = impactors%rc(:, 1)
-               fragment_cloud_center(:, 2) = impactors%rc(:, 2)
-               fragments%rc(:, 1) = fragment_cloud_center(:, 1)
-            else ! Keep the first and second bodies at approximately their original location, but so as not to be overlapping
-               fragment_cloud_center(:, 1) = impactors%rcimp(:) - rbuffer * max(fragments%radius(1), &
-                                                                               impactors%radius(1)) * impactors%y_unit(:)
-               fragment_cloud_center(:, 2) = impactors%rcimp(:) + rbuffer * max(fragments%radius(2), &
-                                                                               impactors%radius(2)) * impactors%y_unit(:)
-               fragment_cloud_radius(:) = rdistance / pack_density
-               fragments%rc(:, 1:2) = fragment_cloud_center(:, 1:2)
-            end if
+            ! Keep the first and second bodies at approximately their original location, but so as not to be overlapping
+            fragment_cloud_center(:, 1) = impactors%rcimp(:) - rbuffer * max(fragments%radius(1), &
+                                                                            impactors%radius(1)) * impactors%y_unit(:)
+            fragment_cloud_center(:, 2) = impactors%rcimp(:) + rbuffer * max(fragments%radius(2), &
+                                                                            impactors%radius(2)) * impactors%y_unit(:)
+            fragment_cloud_radius(:) = rdistance / pack_density
+            fragments%rc(:, 1:2) = fragment_cloud_center(:, 1:2)
 
             do i = 1, nfrag
                if (loverlap(i)) then
@@ -464,15 +783,6 @@ contains
                   rmag = fragment_cloud_radius(1) * mass_rscale(i) * sqrt(u(i))
                   fragments%rc(:, i) = rmag * (cos(phi(i)) * e1(:) + sin(phi(i)) * e2(:)) &
                                     + DISK_ASPECT * rmag * cos(theta(i)) * impactors%v_unit(:)
-               else if (lhitandrun) then
-                  fragments%rc(1, i) = rmag * sin(theta(i)) * cos(phi(i))
-                  fragments%rc(2, i) = rmag * sin(theta(i)) * sin(phi(i))
-                  fragments%rc(3, i) = rmag * cos(theta(i))
-                  ! Stretch out the hit and run cloud along the flight trajectory, and shift it downrange
-                  fragments%rc(:, i) = fragments%rc(:, i) * (1.0_DP + 2 * fragment_cloud_radius(j) * mass_rscale(i) &
-                                                            * impactors%bounce_unit(:))
-                  fragments%rc(:, i) = fragments%rc(:, i) + fragment_cloud_center(:, j) &
-                                    + 2 * fragment_cloud_radius(j) * mass_rscale(i) * impactors%bounce_unit(:)
                else
                   ! An ejecta cone with its apex at the impact point and its axis along the target's surface normal there. The
                   ! directions are uniform in solid angle within the cone. Every point of the cone is outside the target.
@@ -550,28 +860,27 @@ contains
       end associate
 
       return
-   contains
-
-      pure subroutine fraggle_generate_perpendicular_basis(n, e1, e2)
-         !! author: David A. Minton
-         !!
-         !! Returns two unit vectors that are perpendicular to the unit vector n and to each other
-         implicit none
-         real(DP), dimension(NDIM), intent(in)  :: n !! Unit vector
-         real(DP), dimension(NDIM), intent(out) :: e1, e2 !! Unit vectors perpendicular to n and to each other
-         real(DP), dimension(NDIM) :: a
-
-         if (abs(n(1)) < 0.9_DP) then
-            a(:) = [1.0_DP, 0.0_DP, 0.0_DP]
-         else
-            a(:) = [0.0_DP, 1.0_DP, 0.0_DP]
-         end if
-         e1(:) = .unit. (a(:) - dot_product(a(:), n(:)) * n(:))
-         e2(:) = n(:) .cross. e1(:)
-         return
-      end subroutine fraggle_generate_perpendicular_basis
-
    end subroutine fraggle_generate_pos_vec
+
+
+   pure subroutine fraggle_generate_perpendicular_basis(n, e1, e2)
+      !! author: David A. Minton
+      !!
+      !! Returns two unit vectors that are perpendicular to the unit vector n and to each other
+      implicit none
+      real(DP), dimension(NDIM), intent(in)  :: n !! Unit vector
+      real(DP), dimension(NDIM), intent(out) :: e1, e2 !! Unit vectors perpendicular to n and to each other
+      real(DP), dimension(NDIM) :: a
+
+      if (abs(n(1)) < 0.9_DP) then
+         a(:) = [1.0_DP, 0.0_DP, 0.0_DP]
+      else
+         a(:) = [0.0_DP, 1.0_DP, 0.0_DP]
+      end if
+      e1(:) = .unit. (a(:) - dot_product(a(:), n(:)) * n(:))
+      e2(:) = n(:) .cross. e1(:)
+      return
+   end subroutine fraggle_generate_perpendicular_basis
 
 
    module subroutine fraggle_generate_rot_vec(collider, nbody_system, param)
@@ -591,16 +900,12 @@ contains
       integer(I4B) :: i
       real(DP), parameter :: FRAG_ROT_FAC = 0.1_DP ! Fraction of projectile rotation magnitude to add as random noise to fragment
                                                    ! rotation
-      real(DP), parameter :: hitandrun_momentum_transfer = 0.01_DP ! Fraction of projectile momentum transfered to target in a hit
-                                                                   ! and run
       real(DP) :: mass_fac
       real(DP), dimension(NDIM) :: drot, dL
       integer(I4B), parameter :: MAXLOOP = 10
-      logical :: lhitandrun
 
       associate(fragments => collider%fragments, impactors => collider%impactors)
          nfrag = collider%fragments%nbody
-         lhitandrun = (impactors%regime == COLLRESOLVE_REGIME_HIT_AND_RUN)
 
          ! Initialize fragment rotations and velocities to be pre-impact rotation for body 1, and randomized for bodies >1 and
          ! scaled to the original rotation.  This will get updated later when conserving angular momentum
@@ -608,10 +913,6 @@ contains
 
          ! Estimate the angular momentum transfer to the target from the impactor
          dL(:) = impactors%mass(2) * (impactors%rc(:, 2) - impactors%rc(:, 1)) .cross. (impactors%vc(:, 2) - impactors%vc(:, 1))
-
-         if (lhitandrun) then
-            dL(:) = dL(:) * hitandrun_momentum_transfer
-         end if
 
          ! Estimate the change in rotation (impulsive torque approximation)
          drot(:) = dL(:) / (fragments%mass(1) * fragments%radius(1)**2 * fragments%Ip(3, 1))
@@ -647,9 +948,9 @@ contains
    module subroutine fraggle_generate_vel_vec(collider, nbody_system, param, lfailure)
       !! author:  David A. Minton
       !!
-      !! Generates an initial velocity distribution. For disruptions, the velocity magnitude is set to be
-      !! 2x the escape velocity of the colliding pair. For hit and runs the velocity magnitude is set to be
-      !! 2x the escape velocity of the smallest of the two bodies.
+      !! Generates an initial velocity distribution for a disruption or a supercatastrophic disruption, starting from speeds
+      !! between the escape velocity of the colliding pair and the impact speed. (The velocities of the fragments of a hit and
+      !! run are set by fraggle_generate_hitandrun_arm instead.)
       implicit none
       ! Arguments
       class(collision_fraggle),     intent(inout) :: collider
@@ -667,8 +968,8 @@ contains
       real(DP)  :: MOMENTUM_SUCCESS_METRIC = 1e-6_DP !! Relative angular momentum error to accept as a success
                                                                 !! (should be *much* stricter than energy)
       integer(I4B) :: i, j, loop, try, istart, nfrag, nsteps, nsteps_best, posloop
-      logical :: lhitandrun, lsupercat
-      real(DP), dimension(NDIM) :: vimp_unit, rimp, vrot, vdisp, L_residual, L_residual_unit, L_residual_best, dL, drot
+      logical :: lsupercat
+      real(DP), dimension(NDIM) :: vimp_unit, rimp, vrot, L_residual, L_residual_unit, L_residual_best, dL, drot
       real(DP), dimension(NDIM) :: dL_metric
       real(DP) :: vimp, vmag, vesc, dE, E_residual, E_residual_best, E_residual_last, ke_avail, ke_remove, dE_best, fscale
       real(DP) :: dE_metric, mfrag, dE_conv, vumag, L_mag_factor
@@ -677,7 +978,6 @@ contains
       real(DP), dimension(:), allocatable :: dLi_mag
       ! For the initial "guess" of fragment velocities, this is the minimum and maximum velocity relative to escape velocity that
       ! the fragments will have
-      real(DP), parameter     :: hitandrun_vscale = 0.25_DP
       real(DP)                :: vmin_guess
       real(DP)                :: vmax_guess
       integer(I4B), parameter :: MAXLOOP = 50
@@ -688,16 +988,10 @@ contains
 
       associate(impactors => collider%impactors)
          nfrag = collider%fragments%nbody
-         lhitandrun = (impactors%regime == COLLRESOLVE_REGIME_HIT_AND_RUN)
          lsupercat = (impactors%regime == COLLRESOLVE_REGIME_SUPERCATASTROPHIC)
 
          allocate(collider_local, source=collider)
-         ! Hit and run collisions should only affect the runners, not the target
-         if (lhitandrun) then
-            istart = 2
-         else
-            istart = 1
-         end if
+         istart = 1
 
          ! The minimum fragment velocity will be set by the escape velocity
          vimp = .mag. (impactors%vc(:, 2) - impactors%vc(:, 1))
@@ -715,15 +1009,9 @@ contains
                if (allocated(vscale)) deallocate(vscale); allocate(vscale(fragments%nbody))
                if (allocated(dLi_mag)) deallocate(dLi_mag); allocate(dLi_mag(fragments%nbody))
 
-               if (lhitandrun) then
-                  vesc = sqrt(2 * sum(fragments%Gmass(istart:fragments%nbody)) / impactors%radius(2))
-                  vmin_guess = .mag.impactors%vc(:, 2) * (1.0_DP - hitandrun_vscale)
-                  vmax_guess = .mag.impactors%vc(:, 2) * (1.0_DP + hitandrun_vscale)
-               else
-                  vesc = sqrt(2 * sum(impactors%Gmass(:)) / sum(impactors%radius(:)))
-                  vmin_guess = 1.001_DP * vesc
-                  vmax_guess = vimp
-               end if
+               vesc = sqrt(2 * sum(impactors%Gmass(:)) / sum(impactors%radius(:)))
+               vmin_guess = 1.001_DP * vesc
+               vmax_guess = vimp
 
                ! The fragments will be divided into two "clouds" based on identified origin body.
                ! These clouds will collectively travel like two impactors bouncing off of each other.
@@ -746,7 +1034,6 @@ contains
                vscale(:) = vscale(:)**fscale + vmin_guess - 1.0_DP
 
                ! Set the velocities of all fragments using all of the scale factors determined above
-               if (istart > 1) fragments%vc(:, 1) = impactors%vc(:, 1) * impactors%mass(1) / fragments%mass(1)
                do i = istart, fragments%nbody
                   j = fragments%origin_body(i)
                   vrot(1) = impactors%rot(2, j) * (fragments%rc(3, i) - impactors%rc(3, j)) &
@@ -755,26 +1042,20 @@ contains
                           - impactors%rot(1, j) * (fragments%rc(3, i) - impactors%rc(3, j))
                   vrot(3) = impactors%rot(1, j) * (fragments%rc(2, i) - impactors%rc(2, j)) &
                           - impactors%rot(2, j) * (fragments%rc(1, i) - impactors%rc(1, j))
-                  if (lhitandrun) then
-                     vumag = norm2(fragments%rc(:, i) - impactors%rc(:, 2))
-                     vdisp(:) = (fragments%rc(:, i) - impactors%rc(:, 2)) / vumag * vesc
-                     fragments%vc(:, i) = vsign(i) * impactors%bounce_unit(:) * vscale(i) + vrot(:) + vdisp(:)
+                  vmag = vscale(i)
+                  rimp(:) = fragments%rc(:, i) - impactors%rcimp(:)
+                  if (lsupercat) then
+                     ! The disk expands away from the center of mass
+                     vimp_unit(:) = .unit. fragments%rc(:, i)
+                  else if (i > 1) then
+                     ! The debris moves out of the ejecta cone, away from the impact point
+                     vimp_unit(:) = .unit. rimp(:)
                   else
-                     vmag = vscale(i)
-                     rimp(:) = fragments%rc(:, i) - impactors%rcimp(:)
-                     if (lsupercat) then
-                        ! The disk expands away from the center of mass
-                        vimp_unit(:) = .unit. fragments%rc(:, i)
-                     else if (i > 1) then
-                        ! The debris moves out of the ejecta cone, away from the impact point
-                        vimp_unit(:) = .unit. rimp(:)
-                     else
-                        ! The largest remnant of the target recoils from the impact
-                        vumag = norm2(rimp(:) + vsign(i) * impactors%bounce_unit(:))
-                        vimp_unit(:) = (rimp(:) + vsign(i) * impactors%bounce_unit(:)) / vumag
-                     end if
-                     fragments%vc(:, i) = vmag * vimp_unit(:) + vrot(:)
+                     ! The largest remnant of the target recoils from the impact
+                     vumag = norm2(rimp(:) + vsign(i) * impactors%bounce_unit(:))
+                     vimp_unit(:) = (rimp(:) + vsign(i) * impactors%bounce_unit(:)) / vumag
                   end if
+                  fragments%vc(:, i) = vmag * vimp_unit(:) + vrot(:)
                end do
                fragments%vmag(:) = .mag. fragments%vc(:,:)
 

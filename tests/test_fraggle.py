@@ -178,7 +178,7 @@ class TestFraggle(unittest.TestCase):
             "disruption_off_axis": "calculation converged",
             "supercatastrophic_headon": "calculation converged",
             "supercatastrophic_off_axis": "calculation converged",
-            "hitandrun_disrupt": "calculation converged",
+            "hitandrun_disrupt": "fragments along an arm",
             "hitandrun_pure": "No new fragments generated",
             "merge": "Merging",
             "merge_spinner": "No new fragments generated",
