@@ -584,6 +584,27 @@ When passing multi-dimensional array slices into computational routines, preserv
 
    real(kind=DP), dimension(:,:), contiguous, intent(inout) :: rh
 
+6.5 Vector Versions of Procedures (``declare simd``)
+----------------------------------------------------
+
+* ``!$omp declare simd`` asks the compiler for a vector version of a procedure, which a loop vectorized over calls to
+  it can use. Swiftest puts the directive in the procedure's interface in ``*_module.f90``. Intel ifx makes the vector
+  version from there. gfortran ignores the directive in an interface body, and LLVM Flang does not implement it yet, so
+  with them a call in a vectorized loop is vectorized only when the procedure is inlined.
+* Give every scalar ``intent(in)`` dummy argument of such a procedure the ``value`` attribute. Fortran passes
+  arguments by reference, and gfortran 16 miscompiles the vector version of a procedure when a by-reference input is
+  bound to an expression or to a variable private to the loop: the results are wrong, with no warning. gfortran 14 and
+  ifx are correct, and ``intent(out)`` and ``intent(inout)`` arguments are not affected.
+
+.. code-block:: fortran
+
+   pure elemental module subroutine swiftest_orbel_xv2aeq(mu, rx, ry, rz, vx, vy, vz, a, e, q)
+      !$omp declare simd(swiftest_orbel_xv2aeq)
+      implicit none
+      real(DP), value, intent(in)  :: mu, rx, ry, rz, vx, vy, vz
+      real(DP),        intent(out) :: a, e, q
+   end subroutine swiftest_orbel_xv2aeq
+
 ----------------------------------
 7. Error Handling & Diagnostics
 ----------------------------------

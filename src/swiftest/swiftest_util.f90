@@ -1261,10 +1261,10 @@ contains
       !!       2019. hal-0204751
       implicit none
       ! Arguments
-      integer(I4B), intent(in)  :: n !! Number of bodies
-      integer(I4B), intent(in)  :: i !! Index of the ith body
-      integer(I4B), intent(in)  :: j !! Index of the jth body
-      integer(I8B), intent(out) :: k !! Index of the flattened matrix
+      integer(I4B), value, intent(in)  :: n !! Number of bodies
+      integer(I4B), value, intent(in)  :: i !! Index of the ith body
+      integer(I4B), value, intent(in)  :: j !! Index of the jth body
+      integer(I8B),        intent(out) :: k !! Index of the flattened matrix
       ! Internals
       integer(I8B) :: i8, j8, n8
 

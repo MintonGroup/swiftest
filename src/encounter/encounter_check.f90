@@ -2032,17 +2032,17 @@ contains
       !! Adapted from Hal Levison's Swift routine rmvs_chk_ind.f
       implicit none
       ! Arguments
-      real(DP), intent(in)  :: xr, yr, zr
+      real(DP), value, intent(in)  :: xr, yr, zr
          !! Relative distance vector components
-      real(DP), intent(in)  :: vxr, vyr, vzr
+      real(DP), value, intent(in)  :: vxr, vyr, vzr
          !! Relative velocity vector components
-      real(DP), intent(in)  :: renc
+      real(DP), value, intent(in)  :: renc
          !! Critical encounter distance
-      real(DP), intent(in)  :: dt
+      real(DP), value, intent(in)  :: dt
          !! Step size (negative in a backward run)
-      logical,  intent(out) :: lencounter
+      logical,         intent(out) :: lencounter
          !! Flag indicating that an encounter has occurred
-      logical,  intent(out) :: lvdotr
+      logical,         intent(out) :: lvdotr
          !! Logical flag indicating the direction of the v .dot. r vector along the direction of time (true: approaching)
       ! Internals
       real(DP) :: r2crit, r2min, r2, v2, vdotr, tmin, adt
