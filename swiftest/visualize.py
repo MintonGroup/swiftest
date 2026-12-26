@@ -451,6 +451,7 @@ def element_scatter(
 
     tscale, tunit = _factor(sim, "time", time_unit)
     times = tscale * ak.to_numpy(sim.frames.time)[index]
+    decimals = _time_decimals(times)
     title = ax.text(0.5, 1.02, "", transform=ax.transAxes, ha="center")
     allx = np.concatenate([d[x] for d in data])
     ally = np.concatenate([d[y] for d in data])
@@ -463,44 +464,67 @@ def element_scatter(
     def update(k):
         d = data[k]
         shown = np.count_nonzero((d[x] >= x0) & (d[x] <= x1) & (d[y] >= y0) & (d[y] <= y1))
-        title.set_text(f"{times[k]:.4g} {_unit_label(tunit)}, {shown} bodies")
+        title.set_text(f"{times[k]:.{decimals}f} {_unit_label(tunit)}, {shown} bodies")
         return (*draw(d), title)
 
     return FuncAnimation(ax.figure, update, frames=len(data), interval=interval, blit=True)
 
 
-def _collision_tracks(sim: Any, nframes: int) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
-    """Each body's position, radius and spin orientation at evenly spaced times, centred on the colliding mass."""
+def _collision_tracks(sim: Any, times: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """
+    Each body's position, radius and spin orientation at the given times, centred on the colliding mass.
+
+    Positions are interpolated with cubic Hermite splines through the recorded positions and velocities. The samples can
+    be far apart (regular frames come once a step, and a body in a shallow encounter is recorded only at the substeps
+    of its level), and a straight line between them would draw a body arcing around another as hovering, and then
+    jumping to its true speed where the samples become dense.
+    """
+    from scipy.interpolate import CubicHermiteSpline
     from scipy.spatial.transform import Rotation
 
     frames = sim.frames
-    times = np.linspace(frames.time[0], frames.time[-1], nframes)
     cb_ids = {int(b.id) for b in sim.bodies if str(b.particle_type) == "Central Body"}
     ids = set(frames.pl.id[0].tolist()) - cb_ids
-    impacts = {}
+    impacts, births = {}, {}
     for event in sim.collision_tree:
         ids.update(event.after.id.tolist())
         for body in event.before:
             impacts.setdefault(int(body.id), []).append((event.time, body))
+        for body in event.after:
+            births.setdefault(int(body.id), []).append((event.time, body))
 
-    shape = (nframes, len(ids))
+    def state(t, b):
+        return [t, b.rh.x, b.rh.y, b.vh.x, b.vh.y, b.Gmass, b.radius, b.rot.x, b.rot.y, b.rot.z]
+
+    shape = (len(times), len(ids))
     xy, gm, radius, spin = np.zeros((*shape, 2)), np.zeros(shape), np.zeros(shape), np.zeros((*shape, 3))
     for j, body_id in enumerate(sorted(ids)):
         track = sim.trajectory(body_id, include_encounters=True)
-        fields = (track.time, track.rh.x, track.rh.y, track.Gmass, track.radius, track.rot.x, track.rot.y, track.rot.z)
-        samples = np.column_stack([np.asarray(field) for field in fields])
+        if len(track) > 0:
+            fields = (track.time, track.rh.x, track.rh.y, track.vh.x, track.vh.y, track.Gmass, track.radius)
+            fields += (track.rot.x, track.rot.y, track.rot.z)
+            samples = np.column_stack([np.asarray(field) for field in fields])
+        else:  # A fragment destroyed in the step it was made in appears only in the collision tree
+            samples = np.empty((0, 10))
         # The encounter output records the state just after an impact: add the state just before it, from the
-        # collision tree, so that the interpolation does not smear an impact across the preceding step
-        for t, b in impacts.get(body_id, []):
-            incoming = [np.nextafter(t, -np.inf), b.rh.x, b.rh.y, b.Gmass, b.radius, b.rot.x, b.rot.y, b.rot.z]
-            samples = np.vstack((samples, incoming))
+        # collision tree, so that the interpolation does not smear an impact across the preceding step. The state just
+        # after it comes from the tree too, after the output, so that the output wins where both exist.
+        extra = [state(np.nextafter(t, -np.inf), b) for t, b in impacts.get(body_id, [])]
+        extra += [state(t, b) for t, b in births.get(body_id, [])]
+        if extra:
+            samples = np.vstack((samples, np.asarray(extra, dtype=float)))
         ts, first = np.unique(samples[:, 0], return_index=True)  # regular frames and encounter steps can coincide
+        unique = samples[first]
         active = (times >= ts[0]) & (times <= ts[-1])
-        values = np.column_stack([np.interp(times[active], ts, col) for col in samples[first, 1:].T])
-        xy[active, j] = values[:, :2]
-        gm[active, j] = values[:, 2]
-        radius[active, j] = values[:, 3]
-        spin[active, j] = values[:, 4:]
+        if len(ts) > 1:
+            for k in range(2):
+                xy[active, j, k] = CubicHermiteSpline(ts, unique[:, 1 + k], unique[:, 3 + k])(times[active])
+        else:
+            xy[active, j] = unique[0, 1:3]
+        values = np.column_stack([np.interp(times[active], ts, col) for col in unique[:, 5:].T])
+        gm[active, j] = values[:, 0]
+        radius[active, j] = values[:, 1]
+        spin[active, j] = values[:, 2:]
 
     # Bodies that do not exist at a time have no mass, and so no weight in the centre
     center = (gm[..., None] * xy).sum(axis=1) / gm.sum(axis=1)[:, None]
@@ -510,16 +534,48 @@ def _collision_tracks(sim: Any, nframes: int) -> tuple[np.ndarray, np.ndarray, n
     angles[1:] = np.cumsum(spin[:-1] * np.diff(times)[:, None, None], axis=0)
     directions = Rotation.from_rotvec(angles.reshape(-1, 3), degrees=True).apply([0.0, 1.0, 0.0])
     offsets = directions.reshape(angles.shape)[..., :2] * radius[..., None]
-    return times, xy, radius, offsets
+    return xy, radius, offsets
+
+
+def _collision_window(sim: Any, zoom: float, exit_fraction: float, nsample: int = 2000) -> tuple[float, float, float]:
+    """The half-width of the view and the times the movie starts and ends."""
+    frames = sim.frames
+    t = np.linspace(float(frames.time[0]), float(frames.time[-1]), nsample)
+    xy, radius, _ = _collision_tracks(sim, t)
+    present = radius[0] > 0
+    spread = np.ptp(xy[0, present, 1]) if np.count_nonzero(present) > 1 else 20.0 * radius[0, present].max()
+    scale = zoom * spread
+    inside = np.all(np.abs(xy) <= scale, axis=-1) & (radius > 0)
+    # Start once every body of the first frame is in view
+    entered = np.flatnonzero(np.all(inside[:, present], axis=1))
+    k0 = int(entered[0]) if len(entered) else 0
+    impacts = [float(event.time) for event in sim.collision_tree]
+    if not impacts:
+        return scale, t[k0], t[-1]
+    first, last = min(impacts), max(impacts)
+    # End when most of the bodies have left the view, or, if they stay, a while after the last impact
+    k1 = len(t) - 1
+    exists = radius > 0
+    outside = np.count_nonzero(exists & ~inside, axis=1) / np.maximum(np.count_nonzero(exists, axis=1), 1)
+    gone = np.flatnonzero((t > last) & (outside >= exit_fraction))
+    if len(gone):
+        k1 = int(gone[0])
+    t1 = min(t[k1], last + (first - t[k0])) if first > t[k0] else t[k1]
+    t1 = max(t1, last)
+    # A little more after the end, so that the last fragments are seen leaving
+    t1 = min(t1 + 0.1 * (t1 - t[k0]), t[-1])
+    return scale, t[k0], t1
 
 
 def collision_movie(
     sim: Any,
-    nframes: int = 200,
+    nframes: int = 240,
     *,
-    zoom: float = 1.0,
+    zoom: float = 0.5,
+    exit_fraction: float = 0.9,
     title: str | None = None,
-    fps: float = 30.0,
+    fps: float = 60.0,
+    figsize: float = 5.0,
     ax: Any = None,
 ) -> Any:
     """
@@ -530,18 +586,25 @@ def collision_movie(
     run with ``encounter_save="both"`` (or ``"trajectory"``) to have them. Bodies are followed by id, so a body that
     changes its name in a collision keeps its track.
 
+    The movie starts when every body of the first output frame is in view, and ends soon after ``exit_fraction`` of the
+    bodies have left it, or, if they stay, a while after the last impact. Its frames are evenly spaced in that time.
+
     Parameters
     ----------
     sim : Simulation
         A simulation that has been run.
-    nframes : int, default 200
-        The number of frames, evenly spaced in time.
-    zoom : float, default 1.0
+    nframes : int, default 240
+        The number of frames.
+    zoom : float, default 0.5
         The half-width of the view in units of the spread of the bodies at the first frame along :math:`y`.
+    exit_fraction : float, default 0.9
+        The fraction of the bodies that have left the view by the end.
     title : str, optional
         The title of the plot.
-    fps : float, default 30
+    fps : float, default 60
         Frames per second.
+    figsize : float, default 5
+        The width and height of a new figure, in inches.
     ax : matplotlib.axes.Axes, optional
         The Axes to draw into. Its figure should be square for the bodies to be drawn to scale in both directions.
 
@@ -552,18 +615,16 @@ def collision_movie(
     from matplotlib.animation import FuncAnimation
     from matplotlib.collections import LineCollection
 
-    _, xy, radius, offsets = _collision_tracks(sim, nframes)
-    present = radius[0] > 0
-    scale = np.ptp(xy[0, present, 1]) if np.count_nonzero(present) > 1 else 10.0 * radius[0, present].max()
-    scale *= zoom
+    scale, t0, t1 = _collision_window(sim, zoom, exit_fraction)
+    xy, radius, offsets = _collision_tracks(sim, np.linspace(t0, t1, nframes))
     if ax is None:
-        fig = _pyplot().figure(figsize=(4, 4))
-        ax = fig.add_axes([0.1, 0.1, 0.8, 0.8])
+        fig = _pyplot().figure(figsize=(figsize, figsize))
+        ax = fig.add_axes([0.06, 0.06, 0.88, 0.88])
     fig = ax.figure
-    ax.set(xlim=(-scale, scale), ylim=(-scale, scale), xticks=[], yticks=[], xlabel="x", ylabel="y")
+    ax.set(xlim=(-scale, scale), ylim=(-scale, scale), xticks=[], yticks=[])
     ax.set_aspect("equal")
     if title is not None:
-        ax.set_title(title, fontsize=11)
+        ax.set_title(title, fontsize=12)
     points_per_unit = fig.get_figwidth() * 72 * ax.get_position().width / (2 * scale)
     bodies = ax.scatter([], [], color="black", linewidths=0)
     diameters = ax.add_collection(LineCollection([], colors="xkcd:beige", linewidths=1))
@@ -690,26 +751,44 @@ def ring(
     return ax
 
 
+def _time_decimals(times: np.ndarray, most: int = 3) -> int:
+    """The decimals that show every time of a sequence exactly, given its smallest step, up to ``most``."""
+    steps = np.diff(np.asarray(times, dtype=np.float64))
+    steps = np.abs(steps[steps != 0])
+    if len(steps) == 0:
+        return 0
+    step = steps.min()
+    for decimals in range(most + 1):
+        scaled = step * 10**decimals
+        if scaled >= 1.0 and abs(scaled - round(scaled)) <= 1e-6 * scaled:
+            return decimals
+    return most
+
+
 def ring_animation(
     sim: Any,
     *,
     frames: Any = None,
     markers: dict[str, float] | None = None,
     seed_min_mass: float = 0.0,
-    max_size: float = 400.0,
+    mass_unit: Any = None,
+    mass_ylim: Any = None,
     xlim: Any = None,
     ylim: Any = None,
+    yscale: str = "log",
     distance_unit: Any = None,
     sigma_unit: Any = None,
     time_unit: Any = None,
+    time_decimals: int | None = None,
     interval: float = 50.0,
     ax: Any = None,
 ) -> Any:
     """
-    An animation of a Ringmoons ring's surface density with the moons (seeds) above it.
+    An animation of a Ringmoons ring's surface density, with its moons (seeds) against a second axis of mass.
 
-    A moon is drawn at its semimajor axis with an area proportional to its mass; the most massive moon of the run has
-    area ``max_size``.
+    Each moon is drawn at its semimajor axis and its mass, read on the right-hand axis, which is drawn only if a moon is
+    in view. Lines mark given radii, such as the Roche limits, labelled above the plot, and the time is shown above
+    them.
 
     Parameters
     ----------
@@ -721,17 +800,23 @@ def ring_animation(
         Radii to mark with a dashed line and a label, such as the Roche limits, in ``distance_unit``.
     seed_min_mass : float, default 0
         Moons of this mass or less, in the simulation's mass unit, are left out.
-    max_size : float, default 400
-        The marker area, in points squared, of the most massive moon.
+    mass_unit : astropy unit or Quantity, optional
+        The unit of the moons' masses, such as ``u.def_unit("M_Phobos", 1.0659e16 * u.kg)``. Defaults to kg.
+    mass_ylim : (float, float), optional
+        The limits of the mass axis, in ``mass_unit``. By default they span the moons shown, on a logarithmic scale.
     xlim, ylim : (float, float), optional
-        The axis limits. By default the radii span the ring and the moons, and the surface density spans ten decades
-        below its largest value.
+        The axis limits. By default the radii span the ring and the moons, and a logarithmic surface density spans ten
+        decades below its largest value.
+    yscale : {"log", "linear"}, default "log"
+        The scale of the surface density.
     distance_unit : astropy unit, optional
         The unit of radius. Defaults to the simulation's distance unit.
     sigma_unit : astropy unit, optional
         The unit of surface density. Defaults to kg/m².
     time_unit : astropy unit, optional
         The unit of the time shown. Defaults to the simulation's.
+    time_decimals : int, optional
+        The decimals of the time shown, the same in every frame. By default, as many as the step between frames needs.
     interval : float, default 50
         The time between frames, in milliseconds.
     ax : matplotlib.axes.Axes, optional
@@ -741,38 +826,37 @@ def ring_animation(
     -------
     matplotlib.animation.FuncAnimation
     """
+    import astropy.units as u
     from matplotlib.animation import FuncAnimation
-    from matplotlib.transforms import blended_transform_factory
 
+    if yscale not in ("log", "linear"):
+        raise ValueError(f"yscale must be 'log' or 'linear', not {yscale!r}")
     t, r, sigma, runit, sunit = _ring_arrays(sim, distance_unit, sigma_unit)
     rscale, _ = _factor(sim, "distance", distance_unit)
     tscale, tunit = _factor(sim, "time", time_unit)
     t = tscale * t
     index = np.arange(len(t)) if frames is None else np.asarray(frames, dtype=int)
+    decimals = _time_decimals(t[index]) if time_decimals is None else int(time_decimals)
 
+    mass_unit = u.kg if mass_unit is None else u.Unit(mass_unit)
+    mscale = float(sim_unit(sim, "mass").to(mass_unit))
     sim_frames = sim.frames
     if "seed" in sim_frames.fields and len(sim_frames) == len(t):
         seeds = sim_frames.seed[sim_frames.seed.mass > seed_min_mass]
         seed_a = [rscale * ak.to_numpy(a) for a in seeds.a]
-        seed_m = [ak.to_numpy(m) for m in seeds.mass]
+        seed_m = [mscale * ak.to_numpy(m) for m in seeds.mass]
     else:
         seed_a = seed_m = [np.zeros(0)] * len(t)
-    m_max = max((m.max() for m in seed_m if len(m)), default=1.0)
 
-    ax = _axes(ax, figsize=(8.0, 4.5))
-    floor = np.nanmax(sigma) * 1e-10
-    (profile,) = ax.semilogy(r[index[0]], np.maximum(sigma[index[0]], floor), color="#c1440e", lw=2)
-    sky = blended_transform_factory(ax.transData, ax.transAxes)
-    moons = ax.scatter([], [], s=[], color="#257de0", edgecolor="#142a43", zorder=3, transform=sky)
-    label = ax.text(0.98, 0.5, "", transform=ax.transAxes, ha="right", va="center", fontsize=12)
-    for name, radius in (markers or {}).items():
-        ax.axvline(radius, color="0.4", ls="--", lw=1)
-        ax.text(radius, 0.9, name.replace(" ", "\n", 1), transform=sky, ha="center", va="bottom", color="0.3", fontsize=8)
+    ax = _axes(ax, figsize=(8.0, 4.8))
+    floor = np.nanmax(sigma) * 1e-10 if yscale == "log" else -np.inf
+    (profile,) = ax.plot(r[index[0]], np.maximum(sigma[index[0]], floor), color="#c1440e", lw=2)
+    ax.set_yscale(yscale)
     if xlim is None:
         outer = max([r.max(), *[a.max() for a in seed_a if len(a)], *(markers or {}).values()])
         xlim = (r.min(), 1.05 * outer)
     if ylim is None:
-        ylim = (floor, 10.0 * np.nanmax(sigma))
+        ylim = (floor, 10.0 * np.nanmax(sigma)) if yscale == "log" else (0.0, 1.1 * np.nanmax(sigma))
     central = sim.init_cond["name"].values[0] if "name" in sim.init_cond else "the central body"
     ax.set(
         xlabel=f"Distance from {central} ({_unit_label(runit)})",
@@ -780,12 +864,41 @@ def ring_animation(
         xlim=xlim,
         ylim=ylim,
     )
+    ax.yaxis.label.set_color("#c1440e")
+
+    # The axis of moon masses, if any moon is in view
+    x0, x1 = min(xlim), max(xlim)
+    shown = [seed_m[k][(seed_a[k] >= x0) & (seed_a[k] <= x1)] for k in index]
+    shown = [m for m in shown if len(m)]
+    has_seeds = len(shown) > 0
+    artists = [profile]
+    if has_seeds:
+        mass_ax = ax.twinx()
+        mass_ax.set_yscale("log")
+        if mass_ylim is None:
+            every = np.concatenate(shown)
+            mass_ylim = (every.min() / 2.0, every.max() * 2.0)
+        mass_ax.set(ylim=mass_ylim, ylabel=f"Moon mass ({_unit_label(mass_unit)})")
+        mass_ax.yaxis.label.set_color("#257de0")
+        moons = mass_ax.scatter([], [], s=16, color="#257de0", edgecolor="#142a43", linewidths=0.5, zorder=3)
+        artists.append(moons)
+
+    # Labels of the marked radii above the plot, and the time above them
+    for name, radius in (markers or {}).items():
+        ax.axvline(radius, color="0.4", ls="--", lw=1)
+        ax.annotate(name.replace(" ", "\n", 1), (radius, 1.0), xycoords=("data", "axes fraction"), xytext=(0, 3),
+                    textcoords="offset points", ha="center", va="bottom", color="0.3", fontsize=8)  # fmt: skip
+    label = ax.annotate("", (0.5, 1.0), xycoords="axes fraction", xytext=(0, 30 if markers else 6),
+                        textcoords="offset points", ha="center", va="bottom", fontsize=12)  # fmt: skip
+    artists.append(label)
+    unit_text = _unit_label(tunit)
 
     def update(k):
         profile.set_data(r[k], np.maximum(sigma[k], floor))
-        moons.set_offsets(np.column_stack([seed_a[k], np.full(len(seed_a[k]), 0.8)]))
-        moons.set_sizes(np.clip(max_size * seed_m[k] / m_max, 2.0, None))
-        label.set_text(f"{t[k]:.4g} {_unit_label(tunit)}")
-        return profile, moons, label
+        if has_seeds:
+            moons.set_offsets(np.column_stack([seed_a[k], seed_m[k]]))
+        label.set_text(f"t = {t[k]:.{decimals}f} {unit_text}")
+        return tuple(artists)
 
-    return FuncAnimation(ax.figure, update, frames=index, interval=interval, blit=True)
+    # Not blitted: the time is drawn outside the Axes, which blitting would not redraw
+    return FuncAnimation(ax.figure, update, frames=index, interval=interval, blit=False)

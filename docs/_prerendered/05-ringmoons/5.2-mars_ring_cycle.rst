@@ -252,17 +252,20 @@ ring. The ring that a moon leaves behind spreads again and builds a smaller gene
 
 The cycle in motion
 -------------------
-:func:`swiftest.visualize.ring_animation` draws the surface density of the ring and the moons above it, each frame
-250,000 years apart. A moon's dot has an area proportional to its mass.
+:func:`swiftest.visualize.ring_animation` draws the surface density of the ring and, against the right-hand axis,
+the mass of each moon at its semimajor axis, each frame 250,000 years apart.
 
-.. GENERATED FROM PYTHON SOURCE LINES 136-146
+.. GENERATED FROM PYTHON SOURCE LINES 136-149
 
 .. code-block:: Python
 
+    phobos_mass = u.def_unit("M_Phobos", 1.0659e16 * u.kg)
     animation = swiftest.visualize.ring_animation(
         sim,
         markers=limits,
         seed_min_mass=1e-6 * m_phobos,
+        mass_unit=phobos_mass,
+        mass_ylim=(1e-4, 2e3),
         xlim=(1, 6.6),
         ylim=(1e-1, 1e9),
         time_unit=u.Myr,
@@ -274,7 +277,7 @@ The cycle in motion
 
 .. video:: /auto_examples/05-ringmoons/images/sphx_glr_5.2-mars_ring_cycle_002.mp4
    :class: sphx-glr-single-img
-   :height: 450
+   :height: 480
    :width: 800
    :autoplay:
    :loop:
@@ -287,7 +290,7 @@ The cycle in motion
 
 .. rst-class:: sphx-glr-timing
 
-   **Total running time of the script:** (1 minutes 54.410 seconds)
+   **Total running time of the script:** (2 minutes 38.075 seconds)
 
 
 .. _sphx_glr_download_auto_examples_05-ringmoons_5.2-mars_ring_cycle.py:

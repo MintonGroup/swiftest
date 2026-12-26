@@ -131,12 +131,15 @@ for ax in (ax_mass, ax_orbit):
 # %%
 # The cycle in motion
 # -------------------
-# :func:`swiftest.visualize.ring_animation` draws the surface density of the ring and the moons above it, each frame
-# 250,000 years apart. A moon's dot has an area proportional to its mass.
+# :func:`swiftest.visualize.ring_animation` draws the surface density of the ring and, against the right-hand axis,
+# the mass of each moon at its semimajor axis, each frame 250,000 years apart.
+phobos_mass = u.def_unit("M_Phobos", 1.0659e16 * u.kg)
 animation = swiftest.visualize.ring_animation(
     sim,
     markers=limits,
     seed_min_mass=1e-6 * m_phobos,
+    mass_unit=phobos_mass,
+    mass_ylim=(1e-4, 2e3),
     xlim=(1, 6.6),
     ylim=(1e-1, 1e9),
     time_unit=u.Myr,

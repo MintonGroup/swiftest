@@ -30,13 +30,14 @@ The initial conditions were found by trial and error. They place bodies of a few
 converging orbits. The last case is a four-body supercatastrophic collision in which all four bodies meet at the same
 moment.
 
-.. GENERATED FROM PYTHON SOURCE LINES 14-24
+.. GENERATED FROM PYTHON SOURCE LINES 14-25
 
 .. code-block:: Python
 
 
     import tempfile
 
+    import astropy.constants as const
     import astropy.units as u
     import matplotlib.pyplot as plt
     import numpy as np
@@ -51,16 +52,16 @@ moment.
 
 
 
-.. GENERATED FROM PYTHON SOURCE LINES 26-32
+.. GENERATED FROM PYTHON SOURCE LINES 27-33
 
 The impacts
 -----------
 Units are the default AU, years and solar masses: masses are given as :math:`G m` in AU³/yr², spins in degrees per
-year. The bodies have the density of rock, from which Swiftest computes their radii, except in the hit-and-run cases,
-which set the radii directly. ``nfrag_reduction`` thins out the fragments that Fraggle generates, to keep the
+year. The bodies have the density of rock, from which Swiftest computes their radii, except in the pure hit and run,
+which sets the radii directly. ``nfrag_reduction`` thins out the fragments that Fraggle generates, to keep the
 animations light.
 
-.. GENERATED FROM PYTHON SOURCE LINES 32-155
+.. GENERATED FROM PYTHON SOURCE LINES 33-182
 
 .. code-block:: Python
 
@@ -69,6 +70,30 @@ animations light.
     grazing = (np.array([1.0, -4.2e-5, 0.0]), np.array([1.0, 4.2e-5, 0.0]))
     corners = np.array([[-1.0, -1.0, 0.0], [1.0, -1.0, 0.0], [1.0, 1.0, 0.0], [-1.0, 1.0, 0.0]]) / np.sqrt(2.0)
     no_spin = [[0.0, 0.0, 0.0]] * 2
+    density = 3000.0 * u.kg / u.m**3
+
+
+    def aimed(Gmass, b, speed, distance=10.0):
+        """Place a projectile on course to strike a target with impact parameter ``b`` and impact speed ``speed``.
+
+        ``b`` is the sine of the impact angle at first contact and ``speed`` is in units of the mutual escape speed. The
+        projectile starts ``distance`` contact radii away, and energy and angular momentum about the target set its initial
+        speed and offset, so the mutual gravity of the pair brings it in at the requested speed and angle.
+        """
+        gm = np.asarray(Gmass) * u.au**3 / u.yr**2
+        contact = ((3 * gm / (4 * np.pi * const.G * density)) ** (1 / 3)).sum().to_value(u.au)
+        vesc = np.sqrt(2 * gm.sum().to_value(u.au**3 / u.yr**2) / contact)
+        vimp = speed * vesc
+        start = distance * contact
+        v0 = np.sqrt(vimp**2 - vesc**2 * (1.0 - contact / start))
+        offset = b * contact * vimp / v0
+        vcirc = 2 * np.pi
+        rh = [[1.0, 0.0, 0.0], [1.0 + offset, -start, 0.0]]
+        vh = [[0.0, vcirc, 0.0], [0.0, vcirc + v0, 0.0]]
+        return rh, vh
+
+
+    disrupt_rh, disrupt_vh = aimed([1e-7, 1e-8], b=0.6, speed=2.5)
 
     scenarios = {
         "disruption_headon": {
@@ -91,6 +116,7 @@ animations light.
             "rh": pair,
             "vh": [[0.0, 6.28, 0.0], [0.0, 4.28, 0.0]],
             "rot": no_spin,
+            "zoom": 1.0,
         },
         "supercatastrophic_off_axis": {
             "title": "Off-axis supercatastrophic disruption",
@@ -98,16 +124,15 @@ animations light.
             "rh": pair,
             "vh": [[0.0, 6.28, 0.0], [0.05, 4.28, 0.0]],
             "rot": [[0.0, 0.0, 1.0e5], [0.0, 0.0, -1.0e4]],
+            "zoom": 1.0,
         },
         "hitandrun_disrupt": {
             "title": "Hit and run with a disrupted runner",
-            "Gmass": [1e-7, 7e-10],
-            "radius": [7e-6, 3.25e-6] * u.au,
-            "rh": grazing,
-            "vh": [[0.0, 6.28, 0.0], [-1.45, -6.28, 0.0]],
-            "rot": [[0.0, 0.0, 0.0], [0.0, 0.0, 1.0e5]],
-            "tstop": 2.0e-4,
-            "zoom": 2.0,
+            "Gmass": [1e-7, 1e-8],
+            "rh": disrupt_rh,
+            "vh": disrupt_vh,
+            "rot": no_spin,
+            "zoom": 1.5,
         },
         "hitandrun_pure": {
             "title": "Pure hit and run",
@@ -148,6 +173,7 @@ animations light.
             "nfrag_reduction": 5.0,
             "gmtiny": 0.10,
             "minimum_fragment_gmass": 0.05,
+            "zoom": 1.0,
         },
     }
 
@@ -177,7 +203,8 @@ animations light.
         tstop = case.get("tstop", 2.0e-3)
         projectile_gm = case["Gmass"][1]
         sim.run(
-            dt=tstop / 4,
+            # Steps much shorter than the time slow debris takes to fall back onto the target, so that the movies follow it
+            dt=tstop / 100,
             tstop=tstop,
             istep_out=1,
             gmtiny=case.get("gmtiny", 0.50) * projectile_gm,
@@ -194,7 +221,7 @@ animations light.
 
 
 
-.. GENERATED FROM PYTHON SOURCE LINES 156-162
+.. GENERATED FROM PYTHON SOURCE LINES 183-189
 
 The movie
 ---------
@@ -203,20 +230,20 @@ a line across each that turns with its spin. A fragment can be born and lost bet
 tracks come from the encounter output too, and the bodies are followed by id, since a surviving target can change its
 name. The animation is made while the run's output exists; it reads nothing afterwards.
 
-.. GENERATED FROM PYTHON SOURCE LINES 162-174
+.. GENERATED FROM PYTHON SOURCE LINES 189-201
 
 .. code-block:: Python
 
 
 
-    def collision_movie(style, nframes=200):
+    def collision_movie(style):
         """Run one impact and return the animation of it."""
         case = scenarios[style]
         with tempfile.TemporaryDirectory() as tmpdir:
             sim = run_collision(tmpdir, case)
             nafter = sum(len(event.after) for event in sim.collision_tree)
             print(f"{case['title']}: {len(sim.collision_tree)} collision(s), {nafter} bodies after them")
-            return swiftest.visualize.collision_movie(sim, nframes, zoom=case.get("zoom", 1.0), title=case["title"])
+            return swiftest.visualize.collision_movie(sim, zoom=case.get("zoom", 0.5), title=case["title"])
 
 
 
@@ -226,14 +253,14 @@ name. The animation is made while the run's output exists; it reads nothing afte
 
 
 
-.. GENERATED FROM PYTHON SOURCE LINES 175-179
+.. GENERATED FROM PYTHON SOURCE LINES 202-206
 
 Disruption
 ----------
 A small projectile strikes a target a hundred times its mass hard enough to break it apart. The largest remnant holds
 a good part of the mass; the rest leaves as fragments.
 
-.. GENERATED FROM PYTHON SOURCE LINES 179-182
+.. GENERATED FROM PYTHON SOURCE LINES 206-209
 
 .. code-block:: Python
 
@@ -245,8 +272,8 @@ a good part of the mass; the rest leaves as fragments.
 
 .. video:: /auto_examples/04-collisions_and_fragmentation/images/sphx_glr_4.1-fraggle_collision_001.mp4
    :class: sphx-glr-single-img
-   :height: 400
-   :width: 400
+   :height: 500
+   :width: 500
    :autoplay:
    :loop:
 
@@ -261,11 +288,11 @@ a good part of the mass; the rest leaves as fragments.
 
 
 
-.. GENERATED FROM PYTHON SOURCE LINES 183-184
+.. GENERATED FROM PYTHON SOURCE LINES 210-211
 
 The same impact off axis: the debris carries away angular momentum and sets the remnant spinning.
 
-.. GENERATED FROM PYTHON SOURCE LINES 184-187
+.. GENERATED FROM PYTHON SOURCE LINES 211-214
 
 .. code-block:: Python
 
@@ -277,8 +304,8 @@ The same impact off axis: the debris carries away angular momentum and sets the 
 
 .. video:: /auto_examples/04-collisions_and_fragmentation/images/sphx_glr_4.1-fraggle_collision_002.mp4
    :class: sphx-glr-single-img
-   :height: 400
-   :width: 400
+   :height: 500
+   :width: 500
    :autoplay:
    :loop:
 
@@ -293,13 +320,13 @@ The same impact off axis: the debris carries away angular momentum and sets the 
 
 
 
-.. GENERATED FROM PYTHON SOURCE LINES 188-191
+.. GENERATED FROM PYTHON SOURCE LINES 215-218
 
 Supercatastrophic disruption
 ----------------------------
 A projectile with a tenth of the target's mass shatters it: no remnant holds more than a tenth of the total mass.
 
-.. GENERATED FROM PYTHON SOURCE LINES 191-194
+.. GENERATED FROM PYTHON SOURCE LINES 218-221
 
 .. code-block:: Python
 
@@ -311,8 +338,8 @@ A projectile with a tenth of the target's mass shatters it: no remnant holds mor
 
 .. video:: /auto_examples/04-collisions_and_fragmentation/images/sphx_glr_4.1-fraggle_collision_003.mp4
    :class: sphx-glr-single-img
-   :height: 400
-   :width: 400
+   :height: 500
+   :width: 500
    :autoplay:
    :loop:
 
@@ -327,11 +354,11 @@ A projectile with a tenth of the target's mass shatters it: no remnant holds mor
 
 
 
-.. GENERATED FROM PYTHON SOURCE LINES 195-196
+.. GENERATED FROM PYTHON SOURCE LINES 222-223
 
 Off axis, with both bodies spinning.
 
-.. GENERATED FROM PYTHON SOURCE LINES 196-199
+.. GENERATED FROM PYTHON SOURCE LINES 223-226
 
 .. code-block:: Python
 
@@ -343,8 +370,8 @@ Off axis, with both bodies spinning.
 
 .. video:: /auto_examples/04-collisions_and_fragmentation/images/sphx_glr_4.1-fraggle_collision_004.mp4
    :class: sphx-glr-single-img
-   :height: 400
-   :width: 400
+   :height: 500
+   :width: 500
    :autoplay:
    :loop:
 
@@ -359,13 +386,16 @@ Off axis, with both bodies spinning.
 
 
 
-.. GENERATED FROM PYTHON SOURCE LINES 200-203
+.. GENERATED FROM PYTHON SOURCE LINES 227-233
 
 Hit and run
 -----------
-A grazing impact that does not stop the projectile. It passes the target and is itself disrupted by the encounter.
+A projectile with a tenth of the target's mass strikes off centre (:math:`b = 0.6`) at two and a half times the mutual
+escape speed. It is not stopped: it passes the target, but the encounter strips it of about three quarters of its
+mass. As in SPH simulations of hit and runs, the debris leaves as a string of clumps along the runner's path, the
+farther downrange the faster, and the slowest clumps fall back onto the target, which the grazing impact spins up.
 
-.. GENERATED FROM PYTHON SOURCE LINES 203-206
+.. GENERATED FROM PYTHON SOURCE LINES 233-236
 
 .. code-block:: Python
 
@@ -377,8 +407,8 @@ A grazing impact that does not stop the projectile. It passes the target and is 
 
 .. video:: /auto_examples/04-collisions_and_fragmentation/images/sphx_glr_4.1-fraggle_collision_005.mp4
    :class: sphx-glr-single-img
-   :height: 400
-   :width: 400
+   :height: 500
+   :width: 500
    :autoplay:
    :loop:
 
@@ -388,16 +418,16 @@ A grazing impact that does not stop the projectile. It passes the target and is 
 
  .. code-block:: none
 
-    Hit and run with a disrupted runner: 1 collision(s), 5 bodies after them
+    Hit and run with a disrupted runner: 11 collision(s), 38 bodies after them
 
 
 
 
-.. GENERATED FROM PYTHON SOURCE LINES 207-208
+.. GENERATED FROM PYTHON SOURCE LINES 237-238
 
 A slightly faster, more glancing pass leaves both bodies intact.
 
-.. GENERATED FROM PYTHON SOURCE LINES 208-211
+.. GENERATED FROM PYTHON SOURCE LINES 238-241
 
 .. code-block:: Python
 
@@ -409,8 +439,8 @@ A slightly faster, more glancing pass leaves both bodies intact.
 
 .. video:: /auto_examples/04-collisions_and_fragmentation/images/sphx_glr_4.1-fraggle_collision_006.mp4
    :class: sphx-glr-single-img
-   :height: 400
-   :width: 400
+   :height: 500
+   :width: 500
    :autoplay:
    :loop:
 
@@ -425,13 +455,13 @@ A slightly faster, more glancing pass leaves both bodies intact.
 
 
 
-.. GENERATED FROM PYTHON SOURCE LINES 212-215
+.. GENERATED FROM PYTHON SOURCE LINES 242-245
 
 Merger
 ------
 A slow impact: the projectile cannot escape the target, and the two merge.
 
-.. GENERATED FROM PYTHON SOURCE LINES 215-218
+.. GENERATED FROM PYTHON SOURCE LINES 245-248
 
 .. code-block:: Python
 
@@ -443,8 +473,8 @@ A slow impact: the projectile cannot escape the target, and the two merge.
 
 .. video:: /auto_examples/04-collisions_and_fragmentation/images/sphx_glr_4.1-fraggle_collision_007.mp4
    :class: sphx-glr-single-img
-   :height: 400
-   :width: 400
+   :height: 500
+   :width: 500
    :autoplay:
    :loop:
 
@@ -459,12 +489,12 @@ A slow impact: the projectile cannot escape the target, and the two merge.
 
 
 
-.. GENERATED FROM PYTHON SOURCE LINES 219-221
+.. GENERATED FROM PYTHON SOURCE LINES 249-251
 
 The same impact onto a target spinning near its breakup rate. The merged body would spin faster than it can hold
 together, so Fraggle does not merge them.
 
-.. GENERATED FROM PYTHON SOURCE LINES 221-224
+.. GENERATED FROM PYTHON SOURCE LINES 251-254
 
 .. code-block:: Python
 
@@ -476,8 +506,8 @@ together, so Fraggle does not merge them.
 
 .. video:: /auto_examples/04-collisions_and_fragmentation/images/sphx_glr_4.1-fraggle_collision_008.mp4
    :class: sphx-glr-single-img
-   :height: 400
-   :width: 400
+   :height: 500
+   :width: 500
    :autoplay:
    :loop:
 
@@ -487,19 +517,19 @@ together, so Fraggle does not merge them.
 
  .. code-block:: none
 
-    Spin barrier prevents a merger: 1 collision(s), 2 bodies after them
+    Spin barrier prevents a merger: 2 collision(s), 4 bodies after them
 
 
 
 
-.. GENERATED FROM PYTHON SOURCE LINES 225-229
+.. GENERATED FROM PYTHON SOURCE LINES 255-259
 
 Four bodies at once
 -------------------
 Four equal bodies converge from the corners of a square and meet at the same moment, which SyMBA resolves as one
 collision with four participants.
 
-.. GENERATED FROM PYTHON SOURCE LINES 229-231
+.. GENERATED FROM PYTHON SOURCE LINES 259-261
 
 .. code-block:: Python
 
@@ -510,8 +540,8 @@ collision with four participants.
 
 .. video:: /auto_examples/04-collisions_and_fragmentation/images/sphx_glr_4.1-fraggle_collision_009.mp4
    :class: sphx-glr-single-img
-   :height: 400
-   :width: 400
+   :height: 500
+   :width: 500
    :autoplay:
    :loop:
 
@@ -529,7 +559,7 @@ collision with four participants.
 
 .. rst-class:: sphx-glr-timing
 
-   **Total running time of the script:** (0 minutes 27.124 seconds)
+   **Total running time of the script:** (0 minutes 39.624 seconds)
 
 
 .. _sphx_glr_download_auto_examples_04-collisions_and_fragmentation_4.1-fraggle_collision.py:

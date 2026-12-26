@@ -49,7 +49,7 @@ with tempfile.TemporaryDirectory() as tmpdir:
         },
     )
 
-    sim.run(tstart=0.0, tstop=1.0e5, dt=100.0, istep_out=10)
+    sim.run(tstart=0.0, tstop=1.0e5, dt=100.0, istep_out=2)  # a frame every 200 years
 
     sigma = sim.ring["sigma"].values  # kg/m^2, the simulation's units
     print(f"Ring grid shape : {sigma.shape} (time x radial bins)")
@@ -67,5 +67,23 @@ with tempfile.TemporaryDirectory() as tmpdir:
     axes[0].grid(alpha=0.25)
     swiftest.visualize.ring(sim, "spacetime", distance_unit=u.Mm, time_unit=u.kyr, ax=axes[1])
     axes[1].set(xlim=(102.0, 118.0), title="Space-Time Ring Spreading Map")
+
+    # %%
+    # The spreading ring in motion
+    # ----------------------------
+    # :func:`swiftest.visualize.ring_animation` animates the profile, here on a linear scale, a frame every 200 years.
+    fig_anim, ax = plt.subplots(figsize=(8, 4.8), layout="constrained")
+    animation = swiftest.visualize.ring_animation(
+        sim,
+        yscale="linear",
+        distance_unit=u.Mm,
+        sigma_unit=1e4 * u.kg / u.m**2,
+        time_unit=u.kyr,
+        xlim=(100.0, 120.0),
+        ylim=(0.0, 7.0),
+        interval=1000 / 30,
+        ax=ax,
+    )
+    ax.set_ylabel(r"Surface density $\Sigma$ ($10^4$ kg m$^{-2}$)")
 
 plt.show()

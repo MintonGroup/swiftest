@@ -53,7 +53,7 @@ Initialize Saturn and the Gaussian Ring Profile
 We use SI length and mass units (``DU="m"``, ``MU="kg"``) with time in years (``TU="yr"``), and
 align the coordinate frame to Saturn's rotation axis.
 
-.. GENERATED FROM PYTHON SOURCE LINES 24-72
+.. GENERATED FROM PYTHON SOURCE LINES 24-90
 
 .. code-block:: Python
 
@@ -85,7 +85,7 @@ align the coordinate frame to Saturn's rotation axis.
             },
         )
 
-        sim.run(tstart=0.0, tstop=1.0e5, dt=100.0, istep_out=10)
+        sim.run(tstart=0.0, tstop=1.0e5, dt=100.0, istep_out=2)  # a frame every 200 years
 
         sigma = sim.ring["sigma"].values  # kg/m^2, the simulation's units
         print(f"Ring grid shape : {sigma.shape} (time x radial bins)")
@@ -104,21 +104,54 @@ align the coordinate frame to Saturn's rotation axis.
         swiftest.visualize.ring(sim, "spacetime", distance_unit=u.Mm, time_unit=u.kyr, ax=axes[1])
         axes[1].set(xlim=(102.0, 118.0), title="Space-Time Ring Spreading Map")
 
+        # %%
+        # The spreading ring in motion
+        # ----------------------------
+        # :func:`swiftest.visualize.ring_animation` animates the profile, here on a linear scale, a frame every 200 years.
+        fig_anim, ax = plt.subplots(figsize=(8, 4.8), layout="constrained")
+        animation = swiftest.visualize.ring_animation(
+            sim,
+            yscale="linear",
+            distance_unit=u.Mm,
+            sigma_unit=1e4 * u.kg / u.m**2,
+            time_unit=u.kyr,
+            xlim=(100.0, 120.0),
+            ylim=(0.0, 7.0),
+            interval=1000 / 30,
+            ax=ax,
+        )
+        ax.set_ylabel(r"Surface density $\Sigma$ ($10^4$ kg m$^{-2}$)")
+
     plt.show()
 
 
 
-.. image-sg:: /auto_examples/05-ringmoons/images/sphx_glr_5.1-saturn_ring_viscosity_001.png
-   :alt: Viscous Diffusion of a Gaussian Ring, Space-Time Ring Spreading Map
-   :srcset: /auto_examples/05-ringmoons/images/sphx_glr_5.1-saturn_ring_viscosity_001.png
-   :class: sphx-glr-single-img
+.. rst-class:: sphx-glr-horizontal
+
+
+    *
+
+      .. image-sg:: /auto_examples/05-ringmoons/images/sphx_glr_5.1-saturn_ring_viscosity_001.png
+         :alt: Viscous Diffusion of a Gaussian Ring, Space-Time Ring Spreading Map
+         :srcset: /auto_examples/05-ringmoons/images/sphx_glr_5.1-saturn_ring_viscosity_001.png
+         :class: sphx-glr-multi-img
+
+    *
+
+      .. video:: /auto_examples/05-ringmoons/images/sphx_glr_5.1-saturn_ring_viscosity_002.mp4
+         :class: sphx-glr-multi-img
+         :height: 480
+         :width: 800
+         :autoplay:
+         :loop:
+
 
 
 .. rst-class:: sphx-glr-script-out
 
  .. code-block:: none
 
-    Ring grid shape : (101, 1024) (time x radial bins)
+    Ring grid shape : (501, 1024) (time x radial bins)
     Peak Sigma(t=0) : 6.13e+04 kg/m^2
     Peak Sigma(end) : 5.35e+03 kg/m^2
 
@@ -128,7 +161,7 @@ align the coordinate frame to Saturn's rotation axis.
 
 .. rst-class:: sphx-glr-timing
 
-   **Total running time of the script:** (0 minutes 0.375 seconds)
+   **Total running time of the script:** (0 minutes 45.631 seconds)
 
 
 .. _sphx_glr_download_auto_examples_05-ringmoons_5.1-saturn_ring_viscosity.py:

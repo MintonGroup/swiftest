@@ -138,14 +138,17 @@ for ax in (ax_mass, ax_orbit):
 # %%
 # The ring and its moons in motion
 # --------------------------------
-# The surface density of the ring and the moons above it, from :func:`swiftest.visualize.ring_animation`. Frames are
-# spaced evenly in the logarithm of time, so the first million years move as fast as the last billion. A moon's dot has
-# an area proportional to its mass.
+# The surface density of the ring and, against the right-hand axis, the mass of each moon at its semimajor axis, from
+# :func:`swiftest.visualize.ring_animation`. Frames are spaced evenly in the logarithm of time, so the first million
+# years move as fast as the last billion.
+miranda_mass = u.def_unit("M_Miranda", 6.59e19 * u.kg)
 animation = swiftest.visualize.ring_animation(
     sim,
     frames=np.unique(np.geomspace(1, len(time) - 1, 240).astype(int)),
     markers=limits,
     seed_min_mass=1e-4 * m_miranda,
+    mass_unit=miranda_mass,
+    mass_ylim=(1e-4, 3.0),
     xlim=(1, 5.6),
     ylim=(1e-1, 1e8),
     time_unit=u.Myr,

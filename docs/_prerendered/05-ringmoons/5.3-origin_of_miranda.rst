@@ -271,19 +271,22 @@ migration.
 
 The ring and its moons in motion
 --------------------------------
-The surface density of the ring and the moons above it, from :func:`swiftest.visualize.ring_animation`. Frames are
-spaced evenly in the logarithm of time, so the first million years move as fast as the last billion. A moon's dot has
-an area proportional to its mass.
+The surface density of the ring and, against the right-hand axis, the mass of each moon at its semimajor axis, from
+:func:`swiftest.visualize.ring_animation`. Frames are spaced evenly in the logarithm of time, so the first million
+years move as fast as the last billion.
 
-.. GENERATED FROM PYTHON SOURCE LINES 144-155
+.. GENERATED FROM PYTHON SOURCE LINES 144-158
 
 .. code-block:: Python
 
+    miranda_mass = u.def_unit("M_Miranda", 6.59e19 * u.kg)
     animation = swiftest.visualize.ring_animation(
         sim,
         frames=np.unique(np.geomspace(1, len(time) - 1, 240).astype(int)),
         markers=limits,
         seed_min_mass=1e-4 * m_miranda,
+        mass_unit=miranda_mass,
+        mass_ylim=(1e-4, 3.0),
         xlim=(1, 5.6),
         ylim=(1e-1, 1e8),
         time_unit=u.Myr,
@@ -295,7 +298,7 @@ an area proportional to its mass.
 
 .. video:: /auto_examples/05-ringmoons/images/sphx_glr_5.3-origin_of_miranda_002.mp4
    :class: sphx-glr-single-img
-   :height: 450
+   :height: 480
    :width: 800
    :autoplay:
    :loop:
@@ -308,7 +311,7 @@ an area proportional to its mass.
 
 .. rst-class:: sphx-glr-timing
 
-   **Total running time of the script:** (4 minutes 44.740 seconds)
+   **Total running time of the script:** (4 minutes 57.424 seconds)
 
 
 .. _sphx_glr_download_auto_examples_05-ringmoons_5.3-origin_of_miranda.py:
