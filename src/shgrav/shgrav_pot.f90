@@ -100,7 +100,11 @@ contains
          !! Associated Lengendre Polynomials at a given cos(theta)
       real(DP) :: r_fac
          !! calculation factors
+      real(DP) :: mass
+         !! Mpl, or 1 for the potential per unit mass
 
+      mass = 1.0_DP
+      if (present(Mpl)) mass = Mpl
       if (present(rot)) then
          rl(:) = matmul(shgrav_body_frame(rot), rh(1:NDIM))
       else
@@ -140,7 +144,7 @@ contains
             ! The potential energy of the degree l terms is -G M m R**l / r**(l+1) * P_lm * (C_lm cos + S_lm sin), the
             ! potential whose gradient shgrav_g_acc_one evaluates (with C_20 = -J2/sqrt(5) this is +G M m J2 R**2 P_2 / r**3,
             ! as in swiftest_obl_pot_one)
-            r_fac = -GMcb * Mpl * r_0**l / r_mag**(l + 1)
+            r_fac = -GMcb * mass * r_0**l / r_mag**(l + 1)
             ccss = cos(m * phi_bar) * c_lm(m+1, l+1, 1) &
                     + sin(m * phi_bar) * c_lm(m+1, l+1, 2) ! C_lm * cos(m * phi_bar) + S_lm * sin(m * phi_bar)
 

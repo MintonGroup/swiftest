@@ -53,7 +53,7 @@ module shgrav
 
       end subroutine shgrav_g_acc_one
 
-      module subroutine shgrav_acc_points(GMcb, r_0, phase, rot, c_lm, r, acc, lmask)
+      module subroutine shgrav_acc_points(GMcb, r_0, phase, rot, c_lm, r, acc, lmask, pot)
          implicit none
          real(DP), intent(in) :: GMcb, r_0
             !! G * mass and radius of the central body
@@ -69,6 +69,9 @@ module shgrav
             !! Accelerations (NDIM, n); left alone at masked points
          logical, dimension(:), intent(in), optional :: lmask
             !! The points to compute (default: all)
+         real(DP), dimension(:), intent(inout), optional :: pot
+            !! Potential energies per unit mass of the degree 1 and up terms (n), with the same degrees as the
+            !! accelerations; left alone at masked points
       end subroutine shgrav_acc_points
 
       module subroutine shgrav_acc(body, nbody_system, t)
