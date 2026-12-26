@@ -18,6 +18,7 @@ from scipy.spatial.transform import Rotation as R  # noqa: N817
 
 from . import _warn
 from .constants import CB_TYPE_NAME
+from .orientation import principal_axes_from_attitude, rotation_from_attitude
 from .tool import _SPIN_ELEMENT_NAMES, _angular_momentum_direction, _spin_elements
 
 
@@ -28,6 +29,34 @@ def _index_dim(ds: xr.Dataset) -> str:
     if "name" in ds.dims:
         return "name"
     raise ValueError("Dataset must have an 'id' or 'name' dimension")
+
+
+def _attitude_rotation(da: xr.DataArray) -> R:
+    """The SciPy rotation of an attitude DataArray with at most one dimension besides ``quaternion``."""
+    if "quaternion" not in da.dims:
+        raise ValueError("DataArray must have a 'quaternion' dimension")
+    other = [d for d in da.dims if d != "quaternion"]
+    if len(other) > 1:
+        raise ValueError(
+            f"A rotation needs at most one dimension besides 'quaternion', not {other}: select one body or one time first"
+        )
+    return rotation_from_attitude(da.transpose(*other, "quaternion").values)
+
+
+def _attitude_principal_axes(da: xr.DataArray) -> xr.DataArray:
+    """The principal axes of an attitude DataArray, with dimensions (..., axis, space)."""
+    if "quaternion" not in da.dims:
+        raise ValueError("DataArray must have a 'quaternion' dimension")
+    axes = xr.apply_ufunc(
+        principal_axes_from_attitude,
+        da,
+        input_core_dims=[["quaternion"]],
+        output_core_dims=[["axis", "space"]],
+        dask="parallelized",
+        output_dtypes=[np.float64],
+        dask_gufunc_kwargs={"output_sizes": {"axis": 3, "space": 3}},
+    )
+    return axes.assign_coords(axis=["x", "y", "z"], space=["x", "y", "z"]).rename("principal_axes")
 
 
 @xr.register_dataarray_accessor("swiftest")
@@ -59,6 +88,37 @@ class SwiftestDataArrayAccessor:
             name = da.name + "_mag"
         mag = xr.apply_ufunc(np.linalg.norm, da, input_core_dims=[[dim]], kwargs={"axis": -1}, dask="allowed")
         return mag.rename(name)
+
+    def rotation(self) -> R:
+        """
+        The SciPy rotation of an attitude DataArray, from the body frame to the inertial frame.
+
+        The DataArray must have the ``quaternion`` dimension and at most one other, such as ``time`` for one body or
+        ``name`` at one time. Swiftest stores quaternions scalar first; this does the reordering SciPy needs.
+
+        Returns
+        -------
+        scipy.spatial.transform.Rotation
+            One rotation, or a stack along the other dimension.
+
+        Raises
+        ------
+        ValueError
+            If an attitude is not finite (the body has none).
+        """
+        return _attitude_rotation(self._obj)
+
+    def principal_axes(self) -> xr.DataArray:
+        """
+        A body's principal axes in the inertial frame, from an attitude DataArray.
+
+        Returns
+        -------
+        xarray.DataArray
+            The axes with the dimensions of the attitude, ``quaternion`` replaced by ``axis`` and ``space``:
+            ``axes.sel(axis="z")`` is the body's z axis as an inertial vector. Bodies without an attitude give NaN.
+        """
+        return _attitude_principal_axes(self._obj)
 
     def rotate(self, rotation: R) -> xr.DataArray:
         """
@@ -106,6 +166,27 @@ class SwiftestDatasetAccessor:
 
     def __init__(self, ds: xr.Dataset):
         self._obj = ds
+
+    def rotation(self) -> R:
+        """
+        The SciPy rotation of the dataset's ``attitude``, from the body frame to the inertial frame.
+
+        See :meth:`SwiftestDataArrayAccessor.rotation`; select one body or one time first.
+        """
+        return _attitude_rotation(self._require_attitude())
+
+    def principal_axes(self) -> xr.DataArray:
+        """
+        The bodies' principal axes in the inertial frame, from the dataset's ``attitude``.
+
+        See :meth:`SwiftestDataArrayAccessor.principal_axes`.
+        """
+        return _attitude_principal_axes(self._require_attitude())
+
+    def _require_attitude(self) -> xr.DataArray:
+        if "attitude" not in self._obj:
+            raise ValueError("The dataset has no 'attitude': no body in it was given one")
+        return self._obj["attitude"]
 
     def rotate(self, rotvec=None, pole=None, skip_vars=("space", "Ip")):
         """

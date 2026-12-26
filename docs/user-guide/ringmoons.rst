@@ -37,37 +37,40 @@ of the first step.
 
 .. code-block:: python
 
+    import astropy.units as u
     import numpy as np
     import swiftest
 
     cb = swiftest.get_solar_system_body("Mars")
+    mars_mass = u.def_unit("M_Mars", cb["mass"] * u.kg)
+    mars_radius = u.def_unit("R_Mars", cb["radius"] * u.m)
     sim = swiftest.Simulation(
-        ringmoons=True, ringmoons_conversions=True, MU2KG=cb["mass"], DU2M=cb["radius"], TU="yr",
-        tide_model="CONSTANT_Q",
+        ringmoons=True, ringmoons_conversions=True, MU=mars_mass, DU=mars_radius, TU="yr", tide_model="CONSTANT_Q",
     )
     sim.add_solar_system_body("Mars", align_to_central_body_rotation=True)
     sim.modify_body(name="Mars", k2=0.164, Q=99.5)
 
-    r_p = 0.25 * sim.M2DU                                # Ring particle radius
-    rho_p = 1500.0 * sim.KG2MU / sim.M2DU**3             # Ring particle density
+    r_p = (0.25 * u.m).to_value(mars_radius)                                # Ring particle radius
+    rho_p = (1500.0 * u.kg / u.m**3).to_value(mars_mass / mars_radius**3)   # Ring particle density
     sim.add_ring(
         r_p=r_p,
         m_p=4.0 / 3.0 * np.pi * r_p**3 * rho_p,
         mass_distribution={
             "type": "powerlaw",
-            "sigma0": 1.05e7 * sim.KG2MU / sim.M2DU**2,  # Surface density at the surface of Mars
+            "sigma0": (1.05e7 * u.kg / u.m**2).to_value(mars_mass / mars_radius**2),  # At the surface of Mars
             "alpha": -8.0,
             "nbins": 256,
             "r_outer": 8,                                # Outer edge (DU, here the radius of Mars)
         },
     )
 
-    gm_frag = sim.GU * 1e15 * sim.KG2MU                  # Seeds heavier than 1e15 kg become SyMBA bodies
+    gm_frag = sim.GU * (1e15 * u.kg).to_value(mars_mass)  # Seeds heavier than 1e15 kg become SyMBA bodies
     sim.set_parameter(tstop=100.0, dt=5.9e-5, tstep_out=1.0, minimum_fragment_gmass=gm_frag, gmtiny=gm_frag)
     sim.run()
 
-``examples/Ringmoons/Hesselbrock_and_Minton_2017_Mars_Ring_Cycle`` sets up the full Mars ring-moon cycle without
-conversions. It also has the start of the cycle with them.
+The gallery examples :doc:`../auto_examples/05-ringmoons/5.2-mars_ring_cycle` and
+:doc:`../auto_examples/05-ringmoons/5.3-origin_of_miranda` follow the Mars ring-moon cycle and the formation of Miranda
+around Uranus.
 
 The ring
 ========
@@ -130,17 +133,17 @@ planet's ring, put the Sun in an external perturber simulation and give it the s
 
     sim = swiftest.Simulation(ringmoons=True, ..., yarkovsky_schach=True)
     # ... the planet and its ring, as above ...
-    from swiftest import constants
+    import astropy.units as u
 
     # The planet's orbit around the Sun, in the planet's equatorial frame: tilting it sets the obliquity
     child = sim.add_external_perturbers(host_rh=host_rh, host_vh=host_vh)
     child.add_body(
         name="Sun",
-        Gmass=constants.GMSun * sim.TU2S**2 / sim.DU2M**3,
-        radius=constants.RSun / sim.DU2M,
+        mass=1.0 * u.M_sun,
+        radius=1.0 * u.R_sun,
         rh=[0.0, 0.0, 0.0],
         vh=[0.0, 0.0, 0.0],
-        luminosity=constants.L_SUN * sim.TU2S**3 / (sim.MU2KG * sim.DU2M**2),
+        luminosity=1.0 * u.L_sun,
     )
 
 Each step, the solver takes the positions of the light sources relative to the planet. From them it finds each source's

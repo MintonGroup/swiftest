@@ -77,6 +77,7 @@ extensions = [
     "sphinx_design",
     "sphinx_inline_tabs",
     "sphinx_gallery.gen_gallery",
+    "sphinxcontrib.video",  # the mp4 animations of the gallery
     "gallery_prerender",
 ]
 
@@ -145,10 +146,13 @@ intersphinx_mapping = {
 }
 
 sphinx_gallery_conf = {
-    "examples_dirs": "../examples",
+    "examples_dirs": "../examples/python",
     "gallery_dirs": "auto_examples",
     "filename_pattern": r"\.py",
     "image_scrapers": ("matplotlib",),
+    # Animations (a matplotlib Animation alive at the end of a code block) are embedded as MP4 video. Rendering them
+    # needs ffmpeg, which only the local pre-render build does: Read the Docs reuses the cached videos.
+    "matplotlib_animations": (True, "mp4"),
     "within_subsection_order": "gallery_sort.example_number",
     "remove_config_comments": True,
     "parallel": False,

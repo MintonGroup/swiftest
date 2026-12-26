@@ -135,6 +135,99 @@ def test_clm_from_relief() -> None:
     assert shgrav.clm_from_relief(6.4e23, 3900.0, grid, lmax=4).shape == (2, 5, 5)
 
 
+def _homogeneous_ellipsoid_clm(a: float, b: float, c: float, r0: float) -> dict[tuple[int, int], float]:
+    """The exact 4pi-normalized degree-2 and degree-4 coefficients of a homogeneous ellipsoid (Balmino 1994)."""
+    c20 = (2.0 * c**2 - a**2 - b**2) / (10.0 * r0**2)
+    c22 = (a**2 - b**2) / (20.0 * r0**2)
+    return {
+        (2, 0): c20 / np.sqrt(5.0),
+        (2, 2): c22 / np.sqrt(5.0 / 12.0),
+        (4, 0): 15.0 / 7.0 * (c20**2 + 2.0 * c22**2) / 3.0,
+        (4, 2): 5.0 / 7.0 * c20 * c22 / np.sqrt(2.0 * 9.0 / 360.0),
+        (4, 4): 5.0 / 28.0 * c22**2 / np.sqrt(2.0 * 9.0 / 40320.0),
+    }
+
+
+def test_clm_from_ellipsoid_is_exact() -> None:
+    """The coefficients are those of the homogeneous ellipsoid, with the whole mass in the degree-0 term."""
+    pytest.importorskip("pyshtools")
+    a, b, c, r0 = 157.0, 139.0, 86.0, 123.0  # Chariklo, in km
+    clm = shgrav.clm_from_ellipsoid(6.1e18, None, a, b, c, lmax=4, ref_radius=r0)
+    assert clm[0, 0, 0] == 1.0
+    for (degree, order), value in _homogeneous_ellipsoid_clm(a, b, c, r0).items():
+        assert clm[0, degree, order] == pytest.approx(value, rel=1e-8)
+    exact = np.zeros_like(clm, dtype=bool)
+    exact[0, 0, 0] = True
+    for degree, order in _homogeneous_ellipsoid_clm(a, b, c, r0):
+        exact[0, degree, order] = True
+    np.testing.assert_allclose(clm[~exact], 0.0, atol=1e-12)
+
+
+def test_clm_from_ellipsoid_high_degree() -> None:
+    """
+    The coefficients are exact past degree 4, where pyshtools' default truncation of its sum over powers of the relief
+    (nmax = 7) is off, here by 2% at degree 8. The reference integrates the solid harmonics over the ellipsoid's volume
+    with a Gauss rule that is exact for them.
+    """
+    pysh = pytest.importorskip("pyshtools")
+    a, b, c, lmax = 3.0, 2.0, 1.2, 8
+    r0 = (a * b * c) ** (1.0 / 3.0)
+    volume = 4.0 / 3.0 * np.pi * a * b * c
+    n = 12
+    x, w = np.polynomial.legendre.leggauss(n)
+    rho, ct, phi = np.meshgrid((x + 1.0) / 2.0, x, np.arange(2 * n) * np.pi / n, indexing="ij")
+    weight = (w[:, None, None] / 2.0 * w[None, :, None] * np.pi / n) * rho**2 * a * b * c
+    st = np.sqrt(1.0 - ct**2)
+    xyz = np.stack([a * rho * st * np.cos(phi), b * rho * st * np.sin(phi), c * rho * ct]).reshape(3, -1)
+    r = np.linalg.norm(xyz, axis=0)
+    lon = np.arctan2(xyz[1], xyz[0])
+    plm = np.array([pysh.legendre.PlmBar(lmax, z) for z in xyz[2] / r]).T  # 4pi-normalized, no Condon-Shortley phase
+    exact = np.zeros((2, lmax + 1, lmax + 1))
+    for degree in range(lmax + 1):
+        for order in range(degree + 1):
+            term = plm[pysh.legendre.PlmIndex(degree, order)] * weight.ravel() * r**degree
+            term /= volume * (2 * degree + 1) * r0**degree
+            exact[:, degree, order] = term @ np.cos(order * lon), term @ np.sin(order * lon)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", UserWarning)  # lmax above LMAX_ADVISED
+        clm = shgrav.clm_from_ellipsoid(volume, None, a, b, c, lmax=lmax, ref_radius=r0)
+    np.testing.assert_allclose(clm, exact, rtol=0, atol=1e-12)
+
+
+def test_clm_from_ellipsoid_reference_radius() -> None:
+    """ref_radius applies with or without lref_radius, which only returns the radius as well."""
+    pytest.importorskip("pyshtools")
+    args = (6.4e23, None, 3.4e6, 3.39e6, 3.37e6)
+    plain = shgrav.clm_from_ellipsoid(*args, lmax=4, ref_radius=3.3895e6)
+    with_radius, radius = shgrav.clm_from_ellipsoid(*args, lmax=4, lref_radius=True, ref_radius=3.3895e6)
+    np.testing.assert_array_equal(plain, with_radius)
+    assert radius == 3.3895e6
+    mean, mean_radius = shgrav.clm_from_ellipsoid(*args, lmax=4, lref_radius=True)
+    assert mean_radius == pytest.approx(3.3866e6, rel=1e-4)  # the mean radius of the ellipsoid
+    np.testing.assert_allclose(plain[0, 2, 0], mean[0, 2, 0] * (mean_radius / 3.3895e6) ** 2, rtol=1e-12)
+
+
+def test_clm_from_ellipsoid_density() -> None:
+    """The density defaults to mass / volume, and one in other units of length is reported."""
+    pytest.importorskip("pyshtools")
+    a, b, c = 3.4e6, 3.39e6, 3.37e6
+    uniform = 6.4e23 / (4.0 / 3.0 * np.pi * a * b * c)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        np.testing.assert_array_equal(
+            shgrav.clm_from_ellipsoid(6.4e23, None, a, b, c, lmax=4), shgrav.clm_from_ellipsoid(6.4e23, uniform, a, b, c, lmax=4)
+        )
+    with pytest.warns(UserWarning, match="mass / volume"):
+        shgrav.clm_from_ellipsoid(6.4e23, uniform, a / 1e3, b / 1e3, c / 1e3, lmax=4)
+
+
+def test_clm_from_relief_degree_zero() -> None:
+    """The degree-0 term of a relief's field is the whole mass, not the mass of the relief about the mean sphere."""
+    pysh = pytest.importorskip("pyshtools")
+    grid = pysh.SHGrid.from_ellipsoid(lmax=24, a=3.4e6, b=3.39e6, c=3.37e6).to_array()
+    assert shgrav.clm_from_relief(6.4e23, 3900.0, grid, lmax=4)[0, 0, 0] == 1.0
+
+
 # arrow_data.py
 
 

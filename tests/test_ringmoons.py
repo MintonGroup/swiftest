@@ -92,9 +92,10 @@ def _final_seeds(simdir: Path, min_mass: float = 0.0) -> pa.RecordBatch:
 
 
 def _final_bodies(sim) -> dict[str, float]:
-    """The masses of the massive bodies in the last output frame, by name."""
+    """The masses of the central and massive bodies in the last output frame, by name. Seeds have a mass but no position."""
     final = sim.to_xarray("data").isel(time=-1)
-    return {str(n): float(m) for n, m in zip(final.name.values, final.mass.values, strict=True) if np.isfinite(m)}
+    body = np.isfinite(final.rh.sel(space="x").values) | (final.particle_type.values == swiftest.CB_TYPE_NAME)
+    return {str(n): float(m) for n, m, b in zip(final.name.values, final.mass.values, body, strict=True) if b and np.isfinite(m)}
 
 
 def _energy_budget(sim) -> np.ndarray:
@@ -214,6 +215,27 @@ def _spawning_ring_sim(simdir: Path, tstop: float):
     gm = sim.init_cond["Gmass"].values.ravel()[0]
     sim.set_parameter(minimum_fragment_gmass=1e-14 * gm, gmtiny=1e-12 * gm, seed=12345, dump_cadence=1, verbose=False)
     return sim
+
+
+def test_seeds_in_xarray(tmp_path):
+    """
+    to_xarray gives the seeds their state from the seed output: semimajor axis and mass, on circular, equatorial orbits,
+    with no position.
+    """
+    sim = _spawning_ring_sim(tmp_path, 40 * DT)
+    sim.set_parameter(minimum_fragment_gmass=1.0, verbose=False)  # no seed turns into a body
+    sim.run()
+    seeds = sim.frames.seed
+    assert len(seeds[-1]) > 0
+    for compute_elements in (True, False):
+        final = sim.to_xarray("data", compute_elements=compute_elements).isel(time=-1)
+        by_id = final.swap_dims(name="id")
+        ids = np.asarray(seeds[-1].id)
+        np.testing.assert_array_equal(by_id.a.sel(id=ids).values, np.asarray(seeds[-1].a))
+        np.testing.assert_array_equal(by_id.mass.sel(id=ids).values, np.asarray(seeds[-1].mass))
+        assert np.all(np.isnan(by_id.rh.sel(id=ids).values))
+        if compute_elements:
+            assert np.all(by_id.e.sel(id=ids).values == 0.0)
 
 
 @pytest.mark.parametrize("integrator", ["symba", "ias15"])

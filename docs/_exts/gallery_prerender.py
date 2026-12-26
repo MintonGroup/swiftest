@@ -112,7 +112,7 @@ def _iter_gallery_pairs(app: Sphinx) -> list[tuple[Path, Path]]:
     """Return ``(examples_root, gallery_root)`` directory pairs resolved from ``sphinx_gallery_conf``."""
     srcdir = Path(app.srcdir).resolve()
     gallery_conf = app.config.sphinx_gallery_conf
-    examples_dirs = gallery_conf.get("examples_dirs", "../examples")
+    examples_dirs = gallery_conf.get("examples_dirs", "../examples/python")
     gallery_dirs = gallery_conf.get("gallery_dirs", "auto_examples")
     if isinstance(examples_dirs, (str, Path)):
         examples_dirs = [examples_dirs]
@@ -489,7 +489,7 @@ def _check_working_tree_cache(examples_root: Path, prerender_root: Path) -> list
     return errors
 
 
-def _check_staged_cache(repo_root: Path, examples_rel: str = "examples", prerender_rel: str = "docs/_prerendered") -> list[str]:
+def _check_staged_cache(repo_root: Path, examples_rel: str = "examples/python", prerender_rel: str = "docs/_prerendered") -> list[str]:
     """Validate the staged Git index so commits cannot land out-of-sync ``examples/`` and ``docs/_prerendered/``."""
     errors: list[str] = []
     staged = _git_staged_blobs(repo_root, (examples_rel, prerender_rel))
@@ -595,7 +595,7 @@ def check_prerender_cache(
     repo_root: Path | None = None,
     *,
     staged: bool = False,
-    examples_rel: str = "examples",
+    examples_rel: str = "examples/python",
     prerender_rel: str = "docs/_prerendered",
 ) -> list[str]:
     """Check whether ``docs/_prerendered/`` is complete and up-to-date with ``examples/``."""

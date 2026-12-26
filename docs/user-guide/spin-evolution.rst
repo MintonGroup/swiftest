@@ -208,8 +208,7 @@ work and spin angular impulse. ``spin_precession`` records the spin impulse
 from the prescribed-orbit torque. In both cases the mass change is zero.
 
 See the `Brož RMVS3 reference <https://github.com/miroslavbroz/swift_rmvs3_fp_ye_yorp>`__
-and the scripts in ``examples/SpinBenchmarks`` for verification against
-reference torque coefficients and with time-dependent SHTOOLS orbits.
+for reference torque coefficients.
 
 
 .. _averaged-satellite-torques:

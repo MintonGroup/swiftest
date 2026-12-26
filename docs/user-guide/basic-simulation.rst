@@ -248,9 +248,29 @@ And here is a simple plot of the semimajor axis vs. time history of all planets 
     @savefig basic_simulation_a_vs_t_plot.png width=800px
     plt.tight_layout()
 
+:meth:`~swiftest.Simulation.body` looks up one body's record in ``sim.bodies`` by name or id:
+
+.. ipython:: python
+    :okwarning:
+
+    sim.body("Mars")
+
+``swiftest.visualize`` draws common plots of a run: the paths of bodies (:func:`~swiftest.visualize.orbits`), the
+conservation errors (:func:`~swiftest.visualize.conservation`), the bodies' orbital elements
+(:func:`~swiftest.visualize.element_scatter`), a collision (:func:`~swiftest.visualize.collision_movie`) and a
+Ringmoons ring (:func:`~swiftest.visualize.ring`, :func:`~swiftest.visualize.ring_animation`). Each draws into the
+Matplotlib ``ax`` it is given, or a new figure, and returns the Axes (or the Animation), to be adjusted further:
+
+.. ipython:: python
+    :okwarning:
+
+    ax = swiftest.visualize.orbits(sim, ["Jupiter", "Saturn", "Uranus", "Neptune"])
+    @savefig basic_simulation_orbits_plot.png width=500px
+    ax.set_title("The giant planets")
+
 .. ipython:: python
     :okwarning:
     :suppress:
 
-    plt.close(fig)
+    plt.close("all")
     tmpdir.cleanup()

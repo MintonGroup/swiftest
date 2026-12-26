@@ -23,7 +23,7 @@ help:
 	@echo "  html            to make standalone HTML files (reuses up-to-date pre-rendered gallery outputs)"
 	@echo "  prerender       run new/changed gallery examples and save outputs to _prerendered/ (optional: EXAMPLE=1.1)"
 	@echo "  prerender-force force re-run of gallery examples and update _prerendered/ (optional: EXAMPLE=1.1)"
-	@echo "  check-prerender verify that _prerendered/ is complete and matches examples/ (fast, no Sphinx build)"
+	@echo "  check-prerender verify that _prerendered/ is complete and matches examples/python/ (fast, no Sphinx build)"
 	@echo "  rtdhtml         Build html using same settings used on Read the Docs"
 	@echo "  fortran-doc     to make Fortran documentation with FORD"
 	@echo "  livehtml   Make standalone HTML files and rebuild the documentation when a change is detected. Also includes a livereload enabled web server"

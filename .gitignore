@@ -97,7 +97,9 @@ src/globals/globals_module.f90
 !environments/
 !environments/swiftest-dev.yml
 !examples/
-!examples/** 
+!examples/**
+!benchmarks/
+!benchmarks/**
 
 
 #Documentation

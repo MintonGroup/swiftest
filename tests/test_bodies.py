@@ -165,7 +165,7 @@ def test_ring_grid_is_even_in_sqrt_r(planet_sim: swiftest.Simulation) -> None:
     ("distribution", "match"),
     [
         ({"type": "spiral"}, "not a valid"),
-        ({"type": "powerlaw", "nbins": 10, "alpha": -1.0, "sigma0": 1.0}, "r_outer"),
+        ({"type": "powerlaw", "nbins": 10, "alpha": -1.0}, "sigma0"),
         ({"type": "gaussian", "nbins": 10, "sigma0": 1.0, "mu": 1e-3}, "dev"),
         ({**_ARBITRARY, "r": [6e-4, 7e-4, 8e-4, 9e-4]}, "sqrt"),
         ({**_ARBITRARY, "r_inner": 2e-3}, "r_inner < r_outer"),
@@ -176,6 +176,21 @@ def test_add_ring_validates_distribution(planet_sim: swiftest.Simulation, distri
         warnings.simplefilter("ignore", UserWarning)
         with pytest.raises(ValueError, match=match):
             planet_sim.add_ring(r_p=1e-12, m_p=1e-30, mass_distribution=distribution)
+
+
+def test_powerlaw_ring_defaults_to_the_fluid_roche_limit(planet_sim: swiftest.Simulation) -> None:
+    """Without r_outer, the grid reaches 1.2 times the fluid Roche limit and the material stops at the limit."""
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", UserWarning)
+        planet_sim.add_ring(r_p=1e-12, m_p=1e-30, mass_distribution={"type": "powerlaw", "nbins": 64, "alpha": -3.0, "sigma0": 1.0})
+    cb = planet_sim.init_cond.isel(name=0)
+    rho_cb = cb.mass.item() / (4.0 / 3.0 * np.pi * cb.radius.item() ** 3)
+    rho_p = 1e-30 / (4.0 / 3.0 * np.pi * 1e-36)
+    frl = 2.456 * cb.radius.item() * (rho_cb / rho_p) ** (1.0 / 3.0)
+    ring = planet_sim.ring.isel(time=0)
+    np.testing.assert_allclose(float(ring.r_outer), 1.2 * frl)
+    assert np.all(ring.sigma.values[ring.r.values > frl] == 0.0)
+    assert np.all(ring.sigma.values[(ring.r.values > cb.radius.item()) & (ring.r.values <= frl)] > 0.0)
 
 
 def test_shadow_width_hand_values(planet_sim: swiftest.Simulation) -> None:
