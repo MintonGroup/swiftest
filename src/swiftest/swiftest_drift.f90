@@ -308,10 +308,10 @@ contains
       !! kernel does not settle.
       implicit none
       ! Arguments
-      real(DP),     intent(in)    :: mu !! G*(central mass + body mass)
-      real(DP),     intent(inout) :: rx, ry, rz, vx, vy, vz !! Position and velocity components (updated in place)
-      real(DP),     intent(in)    :: dt !! Time to drift (either sign)
-      integer(I4B), intent(out)   :: iflag !! Error flag: nonzero if the new state is not finite, which leaves the state unchanged
+      real(DP),     value, intent(in)    :: mu !! G*(central mass + body mass)
+      real(DP),            intent(inout) :: rx, ry, rz, vx, vy, vz !! Position and velocity components (updated in place)
+      real(DP),     value, intent(in)    :: dt !! Time to drift (either sign)
+      integer(I4B),        intent(out)   :: iflag !! Error flag: nonzero if the new state is not finite, which leaves the state unchanged
       ! Internals
       integer(I4B), parameter :: NMAX_QUART = 64, NMAX_NEWT = 32, NMAX_BISECT = 200
       real(DP) :: x0, y0, z0, u0, w0, s0

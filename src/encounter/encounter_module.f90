@@ -320,17 +320,17 @@ module encounter
       elemental module subroutine encounter_check_one(xr, yr, zr, vxr, vyr, vzr, renc, dt, lencounter, lvdotr)
          !$omp declare simd(encounter_check_one)
          implicit none
-         real(DP), intent(in)  :: xr, yr, zr
+         real(DP), value, intent(in)  :: xr, yr, zr
             !! Relative distance vector components
-         real(DP), intent(in)  :: vxr, vyr, vzr
+         real(DP), value, intent(in)  :: vxr, vyr, vzr
             !! Relative velocity vector components
-         real(DP), intent(in)  :: renc
+         real(DP), value, intent(in)  :: renc
             !! Critical encounter distance
-         real(DP), intent(in)  :: dt
+         real(DP), value, intent(in)  :: dt
             !! Step size
-         logical,  intent(out) :: lencounter
+         logical,         intent(out) :: lencounter
             !! Flag indicating that an encounter has occurred
-         logical,  intent(out) :: lvdotr
+         logical,         intent(out) :: lvdotr
             !! Logical flag indicating the direction of the v .dot. r vector
       end subroutine encounter_check_one
 
