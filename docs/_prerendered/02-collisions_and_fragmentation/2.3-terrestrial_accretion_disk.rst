@@ -175,8 +175,8 @@ Following Chambers (2013) Section 2.1, the solid surface density declines linear
     /Users/daminton/git/swiftest/examples/02-collisions_and_fragmentation/2.3-terrestrial_accretion_disk.py:101: UserWarning: tstep_out (50.0) is not a whole number of steps of 0.01642710472279261; output every 3044 steps (50.0041067761807)
       sim.run(
     Initial disk bodies (a < 3 AU) : 154, RMS e = 0.0136
-    Final disk bodies   (a < 3 AU) : 154, RMS e = 0.0161
-    Collisions recorded            : 0
+    Final disk bodies   (a < 3 AU) : 153, RMS e = 0.0163
+    Collisions recorded            : 1
 
 
 
@@ -238,7 +238,7 @@ Compare Initial vs. Stirred Planetesimal Disk
 
 .. rst-class:: sphx-glr-timing
 
-   **Total running time of the script:** (0 minutes 2.403 seconds)
+   **Total running time of the script:** (0 minutes 2.081 seconds)
 
 
 .. _sphx_glr_download_auto_examples_02-collisions_and_fragmentation_2.3-terrestrial_accretion_disk.py:

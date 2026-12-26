@@ -137,7 +137,7 @@ We construct a flattened oblate body (units: km, days, kg) and compute its unnor
 
     Analytical dOmega/dt        : -4.349 deg/day
     Analytical domega/dt        : +8.251 deg/day
-    Max |j2rp2 - c_lm| angle err: 3.399e-09 deg
+    Max |j2rp2 - c_lm| angle err: 6.402e-09 deg
 
 
 
@@ -189,7 +189,7 @@ Visualize Nodal Regression and Apsidal Advance
 
 .. rst-class:: sphx-glr-timing
 
-   **Total running time of the script:** (0 minutes 0.403 seconds)
+   **Total running time of the script:** (0 minutes 0.382 seconds)
 
 
 .. _sphx_glr_download_auto_examples_03-non_keplerian_forces_3.2-oblate_central_body_j2.py:

@@ -457,10 +457,10 @@ is poorly conditioned when the orbit is nearly circular.
     Minimum altitude above the 1738 km reference sphere: 20.40 km
     Reference refinement RMS: 6.39e-10 m
     Moon : Earth : Sun           RMS (m)    Peak (m)   Median (s)
-    WHM : WHM : WHM                 2.81        4.19        0.122
-    IAS15 : WHM : WHM           9.05e-10    2.12e-09        0.773
-    IAS15 : IAS15 : WHM         9.28e-10    2.25e-09        0.772
-    IAS15 : IAS15 : IAS15       9.28e-10    2.25e-09        0.776
+    WHM : WHM : WHM                 2.81        4.19        0.181
+    IAS15 : WHM : WHM           9.05e-10    2.12e-09        0.789
+    IAS15 : IAS15 : WHM         9.28e-10    2.25e-09        0.786
+    IAS15 : IAS15 : IAS15       9.28e-10    2.25e-09        0.787
 
 
 
@@ -511,7 +511,7 @@ include output and depend on the machine, thread count and filesystem.
 
 .. rst-class:: sphx-glr-timing
 
-   **Total running time of the script:** (0 minutes 19.208 seconds)
+   **Total running time of the script:** (0 minutes 19.284 seconds)
 
 
 .. _sphx_glr_download_auto_examples_04-ringmoons_and_planetocentric_4.5-lunar_frozen_orbit.py:
