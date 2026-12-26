@@ -244,6 +244,42 @@ def test_a_body_with_an_attitude_rotates_freely(tmp_path, integrator):
     np.testing.assert_array_equal(spinner.rot.values, np.broadcast_to(spinner.rot.values[0], spinner.rot.shape))
 
 
+@pytest.mark.parametrize("Ip", [[0.4, 0.4, 0.4], IP_TUMBLER.tolist()])
+def test_ias15_runs_a_body_with_an_attitude_that_does_not_spin(tmp_path, Ip):
+    """The attitude's rate is zero, which gives no timescale for the sub-steps: its round-off once shrank them without limit.
+
+    A rock at rest in the identity attitude, by a small primary, with a small body flying past it. The sphere feels no torque
+    (but round-off) and keeps its attitude; the triaxial rock starts to turn.
+    """
+    sim = swiftest.Simulation(
+        simdir=tmp_path,
+        integrator="ias15",
+        MU2KG=1.0,
+        DU2M=1000.0,
+        TU2S=1.0,
+        tstop=24000.0,
+        dt=20.0,
+        istep_out=600,
+        rmax=1e7,
+        general_relativity=False,
+        verbose=False,
+    )
+    sim.add_body(name="Primary", mass=1.0e20, radius=1.0, rh=[0.0, 0.0, 0.0], vh=[0.0, 0.0, 0.0])
+    sim.add_body(name="Rock", mass=2.5e16, radius=14.42, Ip=Ip, rot=[0.0, 0.0, 0.0], attitude=[1.0, 0.0, 0.0, 0.0], rh=[1e5, 0.0, 0.0],
+                 vh=[0.0, 0.0, 0.0])
+    sim.add_body(name="Pebble", mass=1e9, radius=0.5, rh=[1e5 + 25.0, -600.0, 0.0], vh=[0.0, 0.05, 0.0])
+    assert sim.param["RIGID_ROTATION"]
+    sim.run()
+    rock = sim.to_xarray("data").sel(name="Rock")
+    assert rock.time.values[-1] == pytest.approx(24000.0)
+    assert np.all(np.isfinite(rock.attitude.values))
+    if Ip[0] == Ip[2]:
+        np.testing.assert_allclose(rock.rot.values, 0.0, rtol=0, atol=1e-10)
+        assert _same_attitude(rock.attitude.values[-1], np.array([1.0, 0.0, 0.0, 0.0])) < 1e-12
+    else:
+        assert np.abs(rock.rot.values[-1]).max() > 0.0
+
+
 def test_rotational_energy_and_angular_momentum_are_conserved(tmp_path):
     sim = _tumbler_sim(tmp_path)
     sim.run()
