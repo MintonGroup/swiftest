@@ -26,13 +26,14 @@ its outbound trajectory until it crosses the outer heliocentric discard boundary
 ``compute_conservation_values=True``, Swiftest accounts for the energy and angular momentum carried
 away by escaped bodies, preserving global conservation across the discard event.
 
-.. GENERATED FROM PYTHON SOURCE LINES 10-19
+.. GENERATED FROM PYTHON SOURCE LINES 10-20
 
 .. code-block:: Python
 
 
     import tempfile
 
+    import astropy.units as u
     import awkward as ak
     import matplotlib.pyplot as plt
     import numpy as np
@@ -46,14 +47,14 @@ away by escaped bodies, preserving global conservation across the discard event.
 
 
 
-.. GENERATED FROM PYTHON SOURCE LINES 20-24
+.. GENERATED FROM PYTHON SOURCE LINES 21-25
 
 Set Up the Outer Solar System and Hyperbolic Escapee
 ----------------------------------------------------
 We set ``rmax = 50.0`` AU so the unbound body crosses the outer boundary well within the 20-year
 integration window.
 
-.. GENERATED FROM PYTHON SOURCE LINES 24-95
+.. GENERATED FROM PYTHON SOURCE LINES 25-92
 
 .. code-block:: Python
 
@@ -68,9 +69,6 @@ integration window.
         )
         sim.add_solar_system_body(["Sun", "Jupiter", "Saturn", "Uranus", "Neptune"])
 
-        density = 3000.0 * sim.KG2MU / sim.M2DU**3
-        mass = 1e-4 * swiftest.MEarth * sim.KG2MU
-        radius = (3.0 * mass / (4.0 * np.pi * density)) ** (1.0 / 3.0)
 
         # Hyperbolic orbit with perihelion q = 1.0 AU (semi-major axis a = q / (e - 1) = 10 AU for e = 1.1)
         e_hyp = 1.1
@@ -84,9 +82,8 @@ integration window.
             capom=30.0,
             omega=0.0,
             capm=0.0,
-            mass=mass,
-            radius=radius,
-            Ip=[0.4, 0.4, 0.4],
+            mass=1e-4 * u.M_earth,
+            density=3000.0 * u.kg / u.m**3,
             rot=[0.0, 0.0, 1.0e5],
         )
 
@@ -96,7 +93,7 @@ integration window.
             dt=0.02,
             tstep_out=0.1,
             rmax=50.0,
-            mtiny=2.0 * mass,
+            mtiny=(2e-4 * u.M_earth).to_value(u.M_sun),
         )
 
         # %%
@@ -144,12 +141,12 @@ integration window.
 
 
 
-.. GENERATED FROM PYTHON SOURCE LINES 96-98
+.. GENERATED FROM PYTHON SOURCE LINES 93-95
 
 Visualize the Hyperbolic Escape and Conservation Across Discard
 ---------------------------------------------------------------
 
-.. GENERATED FROM PYTHON SOURCE LINES 98-130
+.. GENERATED FROM PYTHON SOURCE LINES 95-127
 
 .. code-block:: Python
 
@@ -200,7 +197,7 @@ Visualize the Hyperbolic Escape and Conservation Across Discard
 
 .. rst-class:: sphx-glr-timing
 
-   **Total running time of the script:** (0 minutes 0.384 seconds)
+   **Total running time of the script:** (0 minutes 0.287 seconds)
 
 
 .. _sphx_glr_download_auto_examples_01-basic_simulations_1.3-escape_from_solar_system.py:

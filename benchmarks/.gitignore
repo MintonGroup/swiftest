@@ -1,0 +1,9 @@
+*
+!.gitignore
+!README.md
+!bench_releases.py
+!plot_bench.py
+!spin/
+!spin/*.py
+!spin/*.f
+!spin/*.md

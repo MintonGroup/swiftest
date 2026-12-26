@@ -1,0 +1,16 @@
+# Scripts that predate the gallery and are not run by it. Many of them are to become command-line examples under
+# examples/cli (issue #220). Each directory has its own .gitignore for the output it writes.
+*
+!.gitignore
+!Basic/
+!Basic/Swifter_Swiftest/
+!Basic/Swifter_Swiftest/**
+!Coarray_Test_Particles/
+!Coarray_Test_Particles/**
+!Fraggle/
+!Fraggle/Chambers2013/
+!Fraggle/Chambers2013/**
+!Fraggle/Fragmentation/
+!Fraggle/Fragmentation/**
+!Ringmoons/
+!Ringmoons/**
