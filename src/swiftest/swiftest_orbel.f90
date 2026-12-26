@@ -186,11 +186,11 @@ contains
       !! Adapted from Hal Levison's Swift routine orbel_scget.f
       implicit none
       ! Arguments
-      real(DP), intent(in)  :: angle
+      real(DP), value, intent(in)  :: angle
          !! Input angle (radians)
-      real(DP), intent(out) :: sx
+      real(DP),        intent(out) :: sx
          !! Sine of angle
-      real(DP), intent(out) :: cx
+      real(DP),        intent(out) :: cx
          !! Cosine of angle
       ! Internals
       integer(I4B) :: nper
@@ -746,12 +746,12 @@ contains
       !! Adapted from Luke Dones' Swift routine orbel_xv2aeq.f
       implicit none
       !! Arguments
-      real(DP), intent(in)  :: mu !! Gravitational constant
-      real(DP), intent(in)  :: rx, ry, rz  !! Position vector
-      real(DP), intent(in)  :: vx, vy, vz  !! Velocity vector
-      real(DP), intent(out) :: a  !! semimajor axis
-      real(DP), intent(out) :: e  !! eccentricity
-      real(DP), intent(out) :: q  !! periapsis
+      real(DP), value, intent(in)  :: mu !! Gravitational constant
+      real(DP), value, intent(in)  :: rx, ry, rz  !! Position vector
+      real(DP), value, intent(in)  :: vx, vy, vz  !! Velocity vector
+      real(DP),        intent(out) :: a  !! semimajor axis
+      real(DP),        intent(out) :: e  !! eccentricity
+      real(DP),        intent(out) :: q  !! periapsis
       ! Internals
       integer(I4B) :: iorbit_type
       real(DP)   :: hx, hy, hz, r, v2, h2, energy, fac
@@ -815,13 +815,13 @@ contains
       !! Adapted from David E. Kaufmann's Swifter routine: orbel_xv2aqt.f90
       implicit none
       ! Arguments
-      real(DP), intent(in)  :: mu    !! Gravitational constant
-      real(DP), intent(in)  :: rx, ry, rz !! Position vector
-      real(DP), intent(in)  :: vx, vy, vz !! Velocity vector
-      real(DP), intent(out) :: a     !! semimajor axis
-      real(DP), intent(out) :: q     !! periapsis
-      real(DP), intent(out) :: capm  !! mean anomaly
-      real(DP), intent(out) :: tperi !! time of pericenter passage
+      real(DP), value, intent(in)  :: mu    !! Gravitational constant
+      real(DP), value, intent(in)  :: rx, ry, rz !! Position vector
+      real(DP), value, intent(in)  :: vx, vy, vz !! Velocity vector
+      real(DP),        intent(out) :: a     !! semimajor axis
+      real(DP),        intent(out) :: q     !! periapsis
+      real(DP),        intent(out) :: capm  !! mean anomaly
+      real(DP),        intent(out) :: tperi !! time of pericenter passage
       ! Internals
       integer(I4B) :: iorbit_type
       real(DP)   :: hx, hy, hz, r, v2, h2, rdotv, energy, fac, w, face, cape, e, tmpf, capf, mm

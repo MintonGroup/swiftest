@@ -1496,13 +1496,13 @@ module swiftest
       pure elemental module subroutine swiftest_drift_one(mu, rx, ry, rz, vx, vy, vz, dt, iflag)
          !$omp declare simd(swiftest_drift_one)
          implicit none
-         real(DP),     intent(in)       :: mu
+         real(DP),     value, intent(in)    :: mu
             !! G * (Mcb + m), G = gravitational constant, Mcb = mass of central body, m = mass of body to drift
-         real(DP),     intent(inout)    :: rx, ry, rz, vx, vy, vz
+         real(DP),            intent(inout) :: rx, ry, rz, vx, vy, vz
             !! Position and velocity of body to drift
-         real(DP),     intent(in)       :: dt
+         real(DP),     value, intent(in)    :: dt
             !! Step size (any sign)
-         integer(I4B), intent(out)      :: iflag
+         integer(I4B),        intent(out)   :: iflag
             !! Error status (0 = OK, nonzero = ERROR)
       end subroutine swiftest_drift_one
 
@@ -2198,36 +2198,6 @@ module swiftest
    end interface
 
    interface
-      pure module subroutine swiftest_kick_getacch_int_one_pl(rji2, xr, yr, zr, Gmi, Gmj, axi, ayi, azi, axj, ayj, azj)
-         !$omp declare simd(swiftest_kick_getacch_int_one_pl)
-         implicit none
-         real(DP), intent(in)  :: rji2
-            !! Square of distance between the two bodies
-         real(DP), intent(in)  :: xr, yr, zr
-            !! Distances between the two bodies in x, y, and z directions
-         real(DP), intent(in)  :: Gmi
-            !! G*mass of body i
-         real(DP), intent(in)  :: Gmj
-            !! G*mass of body j
-         real(DP), intent(inout) :: axi, ayi, azi
-            !! Acceleration vector components of body i
-         real(DP), intent(inout) :: axj, ayj, azj
-            !! Acceleration vector components of body j
-      end subroutine swiftest_kick_getacch_int_one_pl
-
-      pure module subroutine swiftest_kick_getacch_int_one_tp(rji2, xr, yr, zr, Gmpl, ax, ay, az)
-         !$omp declare simd(swiftest_kick_getacch_int_one_tp)
-         implicit none
-         real(DP), intent(in)  :: rji2
-            !! Square of distance between the test particle and massive body
-         real(DP), intent(in)  :: xr, yr, zr
-            !! Distances between the two bodies in x, y, and z directions
-         real(DP), intent(in)  :: Gmpl
-            !! G*mass of massive body
-         real(DP), intent(inout) :: ax, ay, az
-            !! Acceleration vector components of test particle
-      end subroutine swiftest_kick_getacch_int_one_tp
-
       module subroutine swiftest_obl_acc(n, GMcb, j2rp2, j4rp4, rh, lmask, aobl, rot, GMpl, aoblcb)
          implicit none
          integer(I4B),             intent(in)            :: n
@@ -2510,45 +2480,45 @@ module swiftest
       pure module subroutine swiftest_orbel_scget(angle, sx, cx)
          !$omp declare simd(swiftest_orbel_scget)
          implicit none
-         real(DP), intent(in)  :: angle
+         real(DP), value, intent(in)  :: angle
             !! Angle (radians)
-         real(DP), intent(out) :: sx, cx
+         real(DP),        intent(out) :: sx, cx
             !! Sine and cosine of `angle`
       end subroutine swiftest_orbel_scget
 
       pure elemental module subroutine swiftest_orbel_xv2aeq(mu, rx, ry, rz, vx, vy, vz, a, e, q)
          !$omp declare simd(swiftest_orbel_xv2aeq)
          implicit none
-         real(DP), intent(in)  :: mu
+         real(DP), value, intent(in)  :: mu
             !! Gravitational constant
-         real(DP), intent(in)  :: rx, ry, rz
+         real(DP), value, intent(in)  :: rx, ry, rz
             !! Position vector
-         real(DP), intent(in)  :: vx, vy, vz
+         real(DP), value, intent(in)  :: vx, vy, vz
             !! Velocity vector
-         real(DP), intent(out) :: a
+         real(DP),        intent(out) :: a
             !! semimajor axis
-         real(DP), intent(out) :: e
+         real(DP),        intent(out) :: e
             !! eccentricity
-         real(DP), intent(out) :: q
+         real(DP),        intent(out) :: q
             !! periapsis
       end subroutine swiftest_orbel_xv2aeq
 
       pure module subroutine swiftest_orbel_xv2aqt(mu, rx, ry, rz, vx, vy, vz, a, q, capm, tperi)
          !$omp declare simd(swiftest_orbel_xv2aqt)
          implicit none
-         real(DP), intent(in)  :: mu
+         real(DP), value, intent(in)  :: mu
             !! Gravitational constant
-         real(DP), intent(in)  :: rx, ry, rz
+         real(DP), value, intent(in)  :: rx, ry, rz
             !! Position vector
-         real(DP), intent(in)  :: vx, vy, vz
+         real(DP), value, intent(in)  :: vx, vy, vz
             !! Velocity vector
-         real(DP), intent(out) :: a
+         real(DP),        intent(out) :: a
             !! semimajor axis
-         real(DP), intent(out) :: q
+         real(DP),        intent(out) :: q
             !! periapsis
-         real(DP), intent(out) :: capm
+         real(DP),        intent(out) :: capm
             !! mean anomaly
-         real(DP), intent(out) :: tperi
+         real(DP),        intent(out) :: tperi
             !! time of pericenter passage
       end subroutine swiftest_orbel_xv2aqt
 
@@ -4131,13 +4101,13 @@ module swiftest
       pure module subroutine swiftest_util_flatten_eucl_ij_to_k(n, i, j, k)
          !$omp declare simd(swiftest_util_flatten_eucl_ij_to_k)
          implicit none
-         integer(I4B), intent(in)  :: n
+         integer(I4B), value, intent(in)  :: n
             !! Number of bodies
-         integer(I4B), intent(in)  :: i
+         integer(I4B), value, intent(in)  :: i
             !! Index of the ith body
-         integer(I4B), intent(in)  :: j
+         integer(I4B), value, intent(in)  :: j
             !! Index of the jth body
-         integer(I8B), intent(out) :: k
+         integer(I8B),        intent(out) :: k
             !! Index of the flattened matrix
       end subroutine swiftest_util_flatten_eucl_ij_to_k
 

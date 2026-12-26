@@ -1261,10 +1261,10 @@ contains
       !!       2019. hal-0204751
       implicit none
       ! Arguments
-      integer(I4B), intent(in)  :: n !! Number of bodies
-      integer(I4B), intent(in)  :: i !! Index of the ith body
-      integer(I4B), intent(in)  :: j !! Index of the jth body
-      integer(I8B), intent(out) :: k !! Index of the flattened matrix
+      integer(I4B), value, intent(in)  :: n !! Number of bodies
+      integer(I4B), value, intent(in)  :: i !! Index of the ith body
+      integer(I4B), value, intent(in)  :: j !! Index of the jth body
+      integer(I8B),        intent(out) :: k !! Index of the flattened matrix
       ! Internals
       integer(I8B) :: i8, j8, n8
 
@@ -2152,11 +2152,10 @@ contains
       class(swiftest_parameters),   intent(inout) :: param  !! Current run configuration parameters
       ! Internals
       class(swiftest_pl), allocatable :: tmp !! The discarded body list.
-      integer(I4B) :: i, npl, nadd, idnew1, idnew2, idold1, idold2
-      integer(I8B) :: k, nenc_old, nencmin
+      integer(I4B) :: i, npl, nadd
+      integer(I4B), dimension(:), allocatable :: idadd
       logical, dimension(:), allocatable :: lmask
-      class(encounter_list), allocatable :: plplenc_old
-      logical :: lencounter
+      class(encounter_list), allocatable :: enc_old
 
       associate(pl => self, tp => nbody_system%tp, cb => nbody_system%cb, pl_adds => nbody_system%pl_adds)
 
@@ -2188,6 +2187,7 @@ contains
 
          ! Add in any new bodies
          if (nadd > 0) then
+            idadd = pl_adds%id(1:nadd)
             call nbody_system%record_pl(pl_adds, param)
             ! Append the adds to the main pl object
             call pl%append(pl_adds, lsource_mask=[(.true., i=1, nadd)])
@@ -2237,109 +2237,368 @@ contains
          call pl%reset_kinship([(i, i=1, npl)])
 
          if (allocated(nbody_system%plpl_encounter)) then
-            ! Store the original plplenc list so we don't remove any of the original encounters
-            nenc_old = nbody_system%plpl_encounter%nenc
-            if (nenc_old > 0_I8B) then
-               allocate(plplenc_old, source=nbody_system%plpl_encounter)
-               call plplenc_old%copy(nbody_system%plpl_encounter)
-            end if
-
-            ! Re-build the encounter list
-            ! Be sure to get the level info if this is a SyMBA nbody_system
             select type(nbody_system)
             class is (symba_nbody_system)
             select type(pl)
             class is (symba_pl)
             select type(tp)
             class is (symba_tp)
-               lencounter = pl%encounter_check(param, nbody_system, param%dt, nbody_system%irec)
-               if (tp%nbody > 0) then
-                  lencounter = tp%encounter_check(param, nbody_system, param%dt, nbody_system%irec)
-               end if
-            end select
-            end select
-            end select
-
-            ! Re-index the encounter list as the index values may have changed
-            if (nenc_old > 0_I8B) then
-               nencmin = min(nbody_system%plpl_encounter%nenc, plplenc_old%nenc)
-               nbody_system%plpl_encounter%nenc = nencmin
-               do k = 1_I8B, nencmin
-                  idnew1 = nbody_system%plpl_encounter%id1(k)
-                  idnew2 = nbody_system%plpl_encounter%id2(k)
-                  idold1 = plplenc_old%id1(k)
-                  idold2 = plplenc_old%id2(k)
-                  if ((idnew1 == idold1) .and. (idnew2 == idold2)) then
-                     ! This is an encounter we already know about, so save the old information
-                     nbody_system%plpl_encounter%lvdotr(k) = plplenc_old%lvdotr(k)
-                     nbody_system%plpl_encounter%lclosest(k) = plplenc_old%lclosest(k)
-                     nbody_system%plpl_encounter%status(k) = plplenc_old%status(k)
-                     nbody_system%plpl_encounter%r1(:, k) = plplenc_old%r1(:, k)
-                     nbody_system%plpl_encounter%r2(:, k) = plplenc_old%r2(:, k)
-                     nbody_system%plpl_encounter%v1(:, k) = plplenc_old%v1(:, k)
-                     nbody_system%plpl_encounter%v2(:, k) = plplenc_old%v2(:, k)
-                     nbody_system%plpl_encounter%tcollision(k) = plplenc_old%tcollision(k)
-                     nbody_system%plpl_encounter%level(k) = plplenc_old%level(k)
-                  else if (((idnew1 == idold2) .and. (idnew2 == idold1))) then
-                     ! This is an encounter we already know about, but with the order reversed, so save the old information
-                     nbody_system%plpl_encounter%lvdotr(k) = plplenc_old%lvdotr(k)
-                     nbody_system%plpl_encounter%lclosest(k) = plplenc_old%lclosest(k)
-                     nbody_system%plpl_encounter%status(k) = plplenc_old%status(k)
-                     nbody_system%plpl_encounter%r1(:, k) = plplenc_old%r2(:, k)
-                     nbody_system%plpl_encounter%r2(:, k) = plplenc_old%r1(:, k)
-                     nbody_system%plpl_encounter%v1(:, k) = plplenc_old%v2(:, k)
-                     nbody_system%plpl_encounter%v2(:, k) = plplenc_old%v1(:, k)
-                     nbody_system%plpl_encounter%tcollision(k) = plplenc_old%tcollision(k)
-                     nbody_system%plpl_encounter%level(k) = plplenc_old%level(k)
-                  end if
-                  nbody_system%plpl_encounter%index1(k) = findloc(pl%id(1:npl), nbody_system%plpl_encounter%id1(k), dim=1)
-                  nbody_system%plpl_encounter%index2(k) = findloc(pl%id(1:npl), nbody_system%plpl_encounter%id2(k), dim=1)
-               end do
-               if (allocated(lmask)) deallocate(lmask)
-               allocate(lmask(nencmin))
-               nenc_old = nencmin
-               if (any(nbody_system%plpl_encounter%index1(1:nencmin) == 0) .or. &
-                  any(nbody_system%plpl_encounter%index2(1:nencmin) == 0)) then
-                  lmask(:) = nbody_system%plpl_encounter%index1(1:nencmin) /= 0 .and. &
-                             nbody_system%plpl_encounter%index2(1:nencmin) /= 0
+               if (nbody_system%irec >= 0) then
+                  call add_encounters_midstep(nbody_system, pl, tp)
                else
-                  return
+                  call rebuild_encounters(nbody_system, pl, tp)
                end if
-               nencmin = count(lmask(:))
-               nbody_system%plpl_encounter%nenc = nencmin
-               if (nencmin > 0_I8B) then
-                  nbody_system%plpl_encounter%index1(1:nencmin) = pack(nbody_system%plpl_encounter%index1(1:nenc_old), &
-                                                                       lmask(1:nenc_old))
-                  nbody_system%plpl_encounter%index2(1:nencmin) = pack(nbody_system%plpl_encounter%index2(1:nenc_old), &
-                                                                       lmask(1:nenc_old))
-                  nbody_system%plpl_encounter%id1(1:nencmin) = pack(nbody_system%plpl_encounter%id1(1:nenc_old), lmask(1:nenc_old))
-                  nbody_system%plpl_encounter%id2(1:nencmin) = pack(nbody_system%plpl_encounter%id2(1:nenc_old), lmask(1:nenc_old))
-                  nbody_system%plpl_encounter%lvdotr(1:nencmin) = pack(nbody_system%plpl_encounter%lvdotr(1:nenc_old), &
-                                                                       lmask(1:nenc_old))
-                  nbody_system%plpl_encounter%lclosest(1:nencmin) = pack(nbody_system%plpl_encounter%lclosest(1:nenc_old), &
-                                                                         lmask(1:nenc_old))
-                  nbody_system%plpl_encounter%status(1:nencmin) = pack(nbody_system%plpl_encounter%status(1:nenc_old), &
-                                                                       lmask(1:nenc_old))
-                  nbody_system%plpl_encounter%tcollision(1:nencmin) = pack(nbody_system%plpl_encounter%tcollision(1:nenc_old), &
-                                                                           lmask(1:nenc_old))
-                  nbody_system%plpl_encounter%level(1:nencmin) = pack(nbody_system%plpl_encounter%level(1:nenc_old), &
-                                                                      lmask(1:nenc_old))
-                  do i = 1, NDIM
-                     nbody_system%plpl_encounter%r1(i, 1:nencmin) = pack(nbody_system%plpl_encounter%r1(i, 1:nenc_old), &
-                                                                         lmask(1:nenc_old))
-                     nbody_system%plpl_encounter%r2(i, 1:nencmin) = pack(nbody_system%plpl_encounter%r2(i, 1:nenc_old), &
-                                                                         lmask(1:nenc_old))
-                     nbody_system%plpl_encounter%v1(i, 1:nencmin) = pack(nbody_system%plpl_encounter%v1(i, 1:nenc_old), &
-                                                                         lmask(1:nenc_old))
-                     nbody_system%plpl_encounter%v2(i, 1:nencmin) = pack(nbody_system%plpl_encounter%v2(i, 1:nenc_old), &
-                                                                         lmask(1:nenc_old))
-                  end do
-               end if
-            end if
+            end select
+            end select
+            class default
+               call reindex_encounters(nbody_system%plpl_encounter)
+            end select
          end if
       end associate
 
       return
+
+   contains
+
+      subroutine rebuild_encounters(nbody_system, pl, tp)
+         !! author: David A. Minton
+         !!
+         !! Outside the SyMBA recursion every body is at the same time, so the encounter lists are built again for all of them.
+         !! A pair that was already in encounter keeps the state the old list held for it (matched by id, in either order), and
+         !! its level.
+         implicit none
+         class(symba_nbody_system), intent(inout) :: nbody_system
+            !! SyMBA nbody system object
+         class(symba_pl),           intent(inout) :: pl
+            !! SyMBA massive body object
+         class(symba_tp),           intent(inout) :: tp
+            !! SyMBA test particle object
+         integer(I8B) :: k, kold, nenc_old
+         integer(I8B), dimension(:), allocatable :: key_old, ind_old
+         class(encounter_list), allocatable :: plplenc_old
+         logical :: lencounter
+
+         nenc_old = nbody_system%plpl_encounter%nenc
+         if (nenc_old > 0_I8B) then
+            allocate(plplenc_old, source=nbody_system%plpl_encounter)
+            call plplenc_old%copy(nbody_system%plpl_encounter)
+         end if
+
+         lencounter = pl%encounter_check(param, nbody_system, param%dt, nbody_system%irec)
+         if (.not. lencounter) nbody_system%plpl_encounter%nenc = 0_I8B
+         if (tp%nbody > 0) then
+            lencounter = tp%encounter_check(param, nbody_system, param%dt, nbody_system%irec)
+            if (.not. lencounter) nbody_system%pltp_encounter%nenc = 0_I8B
+         end if
+
+         if (nenc_old == 0_I8B) return
+         associate(enc => nbody_system%plpl_encounter, nenc => nbody_system%plpl_encounter%nenc)
+            allocate(key_old(nenc_old))
+            do k = 1_I8B, nenc_old
+               key_old(k) = pair_key(plplenc_old%id1(k), plplenc_old%id2(k))
+            end do
+            call util_sort(key_old, ind_old)
+            key_old(:) = key_old(ind_old(:))
+            do k = 1_I8B, nenc
+               kold = find_pair(key_old, ind_old, pair_key(enc%id1(k), enc%id2(k)))
+               if (kold == 0_I8B) cycle
+               enc%lvdotr(k) = plplenc_old%lvdotr(kold)
+               enc%lclosest(k) = plplenc_old%lclosest(kold)
+               enc%status(k) = plplenc_old%status(kold)
+               enc%tcollision(k) = plplenc_old%tcollision(kold)
+               enc%level(k) = plplenc_old%level(kold)
+               if (enc%id1(k) == plplenc_old%id1(kold)) then
+                  enc%r1(:, k) = plplenc_old%r1(:, kold)
+                  enc%r2(:, k) = plplenc_old%r2(:, kold)
+                  enc%v1(:, k) = plplenc_old%v1(:, kold)
+                  enc%v2(:, k) = plplenc_old%v2(:, kold)
+               else
+                  enc%r1(:, k) = plplenc_old%r2(:, kold)
+                  enc%r2(:, k) = plplenc_old%r1(:, kold)
+                  enc%v1(:, k) = plplenc_old%v2(:, kold)
+                  enc%v2(:, k) = plplenc_old%v1(:, kold)
+               end if
+            end do
+         end associate
+
+         return
+      end subroutine rebuild_encounters
+
+
+      subroutine add_encounters_midstep(nbody_system, pl, tp)
+         !! author: David A. Minton
+         !!
+         !! Inside the SyMBA recursion (a collision partway through a step) the bodies are not all at the same time. Those in
+         !! the recursion (level >= 0) are partway through the step, while the others (level -1) were drifted to its end before
+         !! the recursion began. So the pairs the encounter lists held go on as they were, and only the new bodies' pairs are
+         !! added. They are found as every pair is at the start of a step, with the encounter radii of the top level and the
+         !! whole step as the time span, but only with bodies in the recursion, as only those are at the same time as the new
+         !! bodies. Each new pair is placed at the shallower of its two bodies' levels. The new bodies stay at the level of the
+         !! collision, so that they are drifted through the rest of the step as the recursion unwinds, and every level that
+         !! kicks a pair gives it the share of its force that the shell functions of the kicks assign to that level. Before,
+         !! the new bodies' pairs were found with the much smaller encounter radii of the level of the collision, so new bodies
+         !! outside them, such as debris launched from a collision, felt none of the force of the bodies near them until the
+         !! kick at the end of the step.
+         implicit none
+         class(symba_nbody_system), intent(inout) :: nbody_system
+            !! SyMBA nbody system object
+         class(symba_pl),           intent(inout) :: pl
+            !! SyMBA massive body object
+         class(symba_tp),           intent(inout) :: tp
+            !! SyMBA test particle object
+         integer(I4B) :: i, j, ntp
+         integer(I8B) :: k
+         integer(I8B), dimension(:), allocatable :: key_old, ind_old
+         integer(I4B), dimension(:), allocatable :: ipl_sort, levelg, levelm, nplenc, ntpenc, tlevelg, tlevelm, tnplenc
+         logical, dimension(:), allocatable :: lnew, lenc, lkeep, ladd
+         logical :: lencounter
+
+         ntp = tp%nbody
+         allocate(lnew(npl))
+         do i = 1, npl
+            lnew(i) = any(idadd(1:nadd) == pl%id(i))
+         end do
+
+         ! The encounter checks below set the levels and encounter counts of every body they find in a pair, which must stay
+         ! as they are for the bodies that were already there
+         levelg = pl%levelg(1:npl)
+         levelm = pl%levelm(1:npl)
+         nplenc = pl%nplenc(1:npl)
+         ntpenc = pl%ntpenc(1:npl)
+         lenc = pl%lencounter(1:npl)
+         if (ntp > 0) then
+            tlevelg = tp%levelg(1:ntp)
+            tlevelm = tp%levelm(1:ntp)
+            tnplenc = tp%nplenc(1:ntp)
+         end if
+
+         call util_sort(pl%id(1:npl), ipl_sort)
+
+         ! pl-pl pairs
+         associate(enc => nbody_system%plpl_encounter)
+            call keep_old(enc, lkeep, ipl_sort, ltp=.false.)
+            call kept_keys(lkeep, key_old, ind_old)
+            lencounter = .false.
+            if (any(lnew(:))) lencounter = pl%encounter_check(param, nbody_system, param%dt, 0)
+            if (.not. lencounter) enc%nenc = 0_I8B
+            allocate(ladd(enc%nenc))
+            do k = 1_I8B, enc%nenc
+               i = enc%index1(k)
+               j = enc%index2(k)
+               ! A body made in a merger can keep the id of one that was there before, whose pairs are already in the list
+               ladd(k) = (lnew(i) .or. lnew(j)) .and. (levelg(i) >= 0) .and. (levelg(j) >= 0)
+               if (ladd(k)) ladd(k) = (find_pair(key_old, ind_old, pair_key(enc%id1(k), enc%id2(k))) == 0_I8B)
+               if (.not. ladd(k)) cycle
+               enc%level(k) = min(levelg(i), levelg(j))
+               enc%tcollision(k) = 0.0_DP
+               enc%lclosest(k) = .false.
+               nplenc(i) = nplenc(i) + 1
+               nplenc(j) = nplenc(j) + 1
+               lenc(i) = .true.
+               lenc(j) = .true.
+            end do
+            call merge_lists(enc, lkeep, ladd)
+         end associate
+
+         ! pl-tp pairs
+         if (ntp > 0) then
+            associate(enc => nbody_system%pltp_encounter)
+               call keep_old(enc, lkeep, ipl_sort, ltp=.true.)
+               call kept_keys(lkeep, key_old, ind_old)
+               lencounter = .false.
+               if (any(lnew(:))) lencounter = tp%encounter_check(param, nbody_system, param%dt, 0)
+               if (.not. lencounter) enc%nenc = 0_I8B
+               deallocate(ladd)
+               allocate(ladd(enc%nenc))
+               do k = 1_I8B, enc%nenc
+                  i = enc%index1(k)
+                  j = enc%index2(k)
+                  ladd(k) = lnew(i) .and. (levelg(i) >= 0) .and. (tlevelg(j) >= 0)
+                  if (ladd(k)) ladd(k) = (find_pair(key_old, ind_old, pair_key(enc%id1(k), enc%id2(k))) == 0_I8B)
+                  if (.not. ladd(k)) cycle
+                  enc%level(k) = min(levelg(i), tlevelg(j))
+                  enc%tcollision(k) = 0.0_DP
+                  enc%lclosest(k) = .false.
+                  ntpenc(i) = ntpenc(i) + 1
+                  tnplenc(j) = tnplenc(j) + 1
+                  lenc(i) = .true.
+               end do
+               call merge_lists(enc, lkeep, ladd)
+            end associate
+         end if
+
+         pl%levelg(1:npl) = levelg(:)
+         pl%levelm(1:npl) = levelm(:)
+         pl%nplenc(1:npl) = nplenc(:)
+         pl%ntpenc(1:npl) = ntpenc(:)
+         pl%lencounter(1:npl) = lenc(:)
+         if (ntp > 0) then
+            tp%levelg(1:ntp) = tlevelg(:)
+            tp%levelm(1:ntp) = tlevelm(:)
+            tp%nplenc(1:ntp) = tnplenc(:)
+         end if
+
+         return
+      end subroutine add_encounters_midstep
+
+
+      subroutine reindex_encounters(enc)
+         !! author: David A. Minton
+         !!
+         !! Finds the bodies of the pairs in an encounter list again by their ids, and drops the pairs with a body that is gone
+         implicit none
+         class(encounter_list), intent(inout) :: enc
+            !! pl-pl encounter list
+         integer(I4B), dimension(:), allocatable :: ipl_sort
+         logical, dimension(:), allocatable :: lkeep
+
+         if (enc%nenc == 0_I8B) return
+         call util_sort(self%id(1:npl), ipl_sort)
+         call keep_old(enc, lkeep, ipl_sort, ltp=.false.)
+         call merge_lists(enc, lkeep, [logical ::])
+
+         return
+      end subroutine reindex_encounters
+
+
+      subroutine keep_old(enc, lkeep, ipl_sort, ltp)
+         !! author: David A. Minton
+         !!
+         !! Saves a copy of the pairs an encounter list holds (in enc_old), with the massive bodies found again by their ids,
+         !! as their indices changed. lkeep flags the pairs whose bodies all remain.
+         implicit none
+         class(encounter_list),              intent(inout) :: enc
+            !! Encounter list
+         logical, dimension(:), allocatable, intent(out)   :: lkeep
+            !! Whether each pair is kept
+         integer(I4B), dimension(:),         intent(in)    :: ipl_sort
+            !! Sort index of the massive bodies' ids
+         logical,                            intent(in)    :: ltp
+            !! Whether the list is the pl-tp list, whose test particles have not moved
+         integer(I8B) :: k
+
+         if (allocated(enc_old)) deallocate(enc_old)
+         allocate(enc_old, mold=enc)
+         call enc_old%setup(enc%nenc)
+         enc_old%t = enc%t
+         enc_old%lcollision = enc%lcollision
+         allocate(lkeep(enc%nenc))
+         if (enc%nenc == 0_I8B) return
+         call enc_old%copy(enc)
+         do k = 1_I8B, enc_old%nenc
+            enc_old%index1(k) = sorted_find(self%id, ipl_sort, npl, enc_old%id1(k))
+            if (.not. ltp) enc_old%index2(k) = sorted_find(self%id, ipl_sort, npl, enc_old%id2(k))
+            lkeep(k) = (enc_old%index1(k) > 0) .and. (enc_old%index2(k) > 0)
+         end do
+
+         return
+      end subroutine keep_old
+
+
+      subroutine kept_keys(lkeep, keys, ind)
+         !! author: David A. Minton
+         !!
+         !! Sorted keys of the pairs of the old list (saved by keep_old) flagged in lkeep, and their positions in it
+         implicit none
+         logical,      dimension(:),              intent(in)  :: lkeep
+            !! Pairs kept from the old list
+         integer(I8B), dimension(:), allocatable, intent(out) :: keys, ind
+            !! Sorted keys of the kept pairs, and their positions in the old list
+         integer(I8B) :: k, n
+         integer(I8B), dimension(:), allocatable :: pos, isort
+
+         n = count(lkeep(:), kind=I8B)
+         allocate(keys(n), pos(n))
+         n = 0_I8B
+         do k = 1_I8B, size(lkeep, kind=I8B)
+            if (.not. lkeep(k)) cycle
+            n = n + 1_I8B
+            keys(n) = pair_key(enc_old%id1(k), enc_old%id2(k))
+            pos(n) = k
+         end do
+         if (n == 0_I8B) then
+            allocate(ind(0))
+            return
+         end if
+         call util_sort(keys, isort)
+         keys(:) = keys(isort(:))
+         ind = pos(isort(:))
+
+         return
+      end subroutine kept_keys
+
+
+      subroutine merge_lists(enc, lkeep, ladd)
+         !! author: David A. Minton
+         !!
+         !! Makes the encounter list the pairs of the old list (saved by keep_old) flagged in lkeep, followed by the pairs it
+         !! now holds flagged in ladd
+         implicit none
+         class(encounter_list), intent(inout) :: enc
+            !! Encounter list
+         logical, dimension(:), intent(in)    :: lkeep, ladd
+            !! Pairs to keep from the old list, and to add from the list as it is
+         class(encounter_list), allocatable :: merged
+         real(DP) :: t
+         logical :: lcollision
+
+         t = enc_old%t
+         lcollision = enc_old%lcollision
+         allocate(merged, mold=enc)
+         call merged%setup(0_I8B)
+         if (size(lkeep) > 0) call merged%append(enc_old, lsource_mask=lkeep)
+         if (size(ladd) > 0) call merged%append(enc, lsource_mask=ladd)
+         call enc%setup(merged%nenc)
+         if (merged%nenc > 0_I8B) call enc%copy(merged)
+         enc%t = t
+         enc%lcollision = lcollision
+
+         return
+      end subroutine merge_lists
+
+
+      pure function pair_key(ida, idb) result(key)
+         !! author: David A. Minton
+         !!
+         !! A key for a pair of body ids that does not depend on their order
+         implicit none
+         integer(I4B), intent(in) :: ida, idb
+            !! Ids of the two bodies
+         integer(I8B) :: key
+            !! Key of the pair
+
+         key = int(min(ida, idb), I8B) * 4294967296_I8B + int(max(ida, idb), I8B)
+      end function pair_key
+
+
+      pure function find_pair(keys, ind, key) result(kold)
+         !! author: David A. Minton
+         !!
+         !! Position in the old encounter list of the pair with this key, or 0 if it was not in the list
+         implicit none
+         integer(I8B), dimension(:), intent(in) :: keys, ind
+            !! Sorted keys of the old list's pairs, and their positions in it
+         integer(I8B),               intent(in) :: key
+            !! Key of the pair
+         integer(I8B) :: kold
+            !! Position of the pair in the old list
+         integer(I8B) :: lo, hi, mid
+
+         kold = 0_I8B
+         lo = 1_I8B
+         hi = size(keys, kind=I8B)
+         do while (lo <= hi)
+            mid = (lo + hi) / 2
+            if (keys(mid) == key) then
+               kold = ind(mid)
+               return
+            else if (keys(mid) < key) then
+               lo = mid + 1
+            else
+               hi = mid - 1
+            end if
+         end do
+      end function find_pair
    end subroutine swiftest_util_rearray_pl
 
 
