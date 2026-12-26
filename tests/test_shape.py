@@ -48,7 +48,7 @@ FLYBYS = {
 
 
 def _write_obj(path: Path, shape: ShapeModel) -> None:
-    with open(path, "w") as f:
+    with Path(path).open("w") as f:
         for v in shape.vertices:
             f.write(f"v {v[0]:.17g} {v[1]:.17g} {v[2]:.17g}\n")
         for t in shape.faces + 1:
@@ -56,7 +56,7 @@ def _write_obj(path: Path, shape: ShapeModel) -> None:
 
 
 def _write_plate(path: Path, shape: ShapeModel) -> None:
-    with open(path, "w") as f:
+    with Path(path).open("w") as f:
         f.write(f"{shape.nvert}\n")
         for i, v in enumerate(shape.vertices, start=1):
             f.write(f"{i} {v[0]:.17g} {v[1]:.17g} {v[2]:.17g}\n")
@@ -66,7 +66,7 @@ def _write_plate(path: Path, shape: ShapeModel) -> None:
 
 
 def _write_off(path: Path, shape: ShapeModel) -> None:
-    with open(path, "w") as f:
+    with Path(path).open("w") as f:
         f.write(f"OFF\n{shape.nvert} {shape.nface} 0\n")
         for v in shape.vertices:
             f.write(f"{v[0]:.17g} {v[1]:.17g} {v[2]:.17g}\n")
@@ -214,7 +214,7 @@ def test_add_body_with_shape(tmp_path: Path) -> None:
 
 
 def test_central_body_shape_sets_rmin(tmp_path: Path) -> None:
-    """rmin follows the largest sphere a central body's shape holds."""
+    """Rmin follows the largest sphere a central body's shape holds."""
     sim = swiftest.Simulation(simdir=tmp_path, MU2KG=1.0, DU2M=1000.0, TU2S=1.0, verbose=False)
     sim.add_body(name="Rock", mass=2.5e16, semi_axes=[A, B, C], rh=[0.0, 0.0, 0.0], vh=[0.0, 0.0, 0.0])
     assert float(sim.param["CHK_RMIN"]) == pytest.approx(C)

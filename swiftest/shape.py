@@ -194,7 +194,8 @@ class ShapeModel:
     @property
     def inner_radius(self) -> float:
         """Distance from the centre of mass to the nearest point of the surface: the radius of the largest sphere about
-        the centre that the body holds."""
+        the centre that the body holds.
+        """
         if "inner" not in self._props:
             v = self.vertices - self.center_of_mass
             f = self.faces
@@ -632,8 +633,8 @@ def _origin_triangle_distance(a: np.ndarray, b: np.ndarray, c: np.ndarray) -> np
 # Spherical harmonics of a polyhedron
 
 
-def _norm(l: int, m: int) -> float:
-    return math.sqrt((2.0 - (m == 0)) * (2 * l + 1) * math.factorial(l - m) / math.factorial(l + m))
+def _norm(deg: int, m: int) -> float:
+    return math.sqrt((2.0 - (m == 0)) * (2 * deg + 1) * math.factorial(deg - m) / math.factorial(deg + m))
 
 
 def _solid_harmonic_sums(lmax: int, x: np.ndarray, y: np.ndarray, z: np.ndarray, wgt: np.ndarray) -> np.ndarray:
@@ -654,13 +655,13 @@ def _solid_harmonic_sums(lmax: int, x: np.ndarray, y: np.ndarray, z: np.ndarray,
         qlm1 = np.full_like(x, q_mm)
         out[0, m, m] = _norm(m, m) * (qlm1 @ wre)
         out[1, m, m] = _norm(m, m) * (qlm1 @ wim)
-        for l in range(m + 1, lmax + 1):
-            if l == m + 1:
+        for deg in range(m + 1, lmax + 1):
+            if deg == m + 1:
                 ql = (2 * m + 1) * z * qlm1
             else:
-                ql = ((2 * l - 1) * z * qlm1 - (l + m - 1) * r2 * qlm2) / (l - m)
-            out[0, l, m] = _norm(l, m) * (ql @ wre)
-            out[1, l, m] = _norm(l, m) * (ql @ wim)
+                ql = ((2 * deg - 1) * z * qlm1 - (deg + m - 1) * r2 * qlm2) / (deg - m)
+            out[0, deg, m] = _norm(deg, m) * (ql @ wre)
+            out[1, deg, m] = _norm(deg, m) * (ql @ wim)
             qlm2, qlm1 = qlm1, ql
         re, im = re * x - im * y, re * y + im * x
     return out
@@ -768,7 +769,7 @@ def _icosphere(subdivisions: int) -> tuple[np.ndarray, np.ndarray]:
     for _ in range(subdivisions):
         cache: dict[tuple[int, int], int] = {}
 
-        def middle(i: int, j: int) -> int:
+        def middle(i: int, j: int, cache: dict[tuple[int, int], int] = cache) -> int:
             key = (min(i, j), max(i, j))
             if key not in cache:
                 p = verts[i] + verts[j]
@@ -810,7 +811,7 @@ def _guess_format(path: Path) -> str:
 
 def _head(path: Path, n: int) -> list[str]:
     out = []
-    with open(path, errors="replace") as fh:
+    with Path(path).open(errors="replace") as fh:
         for ln in fh:
             if ln.strip() and not ln.lstrip().startswith("#"):
                 out.append(ln)
@@ -829,7 +830,7 @@ def _polygons_to_triangles(polys: list[list[int]]) -> np.ndarray:
 
 def _read_obj(path: Path) -> tuple[np.ndarray, np.ndarray]:
     verts, polys = [], []
-    with open(path, errors="replace") as fh:
+    with Path(path).open(errors="replace") as fh:
         for ln in fh:
             tok = ln.split()
             if not tok:
@@ -843,7 +844,8 @@ def _read_obj(path: Path) -> tuple[np.ndarray, np.ndarray]:
 
 
 def _read_off(path: Path) -> tuple[np.ndarray, np.ndarray]:
-    lines = [ln.split("#")[0].split() for ln in open(path, errors="replace")]
+    with Path(path).open(errors="replace") as fh:
+        lines = [ln.split("#")[0].split() for ln in fh]
     lines = [t for t in lines if t]
     head = lines[0]
     start = 1
@@ -869,7 +871,7 @@ _PLY_TYPES = {
 
 
 def _read_ply(path: Path) -> tuple[np.ndarray, np.ndarray]:
-    with open(path, "rb") as fh:
+    with Path(path).open("rb") as fh:
         if fh.readline().strip() != b"ply":
             raise ValueError(f"{path}: not a PLY file")
         fmt = None
@@ -959,7 +961,8 @@ def _read_stl(path: Path) -> tuple[np.ndarray, np.ndarray]:
 
 
 def _read_plate(path: Path) -> tuple[np.ndarray, np.ndarray]:
-    toks = [ln.split() for ln in open(path, errors="replace") if ln.strip() and not ln.lstrip().startswith("#")]
+    with Path(path).open(errors="replace") as fh:
+        toks = [ln.split() for ln in fh if ln.strip() and not ln.lstrip().startswith("#")]
     if toks[0][0].lower() in ("v", "f"):
         return _read_obj(path)
     nv = int(toks[0][0])
@@ -971,7 +974,7 @@ def _read_plate(path: Path) -> tuple[np.ndarray, np.ndarray]:
 
 
 def _read_icq(path: Path) -> tuple[np.ndarray, np.ndarray]:
-    with open(path) as fh:
+    with Path(path).open() as fh:
         q = int(fh.readline().split()[0])
     data = np.loadtxt(path, skiprows=1)
     n = q + 1
@@ -1008,7 +1011,8 @@ def _read_latlon(path: Path) -> tuple[np.ndarray, np.ndarray]:
 
 def _latlon_grid_to_mesh(grid: np.ndarray, lats_deg: np.ndarray, lons_deg: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     """A closed mesh from a radius grid r[lat, lon], latitudes descending. A pole row becomes one vertex; a grid
-    without poles is closed with a vertex at each end."""
+    without poles is closed with a vertex at each end.
+    """
     lat = np.radians(lats_deg)
     lon = np.radians(lons_deg)
     nlat, nlon = grid.shape
