@@ -17,7 +17,8 @@ checks the bodies that come out of the collision, from the collision record:
 - no fragment is lighter than the minimum fragment mass, spins faster than the spin limit, or overlaps another;
 - the same seed gives the same fragments;
 - the debris of a hit and run starts along the projectile's path, stretching homologously;
-- the two bodies of a hit and run that makes no debris leave on the relative orbit of Cambioni et al. (2019).
+- the two bodies of a hit and run that makes no debris leave on the relative orbit of Cambioni et al. (2019);
+- a hit and run spins up the runner and the target, splitting the angular momentum they take up by their radii.
 """
 
 import functools
@@ -50,6 +51,7 @@ CASES = {
     "hitandrun_small_projectile": (0.01, 0.85, 6.0, None, "Hit and Run"),
     "hitandrun_pure": (1.0, 0.5, 3.0, None, "Hit and Run"),
     "hitandrun_runner": (1.0, 0.85, 3.0, None, "Hit and Run"),
+    "hitandrun_runner_small": (0.3, 0.85, 2.0, None, "Hit and Run"),
     "merge": (0.1, 0.5, 1.5, None, "Merge"),
     "merge_spinning": (0.1, 0.5, 1.5, SPIN, "Merge"),
 }
@@ -362,6 +364,50 @@ def test_collision_parameters_read_back_as_floats(tmp_path):
         assert read[key] == val
     swiftest.io.write_labeled_param({"NFRAG_MAX": 50}, tmp_path / "param.in")
     assert swiftest.io.read_swiftest_param(tmp_path / "param.in", {}, verbose=False)["NFRAG_MAX"] == 50
+
+
+def spin_angular_momentum_change(o, k):
+    """Change in the spin angular momentum of body k of the collision record (by position), in its own units"""
+    bf, af = o.before, o.after
+    inertia = af.mass[k] * af.radius[k] ** 2 * af.Ip[k, 2]
+    inertia0 = bf.mass[k] * bf.radius[k] ** 2 * bf.Ip[k, 2]
+    return inertia * np.radians(af.rot[k]) - inertia0 * np.radians(bf.rot[k])
+
+
+def test_hit_and_run_spin_split():
+    """
+    A pure hit and run turns part of the angular momentum of the relative orbit into spin, as in SPH simulations. The
+    bodies exchange it through equal and opposite tangential forces where they touch, so each takes the share that its
+    radius is of the sum of the radii, and the runner, with the smaller moment of inertia, spins up much faster.
+    """
+    o = outcome("hitandrun_runner_small")
+    assert "leave on the hit and run orbit" in o.log
+    bf, af = o.before, o.after
+    assert len(af.mass) == 2
+    t, p = np.argmax(bf.mass), np.argmin(bf.mass)
+    dLt, dLp = spin_angular_momentum_change(o, t), spin_angular_momentum_change(o, p)
+    assert np.linalg.norm(dLt) > 0.0
+    np.testing.assert_allclose(dLp, dLt * bf.radius[p] / bf.radius[t], rtol=1e-10, atol=1e-12 * np.linalg.norm(dLt))
+    assert np.linalg.norm(np.radians(af.rot[p] - bf.rot[p])) > 2.0 * np.linalg.norm(np.radians(af.rot[t] - bf.rot[t]))
+
+
+def test_hit_and_run_debris_runner_spin():
+    """
+    In a hit and run with disruption the runner, as well as the target, spins up in the sense of the projectile's orbit
+    about the target, and faster than the target.
+    """
+    o = outcome("hitandrun_disruptive")
+    bf, af = o.before, o.after
+    if len(af.mass) <= 2:
+        pytest.skip("the hit and run made no debris")
+    t, p = np.argmax(bf.mass), np.argmin(bf.mass)
+    L_orbit = np.cross(bf.rh[p] - bf.rh[t], bf.vh[p] - bf.vh[t])
+    # The target is the largest body, and the runner the next largest
+    k, r = np.argsort(af.mass)[::-1][:2]
+    wt, wr = np.radians(af.rot[k]), np.radians(af.rot[r])
+    assert wt @ L_orbit > 0.0
+    assert wr @ L_orbit > 0.0
+    assert np.linalg.norm(wr) > np.linalg.norm(wt)
 
 
 NFRAG_MAX = 30
