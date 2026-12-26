@@ -110,7 +110,7 @@ def state(name):
 beta, gamma = 631.0213e-6, 227.7317e-6
 C = 0.392728 * 3 * (1 + beta) / (3 + beta + gamma - beta * gamma)
 figure = {
-    "attitude": np.roll(Rotation.from_matrix(axes).as_quat(), 1),
+    "attitude": Rotation.from_matrix(axes),
     "rot": spin,
     "Ip": [C] * 3,
     "k2_elastic": 0.022749186427697562,
@@ -234,7 +234,7 @@ def perilunes(t, positions, velocities, quaternions):
     events = np.array([0.0] + [brentq(crossing, t[j], t[j + 1]) for j in brackets if j > 0])
     # Use the instantaneous lunar principal axes for both diagnostics. The
     # velocity in the osculating elements is inertial, resolved in these axes.
-    rotations = Rotation.from_quat(np.roll(quaternions, -1, axis=1))
+    rotations = swiftest.rotation_from_attitude(quaternions)
     to_body = Slerp(t, rotations)(events).inv()
     y = state(events)
     pos, vel = to_body.apply(y[:, :3]), to_body.apply(y[:, 3:])

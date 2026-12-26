@@ -32,6 +32,7 @@ import awkward as ak
 import numpy as np
 import numpy.typing as npt
 import xarray as xr
+from scipy.spatial.transform import Rotation
 
 from . import _compiled, _fsutil, _log, _params, _solver, _warn, constants, extensions, init_cond, io, legacy, tool, units
 from .arrow_data import (
@@ -47,6 +48,7 @@ from .arrow_data import (
 from .constants import IntegratorName
 from .data import _held
 from .migrate import MigrationReport, detect_legacy_simulation, migrate_simulation
+from .orientation import attitude_from_rotation
 from .physical_properties import get_physical_properties
 from .rheology import RUBBLE_PILE_RHEOLOGIES, rubble_pile_modes
 
@@ -4372,7 +4374,7 @@ class Simulation:
         rhill: float | list[float] | npt.NDArray[np.float64] | None = None,
         rot: list[float] | list[npt.NDArray[np.float64]] | npt.NDArray[np.float64] | None = None,
         Ip: list[float] | npt.NDArray[np.float64] | None = None,
-        attitude: list[float] | npt.NDArray[np.float64] | None = None,
+        attitude: list[float] | npt.NDArray[np.float64] | Rotation | None = None,
         rotphase: float | list[float] | npt.NDArray[np.float64] | None = None,
         j2rp2: float | list[float] | npt.NDArray[np.float64] | None = None,
         j4rp4: float | list[float] | npt.NDArray[np.float64] | None = None,
@@ -4660,6 +4662,8 @@ class Simulation:
         Ip, nbodies = input_to_array_3d(Ip, nbodies)
         rotphase, nbodies = input_to_array(rotphase, "f", nbodies)
         if attitude is not None:
+            if isinstance(attitude, Rotation):
+                attitude = attitude_from_rotation(attitude)
             attitude = np.array(attitude, dtype=np.float64)
             if attitude.shape == (4,):
                 attitude = attitude[np.newaxis, :]
@@ -4827,7 +4831,7 @@ class Simulation:
         rhill: float | list[float] | npt.NDArray[np.float64] | None = None,
         rot: list[float] | list[npt.NDArray[np.float64]] | npt.NDArray[np.float64] | None = None,
         Ip: list[float] | npt.NDArray[np.float64] | None = None,
-        attitude: list[float] | npt.NDArray[np.float64] | None = None,
+        attitude: list[float] | npt.NDArray[np.float64] | Rotation | None = None,
         rotphase: float | list[float] | npt.NDArray[np.float64] | None = None,
         j2rp2: float | list[float] | npt.NDArray[np.float64] | None = None,
         j4rp4: float | list[float] | npt.NDArray[np.float64] | None = None,
@@ -4927,7 +4931,7 @@ class Simulation:
         Ip : (3) or (n,3) array-like of float, optional
             Principal moments of inertia, normalized by mass times radius squared, if these are massive bodies with
             rotation enabled. Defaults to (0.4, 0.4, 0.4), a uniform-density sphere.
-        attitude : (4) or (n,4) array-like of float, optional
+        attitude : (4) or (n,4) array-like of float, or scipy.spatial.transform.Rotation, optional
             Attitude of a massive body as a unit quaternion (q0, q1, q2, q3) that takes vectors in the body's frame to
             the inertial frame. A body given one rotates as a free rigid body, so it can precess freely and tumble,
             instead of about a fixed principal axis; ``rot`` is then its angular velocity in the inertial frame. Its
@@ -4936,6 +4940,8 @@ class Simulation:
             the field is given in the body frame, and its degree-2 terms set the inertia tensor: they give the principal
             frame and the differences of the principal moments, and the largest moment of ``Ip`` (the polar moment
             C / (M R^2) of a body in principal-axis rotation) is kept. The quaternion is normalized. NaN leaves a body without an attitude.
+            A :class:`scipy.spatial.transform.Rotation` (one, or a stack of n) from the body frame to the inertial frame
+            is converted to the quaternion; SciPy's own order is scalar last.
             Requires rotation.
         rotphase : float, optional
             Rotation phase angle in degrees if these are massive bodies with rotation enabled. Defaults to zero.
@@ -6155,7 +6161,7 @@ class Simulation:
         rhill: float | list[float] | npt.NDArray[np.float64] | None = None,
         rot: list[float] | list[npt.NDArray[np.float64]] | npt.NDArray[np.float64] | None = None,
         Ip: list[float] | npt.NDArray[np.float64] | None = None,
-        attitude: list[float] | npt.NDArray[np.float64] | None = None,
+        attitude: list[float] | npt.NDArray[np.float64] | Rotation | None = None,
         rotphase: float | list[float] | npt.NDArray[np.float64] | None = None,
         j2rp2: float | list[float] | npt.NDArray[np.float64] | None = None,
         j4rp4: float | list[float] | npt.NDArray[np.float64] | None = None,
@@ -6253,7 +6259,7 @@ class Simulation:
             spin requires a rotation period, and undefined angles default to zero when omitted.
         Ip : (3) or (n,3) array-like of float, optional
             Principal axes moments of inertia vectors if these are massive bodies with rotation enabled.
-        attitude : (4) or (n,4) array-like of float, optional
+        attitude : (4) or (n,4) array-like of float, or scipy.spatial.transform.Rotation, optional
             Attitude quaternion (q0, q1, q2, q3) from the body frame to the inertial frame. A body with one
             rotates as a free rigid body (see :meth:`add_body`); NaN removes it.
         rotphase : float, optional
@@ -8343,6 +8349,97 @@ class Simulation:
         not track energy.
         """
         return self._require_arrow_store().ledger
+
+    def conservation_errors(self) -> xr.Dataset | None:
+        r"""
+        The relative conservation errors of a run, one value per output frame.
+
+        Energy errors are relative to the magnitude of the total energy at the first frame; the angular momentum error
+        is the magnitude of the change of the total angular momentum vector relative to its initial magnitude. Changes
+        made by modeled sources and sinks (collisions, escapes and the processes in :attr:`ledger`) are taken out of
+        ``energy_numerical`` and ``angular_momentum``, so those two measure the integration error alone.
+
+        Returns
+        -------
+        xarray.Dataset or None
+            With dimension ``time``:
+
+            - ``energy``: :math:`(E - E_0) / |E_0|`, the change of the total energy ``TE``, modeled changes included
+            - ``energy_numerical``: ``dE_numerical`` / :math:`|E_0|`, the numerical part of that change
+            - ``energy_modeled``: ``dE_modeled`` / :math:`|E_0|`, the part made by collisions, escapes and the ledger
+            - ``angular_momentum``: :math:`|\mathbf{L} - \mathbf{L}_0| / |\mathbf{L}_0|`, with
+              :math:`\mathbf{L}` = ``L_orbit`` + ``L_rot`` + ``L_escape`` less the ledger's changes
+
+            ``None`` if the run did not track energy.
+        """
+        cons = self.conservation
+        if cons is None or len(cons) == 0:
+            return None
+        time = ak.to_numpy(cons.time)
+        te = ak.to_numpy(cons.TE)
+        e0 = abs(te[0])
+        if e0 == 0.0:
+            raise ValueError("The total energy at the first frame is zero: relative errors are undefined")
+
+        def _vec(v):
+            return np.stack([ak.to_numpy(v.x), ak.to_numpy(v.y), ak.to_numpy(v.z)], axis=-1)
+
+        ltot = _vec(cons.L_orbit) + _vec(cons.L_rot) + _vec(cons.L_escape)
+        ledger = self.ledger
+        if ledger is not None and len(ledger) > 0:
+            frame_index = {int(f): i for i, f in enumerate(ak.to_numpy(cons.frame_id))}
+            rows = np.array([frame_index.get(int(f), -1) for f in ak.to_numpy(ledger.frame_id)])
+            keep = rows >= 0
+            np.subtract.at(ltot, rows[keep], _vec(ledger.L)[keep])
+        l0 = np.linalg.norm(ltot[0])
+        dl = np.linalg.norm(ltot - ltot[0], axis=-1) / l0 if l0 > 0 else np.full(len(time), np.nan)
+
+        data = {
+            "energy": (te - te[0]) / e0,
+            "energy_numerical": ak.to_numpy(cons.dE_numerical) / e0,
+            "energy_modeled": ak.to_numpy(cons.dE_modeled) / e0,
+            "angular_momentum": dl,
+        }
+        return xr.Dataset({k: ("time", np.asarray(v, dtype=np.float64)) for k, v in data.items()}, coords={"time": time})
+
+    def body(self, key: str | int) -> Any:
+        """
+        The registry record of one body of a run, by name or id.
+
+        Parameters
+        ----------
+        key : str or int
+            The body's name, or its integer id.
+
+        Returns
+        -------
+        awkward.Record
+            The body's row of :attr:`bodies`: its id, name, particle type, status, genealogy and discard record.
+
+        Raises
+        ------
+        KeyError
+            If no body has that name or id (the message suggests close names), or more than one body has the name
+            (the message lists their ids; look the body up by id instead).
+        """
+        bodies = self.bodies
+        if isinstance(key, (int, np.integer)) and not isinstance(key, bool):
+            matches = np.flatnonzero(ak.to_numpy(bodies.id) == int(key))
+            if len(matches) == 0:
+                raise KeyError(f"No body has id {int(key)}")
+            return bodies[int(matches[0])]
+        if not isinstance(key, str):
+            raise TypeError(f"A body is looked up by name (str) or id (int), not {type(key).__name__}")
+        names = [str(n) for n in ak.to_list(bodies.name)]
+        matches = [i for i, n in enumerate(names) if n == key]
+        if len(matches) == 1:
+            return bodies[matches[0]]
+        if len(matches) > 1:
+            ids = ", ".join(str(int(bodies.id[i])) for i in matches)
+            raise KeyError(f"{len(matches)} bodies are named {key!r} (ids {ids}): look one up by id")
+        close = difflib.get_close_matches(key, sorted(set(names)), n=3)
+        hint = f" Did you mean {', '.join(repr(c) for c in close)}?" if close else ""
+        raise KeyError(f"No body is named {key!r}.{hint}")
 
     @property
     def bodies(self) -> Any:

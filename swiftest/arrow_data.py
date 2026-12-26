@@ -1943,6 +1943,9 @@ class SwiftestArrowStore:
             each output frame (see :meth:`_perturbers_to_xarray`).
         compute_elements : bool, default True
             For ``kind="data"``, lazily compute missing orbital elements (``a, e, inc, ...``) via ``core.xv2el``.
+            Ringmoons seeds are on circular, equatorial orbits: their ``a``, mass, radius and Hill radius come from the
+            seed output, ``e`` and ``inc`` are zero, and their position and velocity are NaN. A body that turns into a
+            seed, or a seed into a body, keeps its row.
         frames : slice, optional
             For ``kind="data"``, convert only these output frames (read with :meth:`read_frames`), for example
             ``slice(-1, None)`` for the last one. The default converts the whole run.
@@ -2137,6 +2140,26 @@ class SwiftestArrowStore:
             if thermal is not None and "thermal_state" in tp_flat.fields:
                 thermal[tp_slots, tp_t_idx, :] = ak.to_numpy(tp_flat["thermal_state"]).astype(np.float64)
 
+        # Fill Ringmoons seeds. A seed is a satellite on a circular, equatorial orbit whose state is its semimajor axis and
+        # mass, so its orbital elements are known but its position and velocity are not (they stay NaN)
+        seed_slots = seed_t_idx = seed_flat = None
+        if "seed" in frames.fields:
+            nseed_counts = np.asarray(ak.num(frames["seed"], axis=1), dtype=np.int64)
+            if int(np.sum(nseed_counts)) > 0:
+                seed_flat = ak.flatten(frames["seed"], axis=1)
+                seed_t_all = np.repeat(np.arange(nt, dtype=np.int64), nseed_counts)
+                slots = np.array([id_to_slot.get(int(bid), -1) for bid in np.asarray(seed_flat["id"])], dtype=np.int64)
+                known = slots >= 0
+                seed_slots, seed_t_idx = slots[known], seed_t_all[known]
+                seed_flat = seed_flat[known]
+                for col, arr in (("Gmass", Gmass), ("mass", mass), ("radius", radius), ("rhill", rhill), ("status", status)):
+                    if col in seed_flat.fields:
+                        arr[seed_slots, seed_t_idx] = np.asarray(seed_flat[col], dtype=np.float64)
+                if density is None and "density" in seed_flat.fields:
+                    density = np.full((nb, nt), np.nan, dtype=np.float64)
+                if density is not None and "density" in seed_flat.fields:
+                    density[seed_slots, seed_t_idx] = np.asarray(seed_flat["density"], dtype=np.float64)
+
         data_vars: dict[str, Any] = {
             "id": ("name", all_ids),
             "particle_type": ("name", ptypes_arr),
@@ -2197,8 +2220,17 @@ class SwiftestArrowStore:
                     tp_el = ak.flatten(frames.tp_elements(), axis=1)
                     for k in el_names:
                         el_arrays[k][tp_slots, tp_t_idx] = np.asarray(tp_el[k], dtype=np.float64)
+            if seed_flat is not None:
+                el_arrays["a"][seed_slots, seed_t_idx] = np.asarray(seed_flat["a"], dtype=np.float64)
+                el_arrays["e"][seed_slots, seed_t_idx] = 0.0
+                el_arrays["inc"][seed_slots, seed_t_idx] = 0.0
             for k in el_names:
                 data_vars[k] = (("name", "time"), el_arrays[k])
+        elif seed_flat is not None:
+            # The semimajor axis is a seed's state, not an element computed from it
+            a_seed = np.full((nb, nt), np.nan, dtype=np.float64)
+            a_seed[seed_slots, seed_t_idx] = np.asarray(seed_flat["a"], dtype=np.float64)
+            data_vars["a"] = (("name", "time"), a_seed)
 
         for col in ("nplm", "nseed"):
             if col in frames.fields:

@@ -15,7 +15,10 @@ from ._cpu import install_core_finder
 # Before anything imports swiftest.core: load the copy of the extension built for this CPU (see swiftest._cpu)
 install_core_finder()
 
-from . import extensions
+from . import (
+    extensions,
+    visualize,  # matplotlib is imported only when a plot is drawn
+)
 from ._solver import SolverError, SolverWarning
 from ._version import version as __version__
 from .arrow_data import HAS_ARROW_STACK, SwiftestArrowStore, SwiftestEncounterLog, SwiftestLineage
@@ -35,6 +38,7 @@ from .migrate import (
     find_legacy_simulations,
     migrate_simulation,
 )
+from .orientation import Ip_from_ellipsoid, attitude_from_rotation, rotation_from_attitude
 from .physical_properties import CatalogueState, PhysicalProperties, get_catalogue_state, get_physical_properties
 from .rheology import RelaxationModes, flat_q_modes, rubble_pile_modes
 from .shgrav import clm_from_ellipsoid, clm_from_relief

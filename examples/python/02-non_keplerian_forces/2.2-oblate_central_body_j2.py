@@ -11,8 +11,8 @@ against each other and against the classic analytical secular :math:`J_2` rates.
 
 import tempfile
 
-import awkward as ak
 import astropy.units as u
+import awkward as ak
 import matplotlib.pyplot as plt
 import numpy as np
 

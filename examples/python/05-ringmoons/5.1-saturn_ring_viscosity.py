@@ -13,7 +13,6 @@ import tempfile
 import astropy.units as u
 import matplotlib.pyplot as plt
 import numpy as np
-from matplotlib.colors import PowerNorm
 
 import swiftest
 
@@ -52,50 +51,21 @@ with tempfile.TemporaryDirectory() as tmpdir:
 
     sim.run(tstart=0.0, tstop=1.0e5, dt=100.0, istep_out=10)
 
-    ring = sim.ring
-    t_kyr = (ring["time"].values * u.yr).to_value(u.kyr)
-    r_1000km = (ring.r.isel(time=0).values * u.m).to_value(1000 * u.km)  # bin radii at the start
-    sigma_1e4 = ring["sigma"].values * 1e-4  # 10^4 kg/m^2
+    sigma = sim.ring["sigma"].values  # kg/m^2, the simulation's units
+    print(f"Ring grid shape : {sigma.shape} (time x radial bins)")
+    print(f"Peak Sigma(t=0) : {sigma[0].max():.3g} kg/m^2")
+    print(f"Peak Sigma(end) : {sigma[-1].max():.3g} kg/m^2")
 
-    print(f"Ring grid shape : {sigma_1e4.shape} (time x radial bins)")
-    print(f"Peak Sigma(t=0) : {np.max(sigma_1e4[0]):.2f} x 10^4 kg/m^2")
-    print(f"Peak Sigma(end) : {np.max(sigma_1e4[-1]):.2f} x 10^4 kg/m^2")
-
-# %%
-# Visualize Radial Spreading Snapshots and Space-Time Evolution
-# -------------------------------------------------------------
-fig, axes = plt.subplots(1, 2, figsize=(12.2, 4.6), constrained_layout=True)
-
-# Panel 1: Selected surface density profiles over time
-ax = axes[0]
-epoch_indices = np.linspace(0, len(t_kyr) - 1, 6, dtype=int)
-cmap = plt.get_cmap("viridis")
-for k, idx in enumerate(epoch_indices):
-    col = cmap(k / (len(epoch_indices) - 1))
-    ax.plot(r_1000km, sigma_1e4[idx], color=col, lw=1.8, label=f"$t = {t_kyr[idx]:.0f}$ kyr")
-
-ax.set_xlim(102.0, 118.0)
-ax.set_ylim(0.0, 6.8)
-ax.set_xlabel("Distance from Saturn ($10^3$ km)")
-ax.set_ylabel(r"Surface Mass Density $\Sigma$ ($10^4\;\mathrm{kg\,m}^{-2}$)")
-ax.set_title("Viscous Diffusion of a Gaussian Ring")
-ax.legend(loc="upper right", fontsize=8.5, frameon=True)
-ax.grid(alpha=0.25)
-
-# Panel 2: Space-time heatmap of surface density (gamma-scaled to reveal late-time wings)
-ax = axes[1]
-zoom = (r_1000km >= 102.0) & (r_1000km <= 118.0)
-pcm = ax.pcolormesh(
-    r_1000km[zoom],
-    t_kyr,
-    sigma_1e4[:, zoom],
-    shading="auto",
-    cmap="inferno",
-    norm=PowerNorm(gamma=0.4, vmin=0.0, vmax=float(np.max(sigma_1e4))),
-)
-fig.colorbar(pcm, ax=ax, label=r"$\Sigma$ ($10^4\;\mathrm{kg\,m}^{-2}$)")
-ax.set_xlabel("Distance from Saturn ($10^3$ km)")
-ax.set_ylabel("Time (kyr)")
-ax.set_title("Space-Time Ring Spreading Map")
+    # %%
+    # Visualize Radial Spreading Snapshots and Space-Time Evolution
+    # -------------------------------------------------------------
+    # :func:`swiftest.visualize.ring` draws profiles of the surface density at a few times, or a map of it against
+    # radius and time, whose colour scale is a power law that brings out the faint wings of the late ring.
+    fig, axes = plt.subplots(1, 2, figsize=(12.2, 4.6), constrained_layout=True)
+    swiftest.visualize.ring(sim, "profile", distance_unit=u.Mm, time_unit=u.kyr, ax=axes[0])
+    axes[0].set(xlim=(102.0, 118.0), title="Viscous Diffusion of a Gaussian Ring")
+    axes[0].grid(alpha=0.25)
+    swiftest.visualize.ring(sim, "spacetime", distance_unit=u.Mm, time_unit=u.kyr, ax=axes[1])
+    axes[1].set(xlim=(102.0, 118.0), title="Space-Time Ring Spreading Map")
 
 plt.show()

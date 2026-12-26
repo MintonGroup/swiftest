@@ -150,6 +150,7 @@ After running or opening a simulation, access the memory-mapped Arrow IPC data d
 
    # 4. Persistent body registry & genealogy
    bodies = sim.bodies
+   mars = sim.body("Mars")             # one body's record, by name or id
 
    # 5. Jagged collision tree & split encounter logs
    ctree = sim.collision_tree          # .before and .after jagged participant lists
@@ -162,6 +163,7 @@ After running or opening a simulation, access the memory-mapped Arrow IPC data d
    # 7. Conservation diagnostics (one row per frame) and per-process ledger (long format)
    cons = sim.conservation             # cons.TE, cons.L_orbit, cons.GMescape, ...
    ledger = sim.ledger                 # ledger.name, ledger.E, ledger.L, ledger.GM
+   errors = sim.conservation_errors()  # relative energy and angular momentum errors (xarray, by time)
 
 Zero-Copy Trajectory & Collisional Lineage Queries
 ==================================================

@@ -1,13 +1,4 @@
 {
- "_": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "builtins",
-   "module_short": "builtins",
-   "name": "float"
-  }
- ],
  "a_ax": [
   {
    "is_class": false,
@@ -172,15 +163,6 @@
    "name": "list"
   }
  ],
- "density": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "numpy",
-   "module_short": "numpy",
-   "name": "float64"
-  }
- ],
  "e_val": [
   {
    "is_class": false,
@@ -240,22 +222,6 @@
    "module": "builtins",
    "module_short": "builtins",
    "name": "str"
-  }
- ],
- "np.pi": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "builtins",
-   "module_short": "builtins",
-   "name": "float"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "numpy",
-   "module_short": "numpy",
-   "name": "pi"
   }
  ],
  "plt.show": [
@@ -645,36 +611,6 @@
    "module": "astropy.units",
    "module_short": "astropy.units",
    "name": "kg"
-  }
- ],
- "u.km": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "astropy.units.core",
-   "module_short": "astropy.units",
-   "name": "PrefixUnit"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "astropy.units",
-   "module_short": "astropy.units",
-   "name": "PrefixUnit"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "astropy",
-   "module_short": "astropy",
-   "name": "PrefixUnit"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "astropy.units",
-   "module_short": "astropy.units",
-   "name": "km"
   }
  ]
 }

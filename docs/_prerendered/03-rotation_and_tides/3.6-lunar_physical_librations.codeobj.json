@@ -135,22 +135,6 @@
    "name": "from_matrix"
   }
  ],
- "Rotation.from_quat": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "builtins",
-   "module_short": "builtins",
-   "name": "function"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "scipy.spatial.transform.Rotation",
-   "module_short": "scipy.spatial.transform.Rotation",
-   "name": "from_quat"
-  }
- ],
  "Rotation.from_rotvec": [
   {
    "is_class": false,

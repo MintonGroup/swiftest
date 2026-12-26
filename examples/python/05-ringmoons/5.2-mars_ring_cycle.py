@@ -24,7 +24,6 @@ import astropy.units as u
 import awkward as ak
 import matplotlib.pyplot as plt
 import numpy as np
-from matplotlib.animation import FuncAnimation
 
 import swiftest
 
@@ -86,14 +85,10 @@ sim.run(tstop=1.0e8, dt=100.0, tstep_out=2.5e5)
 # ring particles are left out of the plots. Masses are given in units of the mass of Phobos.
 m_phobos = (1.0659e16 * u.kg).to_value(mars_mass)
 frames = sim.frames
-ring = sim.ring
 time = (ak.to_numpy(frames.time) * u.yr).to_value(u.Myr)
 seeds = frames.seed[frames.seed.mass > 1e-6 * m_phobos]
 
-r_bin = ring.r.values
-sigma = ring.sigma.values
-sigma_si = (sigma * mars_mass / mars_radius**2).to_value(u.kg / u.m**2)
-ring_mass = np.sum(2 * np.pi * r_bin * np.gradient(r_bin, axis=1) * sigma, axis=1)
+ring_mass = swiftest.visualize.ring_mass(sim)  # in the simulation's mass unit
 moon_mass = ak.to_numpy(ak.sum(seeds.mass, axis=1))
 largest = ak.to_numpy(ak.fill_none(ak.max(seeds.mass, axis=1), 0.0))  # zero in frames without moons
 lost = time[1:][np.diff(largest) < -0.5 * largest[:-1]]
@@ -136,29 +131,15 @@ for ax in (ax_mass, ax_orbit):
 # %%
 # The cycle in motion
 # -------------------
-# The surface density of the ring and the moons above it, each frame 250,000 years apart. A moon's dot has an area
-# proportional to its mass.
-fig_anim, ax = plt.subplots(figsize=(8, 4.5), layout="constrained")
-(profile,) = ax.semilogy(r_bin[0], sigma_si[0], color="#c1440e", lw=2)
-moons = ax.scatter([], [], s=[], color="#257de0", edgecolor="#142a43", zorder=3)
-label = ax.text(0.98, 0.5, "", transform=ax.transAxes, ha="right", va="center", fontsize=12)
-for name, radius in limits.items():
-    ax.axvline(radius, color="0.4", ls="--", lw=1)
-    ax.text(radius, 2e7, name.replace(" ", "\n", 1), ha="center", va="bottom", color="0.3", fontsize=8)
-ax.set(xlabel="Distance from Mars (Mars radii)", ylabel="Surface density (kg/m²)", xlim=(1, 6.6), ylim=(1e-1, 1e9))
-moon_height = 3e6  # where the moons are drawn, above the ring
-seed_a = [ak.to_numpy(a) for a in seeds.a]
-seed_mass = [ak.to_numpy(m) / m_phobos for m in seeds.mass]
-
-
-def draw(k):
-    profile.set_data(r_bin[k], np.maximum(sigma_si[k], 1e-3))
-    moons.set_offsets(np.column_stack([seed_a[k], np.full_like(seed_a[k], moon_height)]))
-    moons.set_sizes(np.clip(20 * seed_mass[k], 2, 400))
-    label.set_text(f"{time[k]:5.1f} Myr")
-    return profile, moons, label
-
-
-animation = FuncAnimation(fig_anim, draw, frames=len(time), interval=50, blit=True)
+# :func:`swiftest.visualize.ring_animation` draws the surface density of the ring and the moons above it, each frame
+# 250,000 years apart. A moon's dot has an area proportional to its mass.
+animation = swiftest.visualize.ring_animation(
+    sim,
+    markers=limits,
+    seed_min_mass=1e-6 * m_phobos,
+    xlim=(1, 6.6),
+    ylim=(1e-1, 1e9),
+    time_unit=u.Myr,
+)
 plt.show()
 workdir.cleanup()

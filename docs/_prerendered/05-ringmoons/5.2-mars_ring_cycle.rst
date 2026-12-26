@@ -31,13 +31,12 @@ This example follows the start of that cycle with the ``ringmoons`` add-on, usin
 Minton: 0.25 m particles of density 1500 kg/m³, with a surface density falling as :math:`r^{-8}` from
 :math:`1.05 \times 10^7` kg/m² at Mars's surface. The ring extends to the fluid Roche limit, the default of
 :meth:`~swiftest.Simulation.add_ring`, rather than to the orbit of Deimos. Satellites are tracked as *seeds*, which
-move only in semimajor axis and mass. The full setup, which follows the cycle for 300 Myr, is in
-``examples/standalone/Ringmoons/Hesselbrock_and_Minton_2017_Mars_Ring_Cycle``.
+move only in semimajor axis and mass.
 
 .. [#hm2017] Hesselbrock, A. J. & Minton, D. A. (2017). An ongoing satellite-ring cycle of Mars and the origins of
    Phobos and Deimos. Nature Geoscience 10, 266-269. `doi:10.1038/ngeo2916 <https://doi.org/10.1038/ngeo2916>`_
 
-.. GENERATED FROM PYTHON SOURCE LINES 21-32
+.. GENERATED FROM PYTHON SOURCE LINES 20-30
 
 .. code-block:: Python
 
@@ -48,7 +47,6 @@ move only in semimajor axis and mass. The full setup, which follows the cycle fo
     import awkward as ak
     import matplotlib.pyplot as plt
     import numpy as np
-    from matplotlib.animation import FuncAnimation
 
     import swiftest
 
@@ -59,7 +57,7 @@ move only in semimajor axis and mass. The full setup, which follows the cycle fo
 
 
 
-.. GENERATED FROM PYTHON SOURCE LINES 33-38
+.. GENERATED FROM PYTHON SOURCE LINES 31-36
 
 Mars and its ring
 -----------------
@@ -67,7 +65,7 @@ Mars's mass and radius, defined as astropy units, are the units of mass and dist
 radii. Mars comes from the catalogue with its spin axis along :math:`z`, and the tidal Love number and quality factor
 of Hesselbrock & Minton.
 
-.. GENERATED FROM PYTHON SOURCE LINES 38-67
+.. GENERATED FROM PYTHON SOURCE LINES 36-65
 
 .. code-block:: Python
 
@@ -113,12 +111,12 @@ of Hesselbrock & Minton.
 
 
 
-.. GENERATED FROM PYTHON SOURCE LINES 68-70
+.. GENERATED FROM PYTHON SOURCE LINES 66-68
 
 The three radii that govern the cycle: the rigid and fluid Roche limits, which depend on the density of Mars
 relative to that of the ring particles, and synchronous orbit, where a moon's orbital period equals Mars's day.
 
-.. GENERATED FROM PYTHON SOURCE LINES 70-77
+.. GENERATED FROM PYTHON SOURCE LINES 68-75
 
 .. code-block:: Python
 
@@ -142,14 +140,14 @@ relative to that of the ring particles, and synchronous orbit, where a moon's or
 
 
 
-.. GENERATED FROM PYTHON SOURCE LINES 78-82
+.. GENERATED FROM PYTHON SOURCE LINES 76-80
 
 The first 100 Myr
 -----------------
 A step of 100 years, as in the original setup; the ring and seeds take their own substeps within it. The run takes
 about a minute.
 
-.. GENERATED FROM PYTHON SOURCE LINES 82-84
+.. GENERATED FROM PYTHON SOURCE LINES 80-82
 
 .. code-block:: Python
 
@@ -162,26 +160,22 @@ about a minute.
 
 
 
-.. GENERATED FROM PYTHON SOURCE LINES 85-88
+.. GENERATED FROM PYTHON SOURCE LINES 83-86
 
 Satellites are in ``sim.frames.seed``, a ragged record per frame of each seed's semimajor axis and mass, and the ring
 is in ``sim.ring``, with the radius and surface density of each bin at each frame. Seeds that hold no more than a few
 ring particles are left out of the plots. Masses are given in units of the mass of Phobos.
 
-.. GENERATED FROM PYTHON SOURCE LINES 88-105
+.. GENERATED FROM PYTHON SOURCE LINES 86-99
 
 .. code-block:: Python
 
     m_phobos = (1.0659e16 * u.kg).to_value(mars_mass)
     frames = sim.frames
-    ring = sim.ring
     time = (ak.to_numpy(frames.time) * u.yr).to_value(u.Myr)
     seeds = frames.seed[frames.seed.mass > 1e-6 * m_phobos]
 
-    r_bin = ring.r.values
-    sigma = ring.sigma.values
-    sigma_si = (sigma * mars_mass / mars_radius**2).to_value(u.kg / u.m**2)
-    ring_mass = np.sum(2 * np.pi * r_bin * np.gradient(r_bin, axis=1) * sigma, axis=1)
+    ring_mass = swiftest.visualize.ring_mass(sim)  # in the simulation's mass unit
     moon_mass = ak.to_numpy(ak.sum(seeds.mass, axis=1))
     largest = ak.to_numpy(ak.fill_none(ak.max(seeds.mass, axis=1), 0.0))  # zero in frames without moons
     lost = time[1:][np.diff(largest) < -0.5 * largest[:-1]]
@@ -204,7 +198,7 @@ ring particles are left out of the plots. Masses are given in units of the mass 
 
 
 
-.. GENERATED FROM PYTHON SOURCE LINES 106-111
+.. GENERATED FROM PYTHON SOURCE LINES 100-105
 
 Two cycles
 ----------
@@ -212,7 +206,7 @@ The ring loses most of its mass to Mars in the first few million years, while th
 and move out. Tides then pull them back in, and when the largest crosses the rigid Roche limit it becomes a new
 ring. The ring that a moon leaves behind spreads again and builds a smaller generation of moons.
 
-.. GENERATED FROM PYTHON SOURCE LINES 111-137
+.. GENERATED FROM PYTHON SOURCE LINES 105-131
 
 .. code-block:: Python
 
@@ -254,39 +248,25 @@ ring. The ring that a moon leaves behind spreads again and builds a smaller gene
 
 
 
-.. GENERATED FROM PYTHON SOURCE LINES 138-142
+.. GENERATED FROM PYTHON SOURCE LINES 132-136
 
 The cycle in motion
 -------------------
-The surface density of the ring and the moons above it, each frame 250,000 years apart. A moon's dot has an area
-proportional to its mass.
+:func:`swiftest.visualize.ring_animation` draws the surface density of the ring and the moons above it, each frame
+250,000 years apart. A moon's dot has an area proportional to its mass.
 
-.. GENERATED FROM PYTHON SOURCE LINES 142-166
+.. GENERATED FROM PYTHON SOURCE LINES 136-146
 
 .. code-block:: Python
 
-    fig_anim, ax = plt.subplots(figsize=(8, 4.5), layout="constrained")
-    (profile,) = ax.semilogy(r_bin[0], sigma_si[0], color="#c1440e", lw=2)
-    moons = ax.scatter([], [], s=[], color="#257de0", edgecolor="#142a43", zorder=3)
-    label = ax.text(0.98, 0.5, "", transform=ax.transAxes, ha="right", va="center", fontsize=12)
-    for name, radius in limits.items():
-        ax.axvline(radius, color="0.4", ls="--", lw=1)
-        ax.text(radius, 2e7, name.replace(" ", "\n", 1), ha="center", va="bottom", color="0.3", fontsize=8)
-    ax.set(xlabel="Distance from Mars (Mars radii)", ylabel="Surface density (kg/m²)", xlim=(1, 6.6), ylim=(1e-1, 1e9))
-    moon_height = 3e6  # where the moons are drawn, above the ring
-    seed_a = [ak.to_numpy(a) for a in seeds.a]
-    seed_mass = [ak.to_numpy(m) / m_phobos for m in seeds.mass]
-
-
-    def draw(k):
-        profile.set_data(r_bin[k], np.maximum(sigma_si[k], 1e-3))
-        moons.set_offsets(np.column_stack([seed_a[k], np.full_like(seed_a[k], moon_height)]))
-        moons.set_sizes(np.clip(20 * seed_mass[k], 2, 400))
-        label.set_text(f"{time[k]:5.1f} Myr")
-        return profile, moons, label
-
-
-    animation = FuncAnimation(fig_anim, draw, frames=len(time), interval=50, blit=True)
+    animation = swiftest.visualize.ring_animation(
+        sim,
+        markers=limits,
+        seed_min_mass=1e-6 * m_phobos,
+        xlim=(1, 6.6),
+        ylim=(1e-1, 1e9),
+        time_unit=u.Myr,
+    )
     plt.show()
     workdir.cleanup()
 
@@ -307,7 +287,7 @@ proportional to its mass.
 
 .. rst-class:: sphx-glr-timing
 
-   **Total running time of the script:** (1 minutes 53.507 seconds)
+   **Total running time of the script:** (1 minutes 54.410 seconds)
 
 
 .. _sphx_glr_download_auto_examples_05-ringmoons_5.2-mars_ring_cycle.py:

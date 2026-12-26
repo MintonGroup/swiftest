@@ -1,55 +1,4 @@
 {
- "FuncAnimation": [
-  {
-   "is_class": true,
-   "is_explicit": false,
-   "module": "matplotlib.animation",
-   "module_short": "matplotlib.animation",
-   "name": "FuncAnimation"
-  },
-  {
-   "is_class": true,
-   "is_explicit": false,
-   "module": "matplotlib",
-   "module_short": "matplotlib",
-   "name": "FuncAnimation"
-  },
-  {
-   "is_class": true,
-   "is_explicit": false,
-   "module": "matplotlib.animation",
-   "module_short": "matplotlib.animation",
-   "name": "TimedAnimation"
-  },
-  {
-   "is_class": true,
-   "is_explicit": false,
-   "module": "matplotlib",
-   "module_short": "matplotlib",
-   "name": "TimedAnimation"
-  },
-  {
-   "is_class": true,
-   "is_explicit": false,
-   "module": "matplotlib.animation",
-   "module_short": "matplotlib.animation",
-   "name": "Animation"
-  },
-  {
-   "is_class": true,
-   "is_explicit": false,
-   "module": "matplotlib",
-   "module_short": "matplotlib",
-   "name": "Animation"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "matplotlib.animation",
-   "module_short": "matplotlib.animation",
-   "name": "FuncAnimation"
-  }
- ],
  "ak.fill_none": [
   {
    "is_class": false,
@@ -185,238 +134,6 @@
    "name": "Axes"
   }
  ],
- "ax.axvline": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "matplotlib.axes._axes",
-   "module_short": "matplotlib.axes",
-   "name": "Axes.axvline"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "matplotlib.axes",
-   "module_short": "matplotlib.axes",
-   "name": "Axes.axvline"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "matplotlib",
-   "module_short": "matplotlib",
-   "name": "Axes.axvline"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "matplotlib.axes._base",
-   "module_short": "matplotlib.axes._base",
-   "name": "_AxesBase.axvline"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "matplotlib.axes",
-   "module_short": "matplotlib.axes",
-   "name": "_AxesBase.axvline"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "matplotlib",
-   "module_short": "matplotlib",
-   "name": "_AxesBase.axvline"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "matplotlib.artist",
-   "module_short": "matplotlib.artist",
-   "name": "Artist.axvline"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "matplotlib",
-   "module_short": "matplotlib",
-   "name": "Artist.axvline"
-  }
- ],
- "ax.scatter": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "matplotlib.axes._axes",
-   "module_short": "matplotlib.axes",
-   "name": "Axes.scatter"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "matplotlib.axes",
-   "module_short": "matplotlib.axes",
-   "name": "Axes.scatter"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "matplotlib",
-   "module_short": "matplotlib",
-   "name": "Axes.scatter"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "matplotlib.axes._base",
-   "module_short": "matplotlib.axes._base",
-   "name": "_AxesBase.scatter"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "matplotlib.axes",
-   "module_short": "matplotlib.axes",
-   "name": "_AxesBase.scatter"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "matplotlib",
-   "module_short": "matplotlib",
-   "name": "_AxesBase.scatter"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "matplotlib.artist",
-   "module_short": "matplotlib.artist",
-   "name": "Artist.scatter"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "matplotlib",
-   "module_short": "matplotlib",
-   "name": "Artist.scatter"
-  }
- ],
- "ax.semilogy": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "matplotlib.axes._axes",
-   "module_short": "matplotlib.axes",
-   "name": "Axes.semilogy"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "matplotlib.axes",
-   "module_short": "matplotlib.axes",
-   "name": "Axes.semilogy"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "matplotlib",
-   "module_short": "matplotlib",
-   "name": "Axes.semilogy"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "matplotlib.axes._base",
-   "module_short": "matplotlib.axes._base",
-   "name": "_AxesBase.semilogy"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "matplotlib.axes",
-   "module_short": "matplotlib.axes",
-   "name": "_AxesBase.semilogy"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "matplotlib",
-   "module_short": "matplotlib",
-   "name": "_AxesBase.semilogy"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "matplotlib.artist",
-   "module_short": "matplotlib.artist",
-   "name": "Artist.semilogy"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "matplotlib",
-   "module_short": "matplotlib",
-   "name": "Artist.semilogy"
-  }
- ],
- "ax.set": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "matplotlib.axes._axes",
-   "module_short": "matplotlib.axes",
-   "name": "Axes.set"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "matplotlib.axes",
-   "module_short": "matplotlib.axes",
-   "name": "Axes.set"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "matplotlib",
-   "module_short": "matplotlib",
-   "name": "Axes.set"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "matplotlib.axes._base",
-   "module_short": "matplotlib.axes._base",
-   "name": "_AxesBase.set"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "matplotlib.axes",
-   "module_short": "matplotlib.axes",
-   "name": "_AxesBase.set"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "matplotlib",
-   "module_short": "matplotlib",
-   "name": "_AxesBase.set"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "matplotlib.artist",
-   "module_short": "matplotlib.artist",
-   "name": "Artist.set"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "matplotlib",
-   "module_short": "matplotlib",
-   "name": "Artist.set"
-  }
- ],
  "ax.spines": [
   {
    "is_class": false,
@@ -431,80 +148,6 @@
    "module": "matplotlib",
    "module_short": "matplotlib",
    "name": "Spines"
-  }
- ],
- "ax.text": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "matplotlib.axes._axes",
-   "module_short": "matplotlib.axes",
-   "name": "Axes.text"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "matplotlib.axes",
-   "module_short": "matplotlib.axes",
-   "name": "Axes.text"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "matplotlib",
-   "module_short": "matplotlib",
-   "name": "Axes.text"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "matplotlib.axes._base",
-   "module_short": "matplotlib.axes._base",
-   "name": "_AxesBase.text"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "matplotlib.axes",
-   "module_short": "matplotlib.axes",
-   "name": "_AxesBase.text"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "matplotlib",
-   "module_short": "matplotlib",
-   "name": "_AxesBase.text"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "matplotlib.artist",
-   "module_short": "matplotlib.artist",
-   "name": "Artist.text"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "matplotlib",
-   "module_short": "matplotlib",
-   "name": "Artist.text"
-  }
- ],
- "ax.transAxes": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "matplotlib.transforms",
-   "module_short": "matplotlib.transforms",
-   "name": "BboxTransformTo"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "matplotlib",
-   "module_short": "matplotlib",
-   "name": "BboxTransformTo"
   }
  ],
  "ax_mass": [
@@ -1033,15 +676,6 @@
    "name": "PathCollection"
   }
  ],
- "draw": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "builtins",
-   "module_short": "builtins",
-   "name": "function"
-  }
- ],
  "fig": [
   {
    "is_class": false,
@@ -1100,22 +734,6 @@
    "module": "matplotlib",
    "module_short": "matplotlib",
    "name": "Artist.colorbar"
-  }
- ],
- "fig_anim": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "matplotlib.figure",
-   "module_short": "matplotlib.figure",
-   "name": "Figure"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "matplotlib",
-   "module_short": "matplotlib",
-   "name": "Figure"
   }
  ],
  "fluid_roche": [
@@ -1189,52 +807,6 @@
    "module": "awkward",
    "module_short": "awkward",
    "name": "Array"
-  }
- ],
- "label": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "matplotlib.text",
-   "module_short": "matplotlib.text",
-   "name": "Text"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "matplotlib",
-   "module_short": "matplotlib",
-   "name": "Text"
-  }
- ],
- "label.set_text": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "matplotlib.text",
-   "module_short": "matplotlib.text",
-   "name": "Text.set_text"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "matplotlib",
-   "module_short": "matplotlib",
-   "name": "Text.set_text"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "matplotlib.artist",
-   "module_short": "matplotlib.artist",
-   "name": "Artist.set_text"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "matplotlib",
-   "module_short": "matplotlib",
-   "name": "Artist.set_text"
   }
  ],
  "largest": [
@@ -1346,15 +918,6 @@
    "name": "Unit"
   }
  ],
- "moon_height": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "builtins",
-   "module_short": "builtins",
-   "name": "float"
-  }
- ],
  "moon_mass": [
   {
    "is_class": false,
@@ -1364,222 +927,6 @@
    "name": "ndarray"
   }
  ],
- "moons": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "matplotlib.collections",
-   "module_short": "matplotlib.collections",
-   "name": "PathCollection"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "matplotlib",
-   "module_short": "matplotlib",
-   "name": "PathCollection"
-  }
- ],
- "moons.set_offsets": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "matplotlib.collections",
-   "module_short": "matplotlib.collections",
-   "name": "PathCollection.set_offsets"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "matplotlib",
-   "module_short": "matplotlib",
-   "name": "PathCollection.set_offsets"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "matplotlib.collections",
-   "module_short": "matplotlib.collections",
-   "name": "_CollectionWithSizes.set_offsets"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "matplotlib",
-   "module_short": "matplotlib",
-   "name": "_CollectionWithSizes.set_offsets"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "matplotlib.collections",
-   "module_short": "matplotlib.collections",
-   "name": "Collection.set_offsets"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "matplotlib",
-   "module_short": "matplotlib",
-   "name": "Collection.set_offsets"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "matplotlib.colorizer",
-   "module_short": "matplotlib.colorizer",
-   "name": "ColorizingArtist.set_offsets"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "matplotlib",
-   "module_short": "matplotlib",
-   "name": "ColorizingArtist.set_offsets"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "matplotlib.colorizer",
-   "module_short": "matplotlib.colorizer",
-   "name": "_ScalarMappable.set_offsets"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "matplotlib",
-   "module_short": "matplotlib",
-   "name": "_ScalarMappable.set_offsets"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "matplotlib.artist",
-   "module_short": "matplotlib.artist",
-   "name": "Artist.set_offsets"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "matplotlib",
-   "module_short": "matplotlib",
-   "name": "Artist.set_offsets"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "matplotlib.colorizer",
-   "module_short": "matplotlib.colorizer",
-   "name": "_ColorizerInterface.set_offsets"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "matplotlib",
-   "module_short": "matplotlib",
-   "name": "_ColorizerInterface.set_offsets"
-  }
- ],
- "moons.set_sizes": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "matplotlib.collections",
-   "module_short": "matplotlib.collections",
-   "name": "PathCollection.set_sizes"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "matplotlib",
-   "module_short": "matplotlib",
-   "name": "PathCollection.set_sizes"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "matplotlib.collections",
-   "module_short": "matplotlib.collections",
-   "name": "_CollectionWithSizes.set_sizes"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "matplotlib",
-   "module_short": "matplotlib",
-   "name": "_CollectionWithSizes.set_sizes"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "matplotlib.collections",
-   "module_short": "matplotlib.collections",
-   "name": "Collection.set_sizes"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "matplotlib",
-   "module_short": "matplotlib",
-   "name": "Collection.set_sizes"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "matplotlib.colorizer",
-   "module_short": "matplotlib.colorizer",
-   "name": "ColorizingArtist.set_sizes"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "matplotlib",
-   "module_short": "matplotlib",
-   "name": "ColorizingArtist.set_sizes"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "matplotlib.colorizer",
-   "module_short": "matplotlib.colorizer",
-   "name": "_ScalarMappable.set_sizes"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "matplotlib",
-   "module_short": "matplotlib",
-   "name": "_ScalarMappable.set_sizes"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "matplotlib.artist",
-   "module_short": "matplotlib.artist",
-   "name": "Artist.set_sizes"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "matplotlib",
-   "module_short": "matplotlib",
-   "name": "Artist.set_sizes"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "matplotlib.colorizer",
-   "module_short": "matplotlib.colorizer",
-   "name": "_ColorizerInterface.set_sizes"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "matplotlib",
-   "module_short": "matplotlib",
-   "name": "_ColorizerInterface.set_sizes"
-  }
- ],
  "name": [
   {
    "is_class": false,
@@ -1587,47 +934,6 @@
    "module": "builtins",
    "module_short": "builtins",
    "name": "str"
-  }
- ],
- "name.replace": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "builtins",
-   "module_short": "builtins",
-   "name": "builtin_function_or_method"
-  }
- ],
- "np.clip": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "numpy",
-   "module_short": "numpy",
-   "name": "_ArrayFunctionDispatcher"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "numpy",
-   "module_short": "numpy",
-   "name": "clip"
-  }
- ],
- "np.column_stack": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "numpy",
-   "module_short": "numpy",
-   "name": "_ArrayFunctionDispatcher"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "numpy",
-   "module_short": "numpy",
-   "name": "column_stack"
   }
  ],
  "np.deg2rad": [
@@ -1662,38 +968,6 @@
    "name": "diff"
   }
  ],
- "np.full_like": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "numpy",
-   "module_short": "numpy",
-   "name": "_ArrayFunctionDispatcher"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "numpy",
-   "module_short": "numpy",
-   "name": "full_like"
-  }
- ],
- "np.gradient": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "numpy",
-   "module_short": "numpy",
-   "name": "_ArrayFunctionDispatcher"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "numpy",
-   "module_short": "numpy",
-   "name": "gradient"
-  }
- ],
  "np.linalg.norm": [
   {
    "is_class": false,
@@ -1724,22 +998,6 @@
    "module": "numpy",
    "module_short": "numpy",
    "name": "log10"
-  }
- ],
- "np.maximum": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "numpy",
-   "module_short": "numpy",
-   "name": "ufunc"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "numpy",
-   "module_short": "numpy",
-   "name": "maximum"
   }
  ],
  "np.pi": [
@@ -1774,22 +1032,6 @@
    "name": "repeat"
   }
  ],
- "np.sum": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "numpy",
-   "module_short": "numpy",
-   "name": "_ArrayFunctionDispatcher"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "numpy",
-   "module_short": "numpy",
-   "name": "sum"
-  }
- ],
  "plt.show": [
   {
    "is_class": false,
@@ -1820,61 +1062,6 @@
    "module": "matplotlib.pyplot",
    "module_short": "matplotlib.pyplot",
    "name": "subplots"
-  }
- ],
- "profile": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "matplotlib.lines",
-   "module_short": "matplotlib.lines",
-   "name": "Line2D"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "matplotlib",
-   "module_short": "matplotlib",
-   "name": "Line2D"
-  }
- ],
- "profile.set_data": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "matplotlib.lines",
-   "module_short": "matplotlib.lines",
-   "name": "Line2D.set_data"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "matplotlib",
-   "module_short": "matplotlib",
-   "name": "Line2D.set_data"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "matplotlib.artist",
-   "module_short": "matplotlib.artist",
-   "name": "Artist.set_data"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "matplotlib",
-   "module_short": "matplotlib",
-   "name": "Artist.set_data"
-  }
- ],
- "r_bin": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "numpy",
-   "module_short": "numpy",
-   "name": "ndarray"
   }
  ],
  "r_p": [
@@ -1922,516 +1109,6 @@
    "name": "float64"
   }
  ],
- "ring": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "swiftest.data",
-   "module_short": "swiftest",
-   "name": "SwiftestDataset"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "swiftest",
-   "module_short": "swiftest",
-   "name": "SwiftestDataset"
-  }
- ],
- "ring.r.values": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "swiftest.data",
-   "module_short": "swiftest",
-   "name": "SwiftestDataArray.values"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "swiftest",
-   "module_short": "swiftest",
-   "name": "SwiftestDataArray.values"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "xarray.core.dataarray",
-   "module_short": "xarray.core.dataarray",
-   "name": "DataArray.values"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "xarray.core",
-   "module_short": "xarray.core",
-   "name": "DataArray.values"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "xarray",
-   "module_short": "xarray",
-   "name": "DataArray.values"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "xarray.core.common",
-   "module_short": "xarray.core.common",
-   "name": "AbstractArray.values"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "xarray.core",
-   "module_short": "xarray.core",
-   "name": "AbstractArray.values"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "xarray",
-   "module_short": "xarray",
-   "name": "AbstractArray.values"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "xarray.core.common",
-   "module_short": "xarray.core.common",
-   "name": "DataWithCoords.values"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "xarray.core",
-   "module_short": "xarray.core",
-   "name": "DataWithCoords.values"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "xarray",
-   "module_short": "xarray",
-   "name": "DataWithCoords.values"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "xarray.computation.arithmetic",
-   "module_short": "xarray.computation.arithmetic",
-   "name": "DataArrayArithmetic.values"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "xarray.computation",
-   "module_short": "xarray.computation",
-   "name": "DataArrayArithmetic.values"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "xarray",
-   "module_short": "xarray",
-   "name": "DataArrayArithmetic.values"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "xarray.core._aggregations",
-   "module_short": "xarray.core._aggregations",
-   "name": "DataArrayAggregations.values"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "xarray.core",
-   "module_short": "xarray.core",
-   "name": "DataArrayAggregations.values"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "xarray",
-   "module_short": "xarray",
-   "name": "DataArrayAggregations.values"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "xarray.accessors",
-   "module_short": "xarray.accessors",
-   "name": "DataArrayExternalAccessorMixin.values"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "xarray",
-   "module_short": "xarray",
-   "name": "DataArrayExternalAccessorMixin.values"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "typing",
-   "module_short": "typing",
-   "name": "Generic.values"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "xarray.core.common",
-   "module_short": "xarray.core.common",
-   "name": "AttrAccessMixin.values"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "xarray.core",
-   "module_short": "xarray.core",
-   "name": "AttrAccessMixin.values"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "xarray",
-   "module_short": "xarray",
-   "name": "AttrAccessMixin.values"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "xarray.core.common",
-   "module_short": "xarray.core.common",
-   "name": "ImplementsArrayReduce.values"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "xarray.core",
-   "module_short": "xarray.core",
-   "name": "ImplementsArrayReduce.values"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "xarray",
-   "module_short": "xarray",
-   "name": "ImplementsArrayReduce.values"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "xarray.computation.ops",
-   "module_short": "xarray.computation.ops",
-   "name": "IncludeNumpySameMethods.values"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "xarray.computation",
-   "module_short": "xarray.computation",
-   "name": "IncludeNumpySameMethods.values"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "xarray",
-   "module_short": "xarray",
-   "name": "IncludeNumpySameMethods.values"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "xarray.computation.arithmetic",
-   "module_short": "xarray.computation.arithmetic",
-   "name": "SupportsArithmetic.values"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "xarray.computation",
-   "module_short": "xarray.computation",
-   "name": "SupportsArithmetic.values"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "xarray",
-   "module_short": "xarray",
-   "name": "SupportsArithmetic.values"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "xarray.core._typed_ops",
-   "module_short": "xarray.core._typed_ops",
-   "name": "DataArrayOpsMixin.values"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "xarray.core",
-   "module_short": "xarray.core",
-   "name": "DataArrayOpsMixin.values"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "xarray",
-   "module_short": "xarray",
-   "name": "DataArrayOpsMixin.values"
-  }
- ],
- "ring.sigma.values": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "swiftest.data",
-   "module_short": "swiftest",
-   "name": "SwiftestDataArray.values"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "swiftest",
-   "module_short": "swiftest",
-   "name": "SwiftestDataArray.values"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "xarray.core.dataarray",
-   "module_short": "xarray.core.dataarray",
-   "name": "DataArray.values"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "xarray.core",
-   "module_short": "xarray.core",
-   "name": "DataArray.values"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "xarray",
-   "module_short": "xarray",
-   "name": "DataArray.values"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "xarray.core.common",
-   "module_short": "xarray.core.common",
-   "name": "AbstractArray.values"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "xarray.core",
-   "module_short": "xarray.core",
-   "name": "AbstractArray.values"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "xarray",
-   "module_short": "xarray",
-   "name": "AbstractArray.values"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "xarray.core.common",
-   "module_short": "xarray.core.common",
-   "name": "DataWithCoords.values"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "xarray.core",
-   "module_short": "xarray.core",
-   "name": "DataWithCoords.values"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "xarray",
-   "module_short": "xarray",
-   "name": "DataWithCoords.values"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "xarray.computation.arithmetic",
-   "module_short": "xarray.computation.arithmetic",
-   "name": "DataArrayArithmetic.values"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "xarray.computation",
-   "module_short": "xarray.computation",
-   "name": "DataArrayArithmetic.values"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "xarray",
-   "module_short": "xarray",
-   "name": "DataArrayArithmetic.values"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "xarray.core._aggregations",
-   "module_short": "xarray.core._aggregations",
-   "name": "DataArrayAggregations.values"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "xarray.core",
-   "module_short": "xarray.core",
-   "name": "DataArrayAggregations.values"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "xarray",
-   "module_short": "xarray",
-   "name": "DataArrayAggregations.values"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "xarray.accessors",
-   "module_short": "xarray.accessors",
-   "name": "DataArrayExternalAccessorMixin.values"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "xarray",
-   "module_short": "xarray",
-   "name": "DataArrayExternalAccessorMixin.values"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "typing",
-   "module_short": "typing",
-   "name": "Generic.values"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "xarray.core.common",
-   "module_short": "xarray.core.common",
-   "name": "AttrAccessMixin.values"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "xarray.core",
-   "module_short": "xarray.core",
-   "name": "AttrAccessMixin.values"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "xarray",
-   "module_short": "xarray",
-   "name": "AttrAccessMixin.values"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "xarray.core.common",
-   "module_short": "xarray.core.common",
-   "name": "ImplementsArrayReduce.values"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "xarray.core",
-   "module_short": "xarray.core",
-   "name": "ImplementsArrayReduce.values"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "xarray",
-   "module_short": "xarray",
-   "name": "ImplementsArrayReduce.values"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "xarray.computation.ops",
-   "module_short": "xarray.computation.ops",
-   "name": "IncludeNumpySameMethods.values"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "xarray.computation",
-   "module_short": "xarray.computation",
-   "name": "IncludeNumpySameMethods.values"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "xarray",
-   "module_short": "xarray",
-   "name": "IncludeNumpySameMethods.values"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "xarray.computation.arithmetic",
-   "module_short": "xarray.computation.arithmetic",
-   "name": "SupportsArithmetic.values"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "xarray.computation",
-   "module_short": "xarray.computation",
-   "name": "SupportsArithmetic.values"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "xarray",
-   "module_short": "xarray",
-   "name": "SupportsArithmetic.values"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "xarray.core._typed_ops",
-   "module_short": "xarray.core._typed_ops",
-   "name": "DataArrayOpsMixin.values"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "xarray.core",
-   "module_short": "xarray.core",
-   "name": "DataArrayOpsMixin.values"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "xarray",
-   "module_short": "xarray",
-   "name": "DataArrayOpsMixin.values"
-  }
- ],
  "ring_mass": [
   {
    "is_class": false,
@@ -2439,24 +1116,6 @@
    "module": "numpy",
    "module_short": "numpy",
    "name": "ndarray"
-  }
- ],
- "seed_a": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "builtins",
-   "module_short": "builtins",
-   "name": "list"
-  }
- ],
- "seed_mass": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "builtins",
-   "module_short": "builtins",
-   "name": "list"
   }
  ],
  "seeds": [
@@ -2505,24 +1164,6 @@
    "module": "awkward",
    "module_short": "awkward",
    "name": "Array"
-  }
- ],
- "sigma": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "numpy",
-   "module_short": "numpy",
-   "name": "ndarray"
-  }
- ],
- "sigma_si": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "numpy",
-   "module_short": "numpy",
-   "name": "ndarray"
   }
  ],
  "sim": [
@@ -2637,22 +1278,6 @@
    "name": "Simulation.modify_body"
   }
  ],
- "sim.ring": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "swiftest.simulation",
-   "module_short": "swiftest",
-   "name": "Simulation.ring"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "swiftest",
-   "module_short": "swiftest",
-   "name": "Simulation.ring"
-  }
- ],
  "sim.run": [
   {
    "is_class": false,
@@ -2724,6 +1349,45 @@
    "module": "swiftest",
    "module_short": "swiftest",
    "name": "get_solar_system_body"
+  }
+ ],
+ "swiftest.visualize.ring_animation": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "builtins",
+   "module_short": "builtins",
+   "name": "function"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "swiftest.visualize",
+   "module_short": "swiftest.visualize",
+   "name": "ring_animation"
+  },
+  {
+   "is_class": false,
+   "is_explicit": true,
+   "module": "swiftest.visualize",
+   "module_short": "swiftest.visualize",
+   "name": "ring_animation"
+  }
+ ],
+ "swiftest.visualize.ring_mass": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "builtins",
+   "module_short": "builtins",
+   "name": "function"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "swiftest.visualize",
+   "module_short": "swiftest.visualize",
+   "name": "ring_mass"
   }
  ],
  "synchronous": [

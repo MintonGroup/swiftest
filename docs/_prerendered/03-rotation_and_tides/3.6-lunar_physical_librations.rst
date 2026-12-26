@@ -266,7 +266,7 @@ inclination :math:`i` to the ecliptic. Peale's (1969) condition for the Cassini 
 The Moon starts with its spin axis there, spinning at the mean motion, with its long axis toward the mean direction of
 the Earth: the instantaneous direction turned about the orbit normal by the equation of center.
 
-.. GENERATED FROM PYTHON SOURCE LINES 181-266
+.. GENERATED FROM PYTHON SOURCE LINES 181-265
 
 .. code-block:: Python
 
@@ -292,10 +292,9 @@ the Earth: the instantaneous direction turned about the orbit normal by the equa
         sim.add_body(name="Earth", mass=M_earth, radius=const.R_earth.to_value(u.km), rh=[0.0, 0.0, 0.0], vh=[0.0, 0.0, 0.0])
         kw = {}
         if att is not None:
-            q = Rotation.from_matrix(att).as_quat()
             kw = {
                 "rot": np.degrees(rate) * att[:, 2],
-                "attitude": [q[3], q[0], q[1], q[2]],
+                "attitude": Rotation.from_matrix(att),
                 "Ip": [C_moon] * 3,
                 "c_lm": c_lm,
                 "k2_elastic": k_E,
@@ -369,7 +368,7 @@ the Earth: the instantaneous direction turned about the orbit normal by the equa
 
 
 
-.. GENERATED FROM PYTHON SOURCE LINES 267-283
+.. GENERATED FROM PYTHON SOURCE LINES 266-282
 
 The Librations in Longitude
 ---------------------------
@@ -388,7 +387,7 @@ run starts with it taken out: the Moon is turned back by it about its spin axis 
 period of the free libration is measured in the first run, where the free libration is large, and the second fit
 keeps it.
 
-.. GENERATED FROM PYTHON SOURCE LINES 283-348
+.. GENERATED FROM PYTHON SOURCE LINES 282-346
 
 .. code-block:: Python
 
@@ -401,8 +400,7 @@ keeps it.
     def librations(data, o, P=None):
         """The libration in longitude and its fit: free period (fitted unless P is given), free and forced parts."""
         t = o["t"]
-        q = data.sel(name="Moon").attitude.values
-        R = Rotation.from_quat(np.column_stack([q[:, 1], q[:, 2], q[:, 3], q[:, 0]]))
+        R = data.sel(name="Moon").attitude.swiftest.rotation()
         eul = R.as_euler("ZXZ")
         tau = np.unwrap(eul[:, 0] + eul[:, 2]) - np.polyval(o["lam_fit"], t) - np.pi
         tau -= 2 * np.pi * np.round(tau.mean() / (2 * np.pi))
@@ -485,7 +483,7 @@ keeps it.
 
 
 
-.. GENERATED FROM PYTHON SOURCE LINES 349-354
+.. GENERATED FROM PYTHON SOURCE LINES 347-352
 
 The figure shows the libration over the first four years, with the free libration taken out, and Eckhardt's three
 largest terms. The annual term, from the Sun's pull on the figure as the Earth-Moon pair goes round the Sun, has an
@@ -493,7 +491,7 @@ amplitude of 90 arcseconds; the anomalistic monthly term, from the Earth's pull 
 orbit, has 17. The terms in :math:`2l - 2F`, :math:`2l - 2D` and :math:`l - 2D`, which Eckhardt's three largest
 leave out, make up most of the difference between the curves. The bars compare the amplitudes of the fitted terms with Eckhardt's.
 
-.. GENERATED FROM PYTHON SOURCE LINES 354-383
+.. GENERATED FROM PYTHON SOURCE LINES 352-381
 
 .. code-block:: Python
 
@@ -538,7 +536,7 @@ leave out, make up most of the difference between the curves. The bars compare t
 
 
 
-.. GENERATED FROM PYTHON SOURCE LINES 384-392
+.. GENERATED FROM PYTHON SOURCE LINES 382-390
 
 The Cassini State and the Core
 ------------------------------
@@ -549,7 +547,7 @@ stay in one plane (Cassini's third law). The fluid core is coupled to the mantle
 that its spin cannot follow the mantle's precession: its axis stays close to the ecliptic pole, and the mantle turns
 about the core at an angle equal to the mantle's tilt.
 
-.. GENERATED FROM PYTHON SOURCE LINES 392-427
+.. GENERATED FROM PYTHON SOURCE LINES 390-425
 
 .. code-block:: Python
 
@@ -609,7 +607,7 @@ about the core at an angle equal to the mantle's tilt.
 
 .. rst-class:: sphx-glr-timing
 
-   **Total running time of the script:** (0 minutes 3.204 seconds)
+   **Total running time of the script:** (0 minutes 3.130 seconds)
 
 
 .. _sphx_glr_download_auto_examples_03-rotation_and_tides_3.6-lunar_physical_librations.py:

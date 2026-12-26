@@ -30,14 +30,13 @@ this way from an ancient ring, which is why it is the innermost of the major moo
 
 This example uses their ring: particles with Miranda's density of 1200 kg/m³, holding :math:`3 \times 10^{20}` kg, with
 a surface density falling as :math:`r^{-3}` from the top of Uranus's atmosphere to the fluid Roche limit (the default
-of :meth:`~swiftest.Simulation.add_ring`). Uranus's tides use :math:`k_2 = 0.104` and :math:`Q = 3000`. The full setup
-is in ``examples/standalone/Ringmoons/Hesselbrock_and_Minton_2019_Origin_of_Miranda``.
+of :meth:`~swiftest.Simulation.add_ring`). Uranus's tides use :math:`k_2 = 0.104` and :math:`Q = 3000`.
 
 .. [#hm2019] Hesselbrock, A. J. & Minton, D. A. (2019). Three dynamical evolution regimes for coupled ring-satellite
    systems and implications for the formation of the Uranian satellite Miranda. The Astronomical Journal 157, 30.
    `doi:10.3847/1538-3881/aaf23a <https://doi.org/10.3847/1538-3881/aaf23a>`_
 
-.. GENERATED FROM PYTHON SOURCE LINES 21-32
+.. GENERATED FROM PYTHON SOURCE LINES 20-30
 
 .. code-block:: Python
 
@@ -48,7 +47,6 @@ is in ``examples/standalone/Ringmoons/Hesselbrock_and_Minton_2019_Origin_of_Mira
     import awkward as ak
     import matplotlib.pyplot as plt
     import numpy as np
-    from matplotlib.animation import FuncAnimation
 
     import swiftest
 
@@ -59,14 +57,14 @@ is in ``examples/standalone/Ringmoons/Hesselbrock_and_Minton_2019_Origin_of_Mira
 
 
 
-.. GENERATED FROM PYTHON SOURCE LINES 33-37
+.. GENERATED FROM PYTHON SOURCE LINES 31-35
 
 Uranus and its ring
 -------------------
 Uranus's mass and radius are the units of mass and distance. The catalogue gives Uranus's spin axis, which
 ``align_to_central_body_rotation`` turns to :math:`z`, so that the ring lies in Uranus's equator.
 
-.. GENERATED FROM PYTHON SOURCE LINES 37-53
+.. GENERATED FROM PYTHON SOURCE LINES 35-51
 
 .. code-block:: Python
 
@@ -99,12 +97,12 @@ Uranus's mass and radius are the units of mass and distance. The catalogue gives
 
 
 
-.. GENERATED FROM PYTHON SOURCE LINES 54-56
+.. GENERATED FROM PYTHON SOURCE LINES 52-54
 
 The rigid and fluid Roche limits depend on the density of Uranus relative to that of the ring particles. Synchronous
 orbit is where a moon's orbital period equals Uranus's day.
 
-.. GENERATED FROM PYTHON SOURCE LINES 56-66
+.. GENERATED FROM PYTHON SOURCE LINES 54-64
 
 .. code-block:: Python
 
@@ -131,12 +129,12 @@ orbit is where a moon's orbital period equals Uranus's day.
 
 
 
-.. GENERATED FROM PYTHON SOURCE LINES 67-69
+.. GENERATED FROM PYTHON SOURCE LINES 65-67
 
 The surface density :math:`\sigma_0 (r / R_U)^{-3}` holds the ring's mass between its inner edge, at 0.99 Uranus
 radii, and the fluid Roche limit.
 
-.. GENERATED FROM PYTHON SOURCE LINES 69-78
+.. GENERATED FROM PYTHON SOURCE LINES 67-76
 
 .. code-block:: Python
 
@@ -156,14 +154,14 @@ radii, and the fluid Roche limit.
 
 
 
-.. GENERATED FROM PYTHON SOURCE LINES 79-83
+.. GENERATED FROM PYTHON SOURCE LINES 77-81
 
 The age of the Solar System
 ---------------------------
 A step of :math:`10^5` years and 256 radial bins, with a frame every million years. The run to 4.5 billion years takes
 about five minutes.
 
-.. GENERATED FROM PYTHON SOURCE LINES 83-85
+.. GENERATED FROM PYTHON SOURCE LINES 81-83
 
 .. code-block:: Python
 
@@ -176,31 +174,24 @@ about five minutes.
 
 
 
-.. GENERATED FROM PYTHON SOURCE LINES 86-87
+.. GENERATED FROM PYTHON SOURCE LINES 84-85
 
 Masses are given in units of the mass of Miranda.
 
-.. GENERATED FROM PYTHON SOURCE LINES 87-105
+.. GENERATED FROM PYTHON SOURCE LINES 85-96
 
 .. code-block:: Python
 
     m_miranda = (6.59e19 * u.kg).to_value(uranus_mass)
     frames = sim.frames
-    ring = sim.ring
     time = (ak.to_numpy(frames.time) * u.yr).to_value(u.Myr)
     seeds = frames.seed[frames.seed.mass > 1e-4 * m_miranda]
 
-    r_bin = ring.r.values
-    sigma = ring.sigma.values
-    sigma_si = (sigma * uranus_mass / uranus_radius**2).to_value(u.kg / u.m**2)
-    ring_mass = np.sum(2 * np.pi * r_bin * np.gradient(r_bin, axis=1) * sigma, axis=1)
+    ring_mass = swiftest.visualize.ring_mass(sim)  # in the simulation's mass unit
     moon_mass = ak.to_numpy(ak.sum(seeds.mass, axis=1))
     final = np.argmax(ak.to_numpy(seeds.mass[-1]))
     print(f"Ring mass: {ring_mass[0] / m_miranda:.2f} Miranda masses at the start, {ring_mass[-1] / m_miranda:.2g} at the end")
-    print(
-        f"Largest moon at 4.5 Gyr: {seeds.mass[-1][final] / m_miranda:.2f} Miranda masses at "
-        f"{seeds.a[-1][final]:.2f} Uranus radii"
-    )
+    print(f"Largest moon at 4.5 Gyr: {seeds.mass[-1][final] / m_miranda:.2f} Miranda masses at {seeds.a[-1][final]:.2f} Uranus radii")
 
 
 
@@ -216,7 +207,7 @@ Masses are given in units of the mass of Miranda.
 
 
 
-.. GENERATED FROM PYTHON SOURCE LINES 106-114
+.. GENERATED FROM PYTHON SOURCE LINES 97-105
 
 Moons that escape
 -----------------
@@ -227,7 +218,7 @@ where the ring's push and Uranus's tides nearly balance, and the ring keeps feed
 of them escapes. Over billions of years the escaped moon spirals out toward Miranda's orbit. A logarithmic time axis shows both the rapid early evolution and the slow tidal
 migration.
 
-.. GENERATED FROM PYTHON SOURCE LINES 114-147
+.. GENERATED FROM PYTHON SOURCE LINES 105-138
 
 .. code-block:: Python
 
@@ -276,40 +267,27 @@ migration.
 
 
 
-.. GENERATED FROM PYTHON SOURCE LINES 148-152
+.. GENERATED FROM PYTHON SOURCE LINES 139-144
 
 The ring and its moons in motion
 --------------------------------
-The surface density of the ring and the moons above it. Frames are spaced evenly in the logarithm of time, so the
-first million years move as fast as the last billion. A moon's dot has an area proportional to its mass.
+The surface density of the ring and the moons above it, from :func:`swiftest.visualize.ring_animation`. Frames are
+spaced evenly in the logarithm of time, so the first million years move as fast as the last billion. A moon's dot has
+an area proportional to its mass.
 
-.. GENERATED FROM PYTHON SOURCE LINES 152-177
+.. GENERATED FROM PYTHON SOURCE LINES 144-155
 
 .. code-block:: Python
 
-    fig_anim, ax = plt.subplots(figsize=(8, 4.5), layout="constrained")
-    (profile,) = ax.semilogy(r_bin[0], sigma_si[0], color="#c1440e", lw=2)
-    moons = ax.scatter([], [], s=[], color="#257de0", edgecolor="#142a43", zorder=3)
-    label = ax.text(0.98, 0.5, "", transform=ax.transAxes, ha="right", va="center", fontsize=12)
-    for name, radius in limits.items():
-        ax.axvline(radius, color="0.4", ls="--", lw=1)
-        ax.text(radius, 3e6, name.replace(" ", "\n", 1), ha="center", va="bottom", color="0.3", fontsize=8)
-    ax.set(xlabel="Distance from Uranus (Uranus radii)", ylabel="Surface density (kg/m²)", xlim=(1, 5.6), ylim=(1e-1, 1e8))
-    moon_height = 5e5  # where the moons are drawn, above the ring
-    seed_a = [ak.to_numpy(a) for a in seeds.a]
-    seed_mass = [ak.to_numpy(m) / m_miranda for m in seeds.mass]
-    steps = np.unique(np.geomspace(1, len(time) - 1, 240).astype(int))
-
-
-    def draw(k):
-        profile.set_data(r_bin[k], np.maximum(sigma_si[k], 1e-3))
-        moons.set_offsets(np.column_stack([seed_a[k], np.full_like(seed_a[k], moon_height)]))
-        moons.set_sizes(np.clip(300 * seed_mass[k], 2, 400))
-        label.set_text(f"{time[k]:6.0f} Myr")
-        return profile, moons, label
-
-
-    animation = FuncAnimation(fig_anim, draw, frames=steps, interval=50, blit=True)
+    animation = swiftest.visualize.ring_animation(
+        sim,
+        frames=np.unique(np.geomspace(1, len(time) - 1, 240).astype(int)),
+        markers=limits,
+        seed_min_mass=1e-4 * m_miranda,
+        xlim=(1, 5.6),
+        ylim=(1e-1, 1e8),
+        time_unit=u.Myr,
+    )
     plt.show()
     workdir.cleanup()
 
@@ -330,7 +308,7 @@ first million years move as fast as the last billion. A moon's dot has an area p
 
 .. rst-class:: sphx-glr-timing
 
-   **Total running time of the script:** (4 minutes 41.788 seconds)
+   **Total running time of the script:** (4 minutes 44.740 seconds)
 
 
 .. _sphx_glr_download_auto_examples_05-ringmoons_5.3-origin_of_miranda.py:

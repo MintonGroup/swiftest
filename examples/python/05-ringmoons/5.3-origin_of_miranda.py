@@ -24,7 +24,6 @@ import astropy.units as u
 import awkward as ak
 import matplotlib.pyplot as plt
 import numpy as np
-from matplotlib.animation import FuncAnimation
 
 import swiftest
 
@@ -85,21 +84,14 @@ sim.run(tstop=4.5e9, dt=1.0e5, tstep_out=1.0e6)
 # Masses are given in units of the mass of Miranda.
 m_miranda = (6.59e19 * u.kg).to_value(uranus_mass)
 frames = sim.frames
-ring = sim.ring
 time = (ak.to_numpy(frames.time) * u.yr).to_value(u.Myr)
 seeds = frames.seed[frames.seed.mass > 1e-4 * m_miranda]
 
-r_bin = ring.r.values
-sigma = ring.sigma.values
-sigma_si = (sigma * uranus_mass / uranus_radius**2).to_value(u.kg / u.m**2)
-ring_mass = np.sum(2 * np.pi * r_bin * np.gradient(r_bin, axis=1) * sigma, axis=1)
+ring_mass = swiftest.visualize.ring_mass(sim)  # in the simulation's mass unit
 moon_mass = ak.to_numpy(ak.sum(seeds.mass, axis=1))
 final = np.argmax(ak.to_numpy(seeds.mass[-1]))
 print(f"Ring mass: {ring_mass[0] / m_miranda:.2f} Miranda masses at the start, {ring_mass[-1] / m_miranda:.2g} at the end")
-print(
-    f"Largest moon at 4.5 Gyr: {seeds.mass[-1][final] / m_miranda:.2f} Miranda masses at "
-    f"{seeds.a[-1][final]:.2f} Uranus radii"
-)
+print(f"Largest moon at 4.5 Gyr: {seeds.mass[-1][final] / m_miranda:.2f} Miranda masses at {seeds.a[-1][final]:.2f} Uranus radii")
 
 # %%
 # Moons that escape
@@ -146,30 +138,17 @@ for ax in (ax_mass, ax_orbit):
 # %%
 # The ring and its moons in motion
 # --------------------------------
-# The surface density of the ring and the moons above it. Frames are spaced evenly in the logarithm of time, so the
-# first million years move as fast as the last billion. A moon's dot has an area proportional to its mass.
-fig_anim, ax = plt.subplots(figsize=(8, 4.5), layout="constrained")
-(profile,) = ax.semilogy(r_bin[0], sigma_si[0], color="#c1440e", lw=2)
-moons = ax.scatter([], [], s=[], color="#257de0", edgecolor="#142a43", zorder=3)
-label = ax.text(0.98, 0.5, "", transform=ax.transAxes, ha="right", va="center", fontsize=12)
-for name, radius in limits.items():
-    ax.axvline(radius, color="0.4", ls="--", lw=1)
-    ax.text(radius, 3e6, name.replace(" ", "\n", 1), ha="center", va="bottom", color="0.3", fontsize=8)
-ax.set(xlabel="Distance from Uranus (Uranus radii)", ylabel="Surface density (kg/m²)", xlim=(1, 5.6), ylim=(1e-1, 1e8))
-moon_height = 5e5  # where the moons are drawn, above the ring
-seed_a = [ak.to_numpy(a) for a in seeds.a]
-seed_mass = [ak.to_numpy(m) / m_miranda for m in seeds.mass]
-steps = np.unique(np.geomspace(1, len(time) - 1, 240).astype(int))
-
-
-def draw(k):
-    profile.set_data(r_bin[k], np.maximum(sigma_si[k], 1e-3))
-    moons.set_offsets(np.column_stack([seed_a[k], np.full_like(seed_a[k], moon_height)]))
-    moons.set_sizes(np.clip(300 * seed_mass[k], 2, 400))
-    label.set_text(f"{time[k]:6.0f} Myr")
-    return profile, moons, label
-
-
-animation = FuncAnimation(fig_anim, draw, frames=steps, interval=50, blit=True)
+# The surface density of the ring and the moons above it, from :func:`swiftest.visualize.ring_animation`. Frames are
+# spaced evenly in the logarithm of time, so the first million years move as fast as the last billion. A moon's dot has
+# an area proportional to its mass.
+animation = swiftest.visualize.ring_animation(
+    sim,
+    frames=np.unique(np.geomspace(1, len(time) - 1, 240).astype(int)),
+    markers=limits,
+    seed_min_mass=1e-4 * m_miranda,
+    xlim=(1, 5.6),
+    ylim=(1e-1, 1e8),
+    time_unit=u.Myr,
+)
 plt.show()
 workdir.cleanup()

@@ -2703,22 +2703,6 @@
    "name": "radians"
   }
  ],
- "np.roll": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "numpy",
-   "module_short": "numpy",
-   "name": "_ArrayFunctionDispatcher"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "numpy",
-   "module_short": "numpy",
-   "name": "roll"
-  }
- ],
  "np.sin": [
   {
    "is_class": false,

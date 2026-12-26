@@ -35,22 +35,6 @@
    "name": "float64"
   }
  ],
- "Rotation.from_quat": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "builtins",
-   "module_short": "builtins",
-   "name": "function"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "scipy.spatial.transform.Rotation",
-   "module_short": "scipy.spatial.transform.Rotation",
-   "name": "from_quat"
-  }
- ],
  "a_binary": [
   {
    "is_class": false,
@@ -1455,6 +1439,22 @@
    "module": "numpy",
    "module_short": "numpy",
    "name": "float64"
+  }
+ ],
+ "swiftest.Ip_from_ellipsoid": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "builtins",
+   "module_short": "builtins",
+   "name": "function"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "swiftest",
+   "module_short": "swiftest",
+   "name": "Ip_from_ellipsoid"
   }
  ],
  "swiftest.Simulation": [

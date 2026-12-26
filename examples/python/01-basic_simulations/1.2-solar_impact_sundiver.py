@@ -76,9 +76,9 @@ with tempfile.TemporaryDirectory() as tmpdir:
     t_tp = (ak.to_numpy(tr_tp.time) * u.yr).to_value(u.day)
     r_tp = ak.to_numpy(tr_tp.rh.mag)
 
-    # Extract discard records from the body registry
-    b_pl = sim_pl.bodies[sim_pl.bodies.name == "Sundiver"][0]
-    b_tp = sim_tp.bodies[sim_tp.bodies.name == "Sundiver"][0]
+    # The discard records, from each body's entry in the body registry
+    b_pl = sim_pl.body("Sundiver")
+    b_tp = sim_tp.body("Sundiver")
 
     t_impact = (float(b_pl.discard_time) * u.yr).to_value(u.day)
     print(f"Massive sundiver  : status={b_pl.status}, discard_time={t_impact:.3f} d")
@@ -93,7 +93,9 @@ fig, axes = plt.subplots(1, 2, figsize=(11.5, 4.4), constrained_layout=True)
 # Panel 1: Heliocentric x-y plunging orbit
 ax = axes[0]
 theta = np.linspace(0.0, 2.0 * np.pi, 200)
-ax.fill(r_sun_au * np.cos(theta), r_sun_au * np.sin(theta), color="gold", edgecolor="darkorange", zorder=5, label="Sun ($R_\\odot$)")
+ax.fill(
+    r_sun_au * np.cos(theta), r_sun_au * np.sin(theta), color="gold", edgecolor="darkorange", zorder=5, label="Sun ($R_\\odot$)"
+)
 ax.plot(x_pl, y_pl, color="#d62728", lw=1.8, label="Massive sundiver")
 ax.scatter([x_pl[0]], [y_pl[0]], color="#1f77b4", s=50, zorder=6, label="Aphelion start")
 ax.scatter([x_pl[-1]], [y_pl[-1]], color="#d62728", marker="x", s=70, zorder=6, label="Last active frame")

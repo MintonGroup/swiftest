@@ -33,8 +33,8 @@ Awkward Array and Vector API (``sim.frames``, ``sim.bodies``, and ``sim.trajecto
 
     import tempfile
 
-    import awkward as ak
     import astropy.units as u
+    import awkward as ak
     import matplotlib.pyplot as plt
     import numpy as np
 
@@ -55,7 +55,7 @@ We place the simulation inside a temporary working directory so the example leav
 files behind. We add the Sun, the eight planets, and three large main-belt asteroids from JPL
 Horizons, plus 5 synthetic massive planetesimals and 10 massless test particles.
 
-.. GENERATED FROM PYTHON SOURCE LINES 26-103
+.. GENERATED FROM PYTHON SOURCE LINES 26-116
 
 .. code-block:: Python
 
@@ -65,9 +65,7 @@ Horizons, plus 5 synthetic massive planetesimals and 10 massless test particles.
     with tempfile.TemporaryDirectory() as tmpdir:
         sim = swiftest.Simulation(simdir=tmpdir, integrator="symba", verbose=False)
 
-        sim.add_solar_system_body(
-            ["Sun", "Mercury", "Venus", "Earth", "Mars", "Jupiter", "Saturn", "Uranus", "Neptune"]
-        )
+        sim.add_solar_system_body(["Sun", "Mercury", "Venus", "Earth", "Mars", "Jupiter", "Saturn", "Uranus", "Neptune"])
         sim.add_solar_system_body(["Ceres", "Vesta", "Pallas"], id_type="smallbody")
 
         # Add 5 user-defined massive planetesimals in the inner Solar System
@@ -114,30 +112,50 @@ Horizons, plus 5 synthetic massive planetesimals and 10 massless test particles.
         # ``sim.bodies`` holds the persistent body registry, ``sim.frames`` exposes ragged frame-by-frame
         # Awkward Arrays of the system state, ``sim.conservation`` holds one row of energy, angular momentum
         # and mass diagnostics per frame, and ``sim.trajectory()`` extracts a single body's time history with
-        # on-demand orbital elements.
+        # on-demand orbital elements. ``sim.body()`` looks up one body's registry record by name or id, and
+        # ``sim.conservation_errors()`` gives the relative energy and angular momentum errors.
 
         bodies = sim.bodies
-        frames = sim.frames
-        times = ak.to_numpy(frames.time)
-        energy = ak.to_numpy(sim.conservation.TE)
-        rel_dE = np.abs((energy - energy[0]) / energy[0])
+        times = ak.to_numpy(sim.frames.time)
+        errors = sim.conservation_errors()
 
         print(f"Total registered bodies : {len(bodies)}")
         print(f"Output frames recorded  : {len(times)} (t = {times[0]:.1f} to {times[-1]:.1f} yr)")
-        print(f"Max |dE / E0|           : {np.max(rel_dE):.3e}")
+        print(f"Max |dE / E0|           : {np.abs(errors.energy_numerical).max().item():.3e}")
+        print(f"Ceres                   : {sim.body('Ceres').particle_type}, id {sim.body('Ceres').id}")
 
-        planet_tracks = {}
-        for pname in ["Mercury", "Venus", "Earth", "Mars", "Jupiter", "Saturn"]:
-            tr = sim.trajectory(pname)
-            planet_tracks[pname] = (ak.to_numpy(tr.rh.x), ak.to_numpy(tr.rh.y))
+        # %%
+        # Plot the orbits, the test particles' eccentricities and the conservation errors
+        # ------------------------------------------------------------------------------
+        # :mod:`swiftest.visualize` draws common plots of a run. They read the output, so they are drawn before the
+        # temporary directory is removed.
+        fig, axes = plt.subplots(1, 3, figsize=(13.5, 4.2), constrained_layout=True)
 
-        tp_orbits = {}
+        swiftest.visualize.orbits(sim, ["Mercury", "Venus", "Earth", "Mars", "Jupiter", "Saturn"], ax=axes[0])
+        axes[0].set_title("Solar System Orbits (200 yr)")
+
+        ax = axes[1]
         for tname in tp_names[:5]:
             tr = sim.trajectory(tname, compute_elements=True)
-            tp_orbits[tname] = (ak.to_numpy(tr.time), ak.to_numpy(tr.a), ak.to_numpy(tr.e))
+            a_tp = ak.to_numpy(tr.a)
+            ax.plot(ak.to_numpy(tr.time), ak.to_numpy(tr.e), lw=1.2, label=f"{tname} ($a_0={a_tp[0]:.2f}$ AU)")
+        ax.set_xlabel("Time (yr)")
+        ax.set_ylabel("Osculating Eccentricity $e$")
+        ax.set_title("Main-Belt Test Particle Eccentricity")
+        ax.legend(fontsize=7.5, loc="best", frameon=True)
+        ax.grid(alpha=0.25)
+
+        swiftest.visualize.conservation(sim, ax=axes[2])
+        axes[2].set_title("Conservation")
+
+    plt.show()
 
 
 
+.. image-sg:: /auto_examples/01-basic_simulations/images/sphx_glr_1.1-solar_system_simulation_001.png
+   :alt: Solar System Orbits (200 yr), Main-Belt Test Particle Eccentricity, Conservation
+   :srcset: /auto_examples/01-basic_simulations/images/sphx_glr_1.1-solar_system_simulation_001.png
+   :class: sphx-glr-single-img
 
 
 .. rst-class:: sphx-glr-script-out
@@ -147,64 +165,7 @@ Horizons, plus 5 synthetic massive planetesimals and 10 massless test particles.
     Total registered bodies : 27
     Output frames recorded  : 401 (t = 0.0 to 200.0 yr)
     Max |dE / E0|           : 3.438e-09
-
-
-
-
-.. GENERATED FROM PYTHON SOURCE LINES 104-106
-
-Visualize Orbits, Test-Particle Evolution, and Energy Conservation
-------------------------------------------------------------------
-
-.. GENERATED FROM PYTHON SOURCE LINES 106-143
-
-.. code-block:: Python
-
-    fig, axes = plt.subplots(1, 3, figsize=(13.5, 4.2), constrained_layout=True)
-
-    # Panel 1: Heliocentric x-y orbital tracks (Sun through Saturn)
-    ax = axes[0]
-    ax.scatter([0.0], [0.0], color="gold", edgecolor="darkorange", s=90, zorder=5, label="Sun")
-    colors = ["#8c8c8c", "#d4a017", "#1f77b4", "#d62728", "#e67e22", "#8e44ad"]
-    for pname, col in zip(planet_tracks, colors, strict=True):
-        x, y = planet_tracks[pname]
-        ax.plot(x, y, lw=0.9, alpha=0.85, color=col, label=pname)
-    ax.set_aspect("equal")
-    ax.set_xlim(-11.0, 11.0)
-    ax.set_ylim(-11.0, 11.0)
-    ax.set_xlabel("Heliocentric $x$ (AU)")
-    ax.set_ylabel("Heliocentric $y$ (AU)")
-    ax.set_title("Solar System Orbits (200 yr)")
-    ax.legend(fontsize=7.5, ncol=2, loc="upper right", frameon=True)
-    ax.grid(alpha=0.25)
-
-    # Panel 2: Eccentricity evolution of sample belt test particles
-    ax = axes[1]
-    for tname, (t_tp, a_tp, e_tp) in tp_orbits.items():
-        ax.plot(t_tp, e_tp, lw=1.2, label=f"{tname} ($a_0={a_tp[0]:.2f}$ AU)")
-    ax.set_xlabel("Time (yr)")
-    ax.set_ylabel("Osculating Eccentricity $e$")
-    ax.set_title("Main-Belt Test Particle Eccentricity")
-    ax.legend(fontsize=7.5, loc="best", frameon=True)
-    ax.grid(alpha=0.25)
-
-    # Panel 3: Symplectic relative energy error
-    ax = axes[2]
-    ax.semilogy(times[1:], np.maximum(rel_dE[1:], 1e-16), color="#1f77b4", lw=1.2)
-    ax.set_xlabel("Time (yr)")
-    ax.set_ylabel(r"Relative Energy Error $|\Delta E / E_0|$")
-    ax.set_title("Symplectic Energy Conservation")
-    ax.grid(alpha=0.25, which="both")
-
-    plt.show()
-
-
-
-.. image-sg:: /auto_examples/01-basic_simulations/images/sphx_glr_1.1-solar_system_simulation_001.png
-   :alt: Solar System Orbits (200 yr), Main-Belt Test Particle Eccentricity, Symplectic Energy Conservation
-   :srcset: /auto_examples/01-basic_simulations/images/sphx_glr_1.1-solar_system_simulation_001.png
-   :class: sphx-glr-single-img
-
+    Ceres                   : Massive Body, id 9
 
 
 
@@ -212,7 +173,7 @@ Visualize Orbits, Test-Particle Evolution, and Energy Conservation
 
 .. rst-class:: sphx-glr-timing
 
-   **Total running time of the script:** (0 minutes 0.686 seconds)
+   **Total running time of the script:** (0 minutes 0.704 seconds)
 
 
 .. _sphx_glr_download_auto_examples_01-basic_simulations_1.1-solar_system_simulation.py:

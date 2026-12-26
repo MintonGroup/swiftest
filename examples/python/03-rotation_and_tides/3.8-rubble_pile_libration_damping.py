@@ -28,7 +28,6 @@ import tempfile
 import astropy.units as u
 import matplotlib.pyplot as plt
 import numpy as np
-from scipy.spatial.transform import Rotation
 
 import swiftest
 
@@ -42,8 +41,8 @@ import swiftest
 
 M_didymos, M_dimorphos, a_binary = 5.4e11, 4.3e9, 1.19  # kg, kg, km
 axes = np.array([0.090, 0.070, 0.060])  # km
-R_dimorphos = np.prod(axes) ** (1 / 3)
-Ip = np.array([axes[1] ** 2 + axes[2] ** 2, axes[0] ** 2 + axes[2] ** 2, axes[0] ** 2 + axes[1] ** 2]) / (5 * R_dimorphos**2)
+R_dimorphos = np.prod(axes) ** (1 / 3)  # the radius of the sphere of the same volume
+Ip = swiftest.Ip_from_ellipsoid(*axes)
 libration0 = 10.0  # degrees
 years = 3.0
 
@@ -80,7 +79,7 @@ cases = {"Rigid": {}, "Viscous rubble pile": {"rheology": "rubble_pile_excited"}
 def libration_angle(sim):
     """The angle of the long axis of Dimorphos from the direction to Didymos (degrees)."""
     body = sim.to_xarray("data").sel(name="Dimorphos")
-    long_axis = Rotation.from_quat(body.attitude.values[:, [1, 2, 3, 0]]).apply([1.0, 0.0, 0.0])
+    long_axis = body.attitude.swiftest.principal_axes().sel(axis="x").transpose("time", "space").values
     toward = -body.rh.values / np.linalg.norm(body.rh.values, axis=1)[:, np.newaxis]
     angle = np.arctan2(np.cross(toward, long_axis)[:, 2], np.sum(toward * long_axis, axis=1))
     return (body.time.values * u.day).to_value(u.yr), np.degrees(angle)

@@ -75,27 +75,26 @@ manner. Here we use Chariklo as an example body and refer to Jacobi Ellipsoid mo
 
 .. code-block:: python
 
-    # Define the central body parameters. 
-    cb_mass = 6.1e18
-    cb_radius = 123
-    cb_a = 157 
-    cb_b = 139 
-    cb_c = 86 
-    cb_volume = 4.0 / 3 * np.pi * cb_radius**3 
-    cb_density = cb_mass / cb_volume 
-    cb_T_rotation = 7.004 # hours
-    cb_T_rotation/= 24.0 # converting to julian days (TU)
-    cb_rot = [[0, 0, 360.0 / cb_T_rotation]] # degrees/TU
+    import astropy.units as u
 
-Once the central body parameters are defined, we can compute the gravitational harmonics coefficients (:math:`C_{lm}`).
-The output coefficients are already correctly normalized. 
+    # Define the central body parameters, in a simulation with DU="km", TU="d" and MU="kg"
+    cb_mass = 6.1e18  # kg
+    cb_radius = 123.0  # km
+    cb_a = 157.0  # semi-axes in km
+    cb_b = 139.0
+    cb_c = 86.0
+    cb_rot = [0.0, 0.0, 1.0] * u.cycle / (7.004 * u.hour)  # one turn every 7.004 hours
+
+Once the central body parameters are defined, we can compute the gravitational harmonics coefficients (:math:`C_{lm}`)
+of a homogeneous ellipsoid of that shape. They are 4π-normalized, as Swiftest takes them, with :math:`C_{00} = 1`.
 
 .. code-block:: python
 
-    c_lm, cb_radius = swiftest.clm_from_ellipsoid(mass = cb_mass, density = cb_density, a = cb_a, b = cb_b, c = cb_c, lref_radius = True)
+    c_lm = swiftest.clm_from_ellipsoid(mass=cb_mass, a=cb_a, b=cb_b, c=cb_c, ref_radius=cb_radius)
 
-*Note: Here we set the reference radius flag to* `True` *and ask the function to return the reference radius. More in the 
-additional capabilities section below. The maximum degree is set to 6 by default to ensure computational efficiency.*
+*Note: the coefficients are relative to the reference radius* ``ref_radius``, *which must be the radius the body has in
+the simulation. More in the additional capabilities section below. The maximum degree is set to 6 by default to ensure
+computational efficiency.*
 
 Add the central body to the simulation along with the coefficients. 
 
@@ -164,28 +163,24 @@ the axes passed, but there are different ways to calculate the reference radius 
 the user to explicitly set a reference radius (``ref_radius``) which scales the coefficients accordingly. This is particularly useful when a 
 specific radius is desired.
 
-This is done by setting ``lref_radius = True`` and passing a ``ref_radius``. Here we pass the Central Body radius (``cb_radius``) manually set earlier as 
-the reference. 
+This is done by passing a ``ref_radius``. Here we pass the central body radius (``cb_radius``) set earlier.
 
 .. code-block:: python
 
-    c_lm, ref_radius = swiftest.clm_from_ellipsoid(mass = cb_mass, density = cb_density, a = cb_a, b = cb_b, c = cb_c, lref_radius = True, ref_radius = cb_radius)
+    c_lm = swiftest.clm_from_ellipsoid(mass=cb_mass, a=cb_a, b=cb_b, c=cb_c, ref_radius=cb_radius)
 
-When ``lref_radius == True``, it tells the function to return the reference radius used to calculate the 
-coefficients and look for any reference radius (``ref_radius``) passed. If no reference radius is passed, the function returns the radius calculated
-internally. 
-
-.. code-block:: python
-        
-    c_lm, ref_radius = swiftest.clm_from_ellipsoid(mass = cb_mass, density = cb_density, a = cb_a, b = cb_b, c = cb_c, lref_radius = True)
-
-By default, ``lref_radius`` is set to ``False``. In this case, the function only returns the coefficients. 
+Without ``ref_radius``, the coefficients are relative to the mean radius of the shape. Set ``lref_radius=True`` to have
+the radius returned with the coefficients, so that you can give the body that radius:
 
 .. code-block:: python
 
-    c_lm = swiftest.clm_from_ellipsoid(mass = cb_mass, density = cb_density, a = cb_a, b = cb_b, c = cb_c)
+    c_lm, ref_radius = swiftest.clm_from_ellipsoid(mass=cb_mass, a=cb_a, b=cb_b, c=cb_c, lref_radius=True)
 
-We recommend extracting the ``ref_radius`` from the function output and using it when adding the central body to the simulation.
+With both, the coefficients are relative to ``ref_radius``, which is returned.
+
+The density of a homogeneous ellipsoid is its mass divided by its volume, which :func:`~swiftest.shgrav.clm_from_ellipsoid`
+uses when no ``density`` is given. A ``density`` that differs from it by more than 1% is reported with a warning: it is
+usually in a different unit of length than the axes (kg/m³ with axes in km, for instance).
 
 Combinations of Principal Axes
 -------------------------------
@@ -195,21 +190,21 @@ useful for cases like oblate spheroids (:math:`a = b \neq c`). For example, the 
 
 .. code-block:: python
     
-    c_lm, ref_radius = swiftest.clm_from_ellipsoid(mass = cb_mass, density = cb_density, a = cb_a, b = cb_b, c = cb_c, lref_radius = True)
+    c_lm, ref_radius = swiftest.clm_from_ellipsoid(mass=cb_mass, a = cb_a, b = cb_b, c = cb_c, lref_radius = True)
 
-    c_lm, ref_radius = swiftest.clm_from_ellipsoid(mass = cb_mass, density = cb_density, a = cb_a, b = cb_a, c = cb_c, lref_radius = True)
+    c_lm, ref_radius = swiftest.clm_from_ellipsoid(mass=cb_mass, a = cb_a, b = cb_a, c = cb_c, lref_radius = True)
 
-    c_lm, ref_radius = swiftest.clm_from_ellipsoid(mass = cb_mass, density = cb_density, a = cb_a, c = cb_c, lref_radius = True)
+    c_lm, ref_radius = swiftest.clm_from_ellipsoid(mass=cb_mass, a = cb_a, c = cb_c, lref_radius = True)
 
 For bodies with :math:`a \neq b = c`, the following statements are equivalent: 
 
 .. code-block:: python
     
-    c_lm, ref_radius = swiftest.clm_from_ellipsoid(mass = cb_mass, density = cb_density, a = cb_a, b = cb_b, c = cb_c, lref_radius = True)
+    c_lm, ref_radius = swiftest.clm_from_ellipsoid(mass=cb_mass, a = cb_a, b = cb_b, c = cb_c, lref_radius = True)
 
-    c_lm, ref_radius = swiftest.clm_from_ellipsoid(mass = cb_mass, density = cb_density, a = cb_a, b = cb_b, c = cb_b, lref_radius = True)
+    c_lm, ref_radius = swiftest.clm_from_ellipsoid(mass=cb_mass, a = cb_a, b = cb_b, c = cb_b, lref_radius = True)
 
-    c_lm, ref_radius = swiftest.clm_from_ellipsoid(mass = cb_mass, density = cb_density, a = cb_a, b = cb_b, lref_radius = True)
+    c_lm, ref_radius = swiftest.clm_from_ellipsoid(mass=cb_mass, a = cb_a, b = cb_b, lref_radius = True)
 
 
 Setting the Maximum Degree :math:`l`
@@ -220,9 +215,9 @@ The user can set the maximum degree :math:`l` for the coefficients.
 .. code-block:: python
 
     lmax = 4
-    c_lm, ref_radius = swiftest.clm_from_ellipsoid(mass = cb_mass, density = cb_density, a = cb_a, b = cb_b, c = cb_c, lmax = lmax, lref_radius = True)
+    c_lm, ref_radius = swiftest.clm_from_ellipsoid(mass=cb_mass, a = cb_a, b = cb_b, c = cb_c, lmax = lmax, lref_radius = True)
 
-``lmax`` is by currently capped to 6 to ensure computational efficiency. This is derived from Jean's law by setting the 
+A degree above 6 is computed, with a warning that it adds little and slows the run. The advised limit of 6 is derived from Jeans's law by setting the 
 characteristic wavelength (:math:`\lambda`) of a harmonic degree (:math:`l`) to the radius (:math:`R`) of the body.
 
 .. math:: 

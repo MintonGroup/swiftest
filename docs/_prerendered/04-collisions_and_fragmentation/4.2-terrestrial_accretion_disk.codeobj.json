@@ -1,5 +1,5 @@
 {
- "a0": [
+ "a": [
   {
    "is_class": false,
    "is_explicit": false,
@@ -8,7 +8,7 @@
    "name": "ndarray"
   }
  ],
- "a1": [
+ "a0": [
   {
    "is_class": false,
    "is_explicit": false,
@@ -33,6 +33,161 @@
    "name": "to_numpy"
   }
  ],
+ "animation": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "matplotlib.animation",
+   "module_short": "matplotlib.animation",
+   "name": "FuncAnimation"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "matplotlib",
+   "module_short": "matplotlib",
+   "name": "FuncAnimation"
+  }
+ ],
+ "ax": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "matplotlib.axes._axes",
+   "module_short": "matplotlib.axes",
+   "name": "Axes"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "matplotlib.axes",
+   "module_short": "matplotlib.axes",
+   "name": "Axes"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "matplotlib",
+   "module_short": "matplotlib",
+   "name": "Axes"
+  }
+ ],
+ "ax.grid": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "matplotlib.axes._axes",
+   "module_short": "matplotlib.axes",
+   "name": "Axes.grid"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "matplotlib.axes",
+   "module_short": "matplotlib.axes",
+   "name": "Axes.grid"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "matplotlib",
+   "module_short": "matplotlib",
+   "name": "Axes.grid"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "matplotlib.axes._base",
+   "module_short": "matplotlib.axes._base",
+   "name": "_AxesBase.grid"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "matplotlib.axes",
+   "module_short": "matplotlib.axes",
+   "name": "_AxesBase.grid"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "matplotlib",
+   "module_short": "matplotlib",
+   "name": "_AxesBase.grid"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "matplotlib.artist",
+   "module_short": "matplotlib.artist",
+   "name": "Artist.grid"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "matplotlib",
+   "module_short": "matplotlib",
+   "name": "Artist.grid"
+  }
+ ],
+ "ax.label_outer": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "matplotlib.axes._axes",
+   "module_short": "matplotlib.axes",
+   "name": "Axes.label_outer"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "matplotlib.axes",
+   "module_short": "matplotlib.axes",
+   "name": "Axes.label_outer"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "matplotlib",
+   "module_short": "matplotlib",
+   "name": "Axes.label_outer"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "matplotlib.axes._base",
+   "module_short": "matplotlib.axes._base",
+   "name": "_AxesBase.label_outer"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "matplotlib.axes",
+   "module_short": "matplotlib.axes",
+   "name": "_AxesBase.label_outer"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "matplotlib",
+   "module_short": "matplotlib",
+   "name": "_AxesBase.label_outer"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "matplotlib.artist",
+   "module_short": "matplotlib.artist",
+   "name": "Artist.label_outer"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "matplotlib",
+   "module_short": "matplotlib",
+   "name": "Artist.label_outer"
+  }
+ ],
  "axes": [
   {
    "is_class": false,
@@ -40,6 +195,24 @@
    "module": "numpy",
    "module_short": "numpy",
    "name": "ndarray"
+  }
+ ],
+ "axes.flat": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "numpy",
+   "module_short": "numpy",
+   "name": "flatiter"
+  }
+ ],
+ "col": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "builtins",
+   "module_short": "builtins",
+   "name": "int"
   }
  ],
  "density": [
@@ -51,6 +224,51 @@
    "name": "float"
   }
  ],
+ "disk": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "numpy",
+   "module_short": "numpy",
+   "name": "ndarray"
+  }
+ ],
+ "disk.sum": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "builtins",
+   "module_short": "builtins",
+   "name": "builtin_function_or_method"
+  }
+ ],
+ "disk0": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "numpy",
+   "module_short": "numpy",
+   "name": "ndarray"
+  }
+ ],
+ "disk0.sum": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "builtins",
+   "module_short": "builtins",
+   "name": "builtin_function_or_method"
+  }
+ ],
+ "e": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "numpy",
+   "module_short": "numpy",
+   "name": "ndarray"
+  }
+ ],
  "e0": [
   {
    "is_class": false,
@@ -60,16 +278,7 @@
    "name": "ndarray"
   }
  ],
- "e1": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "numpy",
-   "module_short": "numpy",
-   "name": "ndarray"
-  }
- ],
- "el_final": [
+ "el": [
   {
    "is_class": false,
    "is_explicit": false,
@@ -85,7 +294,7 @@
    "name": "Array"
   }
  ],
- "el_final.a": [
+ "el.a": [
   {
    "is_class": false,
    "is_explicit": false,
@@ -101,7 +310,7 @@
    "name": "Array"
   }
  ],
- "el_final.e": [
+ "el.e": [
   {
    "is_class": false,
    "is_explicit": false,
@@ -117,7 +326,7 @@
    "name": "Array"
   }
  ],
- "el_final.inc": [
+ "el0": [
   {
    "is_class": false,
    "is_explicit": false,
@@ -133,7 +342,7 @@
    "name": "Array"
   }
  ],
- "el_init": [
+ "el0.a": [
   {
    "is_class": false,
    "is_explicit": false,
@@ -149,39 +358,7 @@
    "name": "Array"
   }
  ],
- "el_init.a": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "awkward.highlevel",
-   "module_short": "awkward",
-   "name": "Array"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "awkward",
-   "module_short": "awkward",
-   "name": "Array"
-  }
- ],
- "el_init.e": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "awkward.highlevel",
-   "module_short": "awkward",
-   "name": "Array"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "awkward",
-   "module_short": "awkward",
-   "name": "Array"
-  }
- ],
- "el_init.inc": [
+ "el0.e": [
   {
    "is_class": false,
    "is_explicit": false,
@@ -222,54 +399,126 @@
    "name": "Figure"
   }
  ],
- "frames": [
+ "fig_anim": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "matplotlib.figure",
+   "module_short": "matplotlib.figure",
+   "name": "Figure"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "matplotlib",
+   "module_short": "matplotlib",
+   "name": "Figure"
+  }
+ ],
+ "final": [
   {
    "is_class": false,
    "is_explicit": false,
    "module": "swiftest.arrow_data._ensure_behaviors_registered.<locals>",
    "module_short": "swiftest.arrow_data._ensure_behaviors_registered.<locals>",
-   "name": "SwiftestFrameArray"
+   "name": "SwiftestFrameRecord"
   },
   {
    "is_class": false,
    "is_explicit": false,
    "module": "swiftest._ensure_behaviors_registered.<locals>",
    "module_short": "swiftest._ensure_behaviors_registered.<locals>",
-   "name": "SwiftestFrameArray"
+   "name": "SwiftestFrameRecord"
   }
  ],
- "frames.pl": [
+ "final.pl.xv2el": [
   {
    "is_class": false,
    "is_explicit": false,
    "module": "swiftest.arrow_data._ensure_behaviors_registered.<locals>",
    "module_short": "swiftest.arrow_data._ensure_behaviors_registered.<locals>",
-   "name": "SwiftestBodyStateArray"
+   "name": "SwiftestBodyStateArray.xv2el"
   },
   {
    "is_class": false,
    "is_explicit": false,
    "module": "swiftest._ensure_behaviors_registered.<locals>",
    "module_short": "swiftest._ensure_behaviors_registered.<locals>",
-   "name": "SwiftestBodyStateArray"
+   "name": "SwiftestBodyStateArray.xv2el"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "awkward.highlevel",
+   "module_short": "awkward.highlevel",
+   "name": "Array.xv2el"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "awkward",
+   "module_short": "awkward",
+   "name": "Array.xv2el"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "awkward._operators",
+   "module_short": "awkward._operators",
+   "name": "NDArrayOperatorsMixin.xv2el"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "awkward",
+   "module_short": "awkward",
+   "name": "NDArrayOperatorsMixin.xv2el"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "collections.abc",
+   "module_short": "collections.abc",
+   "name": "Iterable.xv2el"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "collections",
+   "module_short": "collections",
+   "name": "Iterable.xv2el"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "collections.abc",
+   "module_short": "collections.abc",
+   "name": "Sized.xv2el"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "collections",
+   "module_short": "collections",
+   "name": "Sized.xv2el"
   }
  ],
- "inc0": [
+ "final.time": [
   {
    "is_class": false,
    "is_explicit": false,
    "module": "numpy",
    "module_short": "numpy",
-   "name": "ndarray"
+   "name": "float64"
   }
  ],
- "inc1": [
+ "frame": [
   {
    "is_class": false,
    "is_explicit": false,
-   "module": "numpy",
-   "module_short": "numpy",
-   "name": "ndarray"
+   "module": "builtins",
+   "module_short": "builtins",
+   "name": "int"
   }
  ],
  "isigma": [
@@ -281,22 +530,22 @@
    "name": "float64"
   }
  ],
- "m0": [
+ "label": [
   {
    "is_class": false,
    "is_explicit": false,
-   "module": "numpy",
-   "module_short": "numpy",
-   "name": "ndarray"
+   "module": "builtins",
+   "module_short": "builtins",
+   "name": "str"
   }
  ],
- "m1": [
+ "limits": [
   {
    "is_class": false,
    "is_explicit": false,
-   "module": "numpy",
-   "module_short": "numpy",
-   "name": "ndarray"
+   "module": "builtins",
+   "module_short": "builtins",
+   "name": "dict"
   }
  ],
  "m_b": [
@@ -358,22 +607,6 @@
    "module": "numpy",
    "module_short": "numpy",
    "name": "any"
-  }
- ],
- "np.clip": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "numpy",
-   "module_short": "numpy",
-   "name": "_ArrayFunctionDispatcher"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "numpy",
-   "module_short": "numpy",
-   "name": "clip"
   }
  ],
  "np.empty_like": [
@@ -575,15 +808,6 @@
    "name": "int"
   }
  ],
- "plot_disk": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "builtins",
-   "module_short": "builtins",
-   "name": "function"
-  }
- ],
  "plt.show": [
   {
    "is_class": false,
@@ -614,33 +838,6 @@
    "module": "matplotlib.pyplot",
    "module_short": "matplotlib.pyplot",
    "name": "subplots"
-  }
- ],
- "r0": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "numpy",
-   "module_short": "numpy",
-   "name": "ndarray"
-  }
- ],
- "r1": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "numpy",
-   "module_short": "numpy",
-   "name": "ndarray"
-  }
- ],
- "r_thresh": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "builtins",
-   "module_short": "builtins",
-   "name": "float"
   }
  ],
  "rng": [
@@ -710,6 +907,15 @@
    "module": "numpy",
    "module_short": "numpy",
    "name": "Generator.uniform"
+  }
+ ],
+ "row": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "builtins",
+   "module_short": "builtins",
+   "name": "int"
   }
  ],
  "sample_chambers_a": [
@@ -840,6 +1046,45 @@
    "name": "Simulation"
   }
  ],
+ "swiftest.visualize.element_scatter": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "builtins",
+   "module_short": "builtins",
+   "name": "function"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "swiftest.visualize",
+   "module_short": "swiftest.visualize",
+   "name": "element_scatter"
+  }
+ ],
+ "t_end": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "astropy.units.quantity",
+   "module_short": "astropy.units",
+   "name": "Quantity"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "astropy.units",
+   "module_short": "astropy.units",
+   "name": "Quantity"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "astropy",
+   "module_short": "astropy",
+   "name": "Quantity"
+  }
+ ],
  "tempfile.TemporaryDirectory": [
   {
    "is_class": true,
@@ -895,6 +1140,36 @@
    "name": "kg"
   }
  ],
+ "u.kyr": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "astropy.units.core",
+   "module_short": "astropy.units",
+   "name": "PrefixUnit"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "astropy.units",
+   "module_short": "astropy.units",
+   "name": "PrefixUnit"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "astropy",
+   "module_short": "astropy",
+   "name": "PrefixUnit"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "astropy.units",
+   "module_short": "astropy.units",
+   "name": "kyr"
+  }
+ ],
  "u.m": [
   {
    "is_class": false,
@@ -923,6 +1198,45 @@
    "module": "astropy.units",
    "module_short": "astropy.units",
    "name": "m"
+  }
+ ],
+ "u.yr": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "astropy.units.core",
+   "module_short": "astropy.units",
+   "name": "Unit"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "astropy.units",
+   "module_short": "astropy.units",
+   "name": "Unit"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "astropy",
+   "module_short": "astropy",
+   "name": "Unit"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "astropy.units",
+   "module_short": "astropy.units",
+   "name": "yr"
+  }
+ ],
+ "y": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "builtins",
+   "module_short": "builtins",
+   "name": "str"
   }
  ]
 }

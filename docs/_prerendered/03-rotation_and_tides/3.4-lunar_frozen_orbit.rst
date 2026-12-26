@@ -175,7 +175,7 @@ space. Keep this reporting frame fixed even as the Moon turns.
     axes = np.column_stack([x, np.cross(pole, x), pole])
     rate = 360 / 27.32166
     spin = {
-        "attitude": np.roll(Rotation.from_matrix(axes).as_quat(), 1),
+        "attitude": Rotation.from_matrix(axes),
         "rot": rate * pole,
         "Ip": [C] * 3,
         "k2_elastic": k_E,
@@ -457,10 +457,10 @@ is poorly conditioned when the orbit is nearly circular.
     Minimum altitude above the 1738 km reference sphere: 20.40 km
     Reference refinement RMS: 6.39e-10 m
     Moon : Earth : Sun           RMS (m)    Peak (m)   Median (s)
-    WHM : WHM : WHM                 2.81        4.19        0.122
-    IAS15 : WHM : WHM           9.05e-10    2.12e-09        0.760
-    IAS15 : IAS15 : WHM         9.28e-10    2.25e-09        0.751
-    IAS15 : IAS15 : IAS15       9.28e-10    2.25e-09        0.747
+    WHM : WHM : WHM                 2.81        4.19        0.115
+    IAS15 : WHM : WHM           9.05e-10    2.12e-09        0.750
+    IAS15 : IAS15 : WHM         9.28e-10    2.25e-09        0.754
+    IAS15 : IAS15 : IAS15       9.28e-10    2.25e-09        0.745
 
 
 
@@ -511,7 +511,7 @@ include output and depend on the machine, thread count and filesystem.
 
 .. rst-class:: sphx-glr-timing
 
-   **Total running time of the script:** (0 minutes 18.494 seconds)
+   **Total running time of the script:** (0 minutes 18.350 seconds)
 
 
 .. _sphx_glr_download_auto_examples_03-rotation_and_tides_3.4-lunar_frozen_orbit.py:

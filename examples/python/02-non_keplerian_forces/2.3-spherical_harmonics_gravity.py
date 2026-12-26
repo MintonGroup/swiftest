@@ -14,7 +14,6 @@ import tempfile
 import astropy.units as u
 import awkward as ak
 import matplotlib.pyplot as plt
-import numpy as np
 
 import swiftest
 
@@ -30,11 +29,7 @@ cb_mass = 6.1e18 * u.kg
 ref_radius = 123.0  # km
 a_ax, b_ax, c_ax = 157.0, 139.0, 86.0  # km
 cb_rot = [0.0, 0.0, 1.0] * u.cycle / (7.004 * u.hour)
-density = (cb_mass / (4.0 / 3.0 * np.pi * a_ax * b_ax * c_ax * u.km**3)).to_value(u.kg / u.km**3)
-
-c_lm, _ = swiftest.clm_from_ellipsoid(
-    cb_mass.to_value(u.kg), density, a_ax, b_ax, c_ax, lmax=4, lref_radius=True, ref_radius=ref_radius
-)
+c_lm = swiftest.clm_from_ellipsoid(cb_mass.to_value(u.kg), a=a_ax, b=b_ax, c=c_ax, lmax=4, ref_radius=ref_radius)
 
 print(f"Reference radius : {ref_radius:.1f} km")
 print(f"C_20 (oblateness): {c_lm[0, 2, 0]:+.5f}")

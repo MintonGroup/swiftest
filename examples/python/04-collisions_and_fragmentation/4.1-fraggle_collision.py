@@ -17,9 +17,6 @@ import tempfile
 import astropy.units as u
 import matplotlib.pyplot as plt
 import numpy as np
-from matplotlib.animation import FuncAnimation
-from matplotlib.collections import LineCollection
-from scipy.spatial.transform import Rotation
 
 import swiftest
 
@@ -156,51 +153,12 @@ def run_collision(simdir, case):
 
 
 # %%
-# From the output to the frames of a movie
-# ----------------------------------------
-# A fragment can be born and lost between two regular outputs, so the tracks come from the encounter output too
-# (``include_encounters=True``), and the bodies are followed by id, since a surviving target can change its name. The
-# encounter output records the state just after an impact; the state just before it, from ``sim.collision_tree``, is
-# added so that the interpolation does not smear an impact across the preceding step.
-
-
-def movie_frames(sim, nframes):
-    """Each body's position, radius and spin orientation at evenly spaced times, centred on the colliding mass."""
-    frames = sim.frames
-    times = np.linspace(frames.time[0], frames.time[-1], nframes)
-    ids = set(frames.pl.id[0].tolist())
-    impacts = {}
-    for event in sim.collision_tree:
-        ids.update(event.after.id.tolist())
-        for body in event.before:
-            impacts.setdefault(int(body.id), []).append((event.time, body))
-
-    shape = (nframes, len(ids))
-    xy, gm, radius, spin = np.zeros((*shape, 2)), np.zeros(shape), np.zeros(shape), np.zeros((*shape, 3))
-    for j, body_id in enumerate(sorted(ids)):
-        track = sim.trajectory(body_id, include_encounters=True)
-        fields = (track.time, track.rh.x, track.rh.y, track.Gmass, track.radius, track.rot.x, track.rot.y, track.rot.z)
-        samples = np.column_stack([np.asarray(field) for field in fields])
-        for t, b in impacts.get(body_id, []):
-            incoming = [np.nextafter(t, -np.inf), b.rh.x, b.rh.y, b.Gmass, b.radius, b.rot.x, b.rot.y, b.rot.z]
-            samples = np.vstack((samples, incoming))
-        ts, index = np.unique(samples[:, 0], return_index=True)  # regular frames and encounter steps can coincide
-        active = (times >= ts[0]) & (times <= ts[-1])
-        values = np.column_stack([np.interp(times[active], ts, col) for col in samples[index, 1:].T])
-        xy[active, j] = values[:, :2]
-        gm[active, j] = values[:, 2]
-        radius[active, j] = values[:, 3]
-        spin[active, j] = values[:, 4:]
-
-    # Bodies that do not exist at a time have no mass, and so no weight in the centre; the Sun is not in the tracks
-    center = (gm[..., None] * xy).sum(axis=1) / gm.sum(axis=1)[:, None]
-    xy -= center[:, None, :]
-    # The spin is in degrees per year: integrate it for the angle each body has turned through
-    angles = np.zeros_like(spin)
-    angles[1:] = np.cumsum(spin[:-1] * np.diff(times)[:, None, None], axis=0)
-    directions = Rotation.from_rotvec(angles.reshape(-1, 3), degrees=True).apply([0.0, 1.0, 0.0])
-    offsets = directions.reshape(angles.shape)[..., :2] * radius[..., None]
-    return xy, radius, offsets
+# The movie
+# ---------
+# :func:`swiftest.visualize.collision_movie` draws the bodies to scale in a frame centred on the colliding mass, with
+# a line across each that turns with its spin. A fragment can be born and lost between two regular outputs, so the
+# tracks come from the encounter output too, and the bodies are followed by id, since a surviving target can change its
+# name. The animation is made while the run's output exists; it reads nothing afterwards.
 
 
 def collision_movie(style, nframes=200):
@@ -208,29 +166,9 @@ def collision_movie(style, nframes=200):
     case = scenarios[style]
     with tempfile.TemporaryDirectory() as tmpdir:
         sim = run_collision(tmpdir, case)
-        xy, radius, offsets = movie_frames(sim, nframes)
         nafter = sum(len(event.after) for event in sim.collision_tree)
         print(f"{case['title']}: {len(sim.collision_tree)} collision(s), {nafter} bodies after them")
-
-    scale = np.ptp(xy[0, radius[0] > 0, 1]) * case.get("zoom", 1.0)
-    fig = plt.figure(figsize=(4, 4))
-    ax = fig.add_axes([0.1, 0.1, 0.8, 0.8])
-    ax.set(xlim=(-scale, scale), ylim=(-scale, scale), xticks=[], yticks=[], xlabel="x", ylabel="y")
-    ax.set_title(case["title"], fontsize=11)
-    points_per_au = fig.get_figwidth() * 72 * ax.get_position().width / (2 * scale)
-    bodies = ax.scatter([], [], color="black", linewidths=0)
-    diameters = ax.add_collection(LineCollection([], colors="xkcd:beige", linewidths=1))
-
-    def update(frame):
-        active = radius[frame] > 0
-        pos = xy[frame, active]
-        delta = offsets[frame, active]
-        bodies.set_offsets(pos)
-        bodies.set_sizes((2 * radius[frame, active] * points_per_au) ** 2)
-        diameters.set_segments(np.stack((pos - delta, pos + delta), axis=1))
-        return bodies, diameters
-
-    return FuncAnimation(fig, update, frames=nframes, interval=1000 / 30, blit=True)
+        return swiftest.visualize.collision_movie(sim, nframes, zoom=case.get("zoom", 1.0), title=case["title"])
 
 
 # %%

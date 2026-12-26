@@ -1,164 +1,4 @@
 {
- "FuncAnimation": [
-  {
-   "is_class": true,
-   "is_explicit": false,
-   "module": "matplotlib.animation",
-   "module_short": "matplotlib.animation",
-   "name": "FuncAnimation"
-  },
-  {
-   "is_class": true,
-   "is_explicit": false,
-   "module": "matplotlib",
-   "module_short": "matplotlib",
-   "name": "FuncAnimation"
-  },
-  {
-   "is_class": true,
-   "is_explicit": false,
-   "module": "matplotlib.animation",
-   "module_short": "matplotlib.animation",
-   "name": "TimedAnimation"
-  },
-  {
-   "is_class": true,
-   "is_explicit": false,
-   "module": "matplotlib",
-   "module_short": "matplotlib",
-   "name": "TimedAnimation"
-  },
-  {
-   "is_class": true,
-   "is_explicit": false,
-   "module": "matplotlib.animation",
-   "module_short": "matplotlib.animation",
-   "name": "Animation"
-  },
-  {
-   "is_class": true,
-   "is_explicit": false,
-   "module": "matplotlib",
-   "module_short": "matplotlib",
-   "name": "Animation"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "matplotlib.animation",
-   "module_short": "matplotlib.animation",
-   "name": "FuncAnimation"
-  }
- ],
- "LineCollection": [
-  {
-   "is_class": true,
-   "is_explicit": false,
-   "module": "matplotlib.collections",
-   "module_short": "matplotlib.collections",
-   "name": "LineCollection"
-  },
-  {
-   "is_class": true,
-   "is_explicit": false,
-   "module": "matplotlib",
-   "module_short": "matplotlib",
-   "name": "LineCollection"
-  },
-  {
-   "is_class": true,
-   "is_explicit": false,
-   "module": "matplotlib.collections",
-   "module_short": "matplotlib.collections",
-   "name": "Collection"
-  },
-  {
-   "is_class": true,
-   "is_explicit": false,
-   "module": "matplotlib",
-   "module_short": "matplotlib",
-   "name": "Collection"
-  },
-  {
-   "is_class": true,
-   "is_explicit": false,
-   "module": "matplotlib.colorizer",
-   "module_short": "matplotlib.colorizer",
-   "name": "ColorizingArtist"
-  },
-  {
-   "is_class": true,
-   "is_explicit": false,
-   "module": "matplotlib",
-   "module_short": "matplotlib",
-   "name": "ColorizingArtist"
-  },
-  {
-   "is_class": true,
-   "is_explicit": false,
-   "module": "matplotlib.colorizer",
-   "module_short": "matplotlib.colorizer",
-   "name": "_ScalarMappable"
-  },
-  {
-   "is_class": true,
-   "is_explicit": false,
-   "module": "matplotlib",
-   "module_short": "matplotlib",
-   "name": "_ScalarMappable"
-  },
-  {
-   "is_class": true,
-   "is_explicit": false,
-   "module": "matplotlib.artist",
-   "module_short": "matplotlib.artist",
-   "name": "Artist"
-  },
-  {
-   "is_class": true,
-   "is_explicit": false,
-   "module": "matplotlib",
-   "module_short": "matplotlib",
-   "name": "Artist"
-  },
-  {
-   "is_class": true,
-   "is_explicit": false,
-   "module": "matplotlib.colorizer",
-   "module_short": "matplotlib.colorizer",
-   "name": "_ColorizerInterface"
-  },
-  {
-   "is_class": true,
-   "is_explicit": false,
-   "module": "matplotlib",
-   "module_short": "matplotlib",
-   "name": "_ColorizerInterface"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "matplotlib.collections",
-   "module_short": "matplotlib.collections",
-   "name": "LineCollection"
-  }
- ],
- "Rotation.from_rotvec": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "builtins",
-   "module_short": "builtins",
-   "name": "function"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "scipy.spatial.transform.Rotation",
-   "module_short": "scipy.spatial.transform.Rotation",
-   "name": "from_rotvec"
-  }
- ],
  "collision_movie": [
   {
    "is_class": false,
@@ -202,15 +42,6 @@
    "name": "FuncAnimation"
   }
  ],
- "movie_frames": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "builtins",
-   "module_short": "builtins",
-   "name": "function"
-  }
- ],
  "no_spin": [
   {
    "is_class": false,
@@ -236,150 +67,6 @@
    "name": "array"
   }
  ],
- "np.asarray": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "builtins",
-   "module_short": "builtins",
-   "name": "builtin_function_or_method"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "numpy",
-   "module_short": "numpy",
-   "name": "asarray"
-  }
- ],
- "np.column_stack": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "numpy",
-   "module_short": "numpy",
-   "name": "_ArrayFunctionDispatcher"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "numpy",
-   "module_short": "numpy",
-   "name": "column_stack"
-  }
- ],
- "np.cumsum": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "numpy",
-   "module_short": "numpy",
-   "name": "_ArrayFunctionDispatcher"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "numpy",
-   "module_short": "numpy",
-   "name": "cumsum"
-  }
- ],
- "np.diff": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "numpy",
-   "module_short": "numpy",
-   "name": "_ArrayFunctionDispatcher"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "numpy",
-   "module_short": "numpy",
-   "name": "diff"
-  }
- ],
- "np.inf": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "builtins",
-   "module_short": "builtins",
-   "name": "float"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "numpy",
-   "module_short": "numpy",
-   "name": "inf"
-  }
- ],
- "np.interp": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "numpy",
-   "module_short": "numpy",
-   "name": "_ArrayFunctionDispatcher"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "numpy",
-   "module_short": "numpy",
-   "name": "interp"
-  }
- ],
- "np.linspace": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "numpy",
-   "module_short": "numpy",
-   "name": "_ArrayFunctionDispatcher"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "numpy",
-   "module_short": "numpy",
-   "name": "linspace"
-  }
- ],
- "np.nextafter": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "numpy",
-   "module_short": "numpy",
-   "name": "ufunc"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "numpy",
-   "module_short": "numpy",
-   "name": "nextafter"
-  }
- ],
- "np.ptp": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "numpy",
-   "module_short": "numpy",
-   "name": "_ArrayFunctionDispatcher"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "numpy",
-   "module_short": "numpy",
-   "name": "ptp"
-  }
- ],
  "np.sqrt": [
   {
    "is_class": false,
@@ -396,86 +83,6 @@
    "name": "sqrt"
   }
  ],
- "np.stack": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "numpy",
-   "module_short": "numpy",
-   "name": "_ArrayFunctionDispatcher"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "numpy",
-   "module_short": "numpy",
-   "name": "stack"
-  }
- ],
- "np.unique": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "numpy",
-   "module_short": "numpy",
-   "name": "_ArrayFunctionDispatcher"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "numpy",
-   "module_short": "numpy",
-   "name": "unique"
-  }
- ],
- "np.vstack": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "numpy",
-   "module_short": "numpy",
-   "name": "_ArrayFunctionDispatcher"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "numpy",
-   "module_short": "numpy",
-   "name": "vstack"
-  }
- ],
- "np.zeros": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "builtins",
-   "module_short": "builtins",
-   "name": "builtin_function_or_method"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "numpy",
-   "module_short": "numpy",
-   "name": "zeros"
-  }
- ],
- "np.zeros_like": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "numpy",
-   "module_short": "numpy",
-   "name": "_ArrayFunctionDispatcher"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "numpy",
-   "module_short": "numpy",
-   "name": "zeros_like"
-  }
- ],
  "pair": [
   {
    "is_class": false,
@@ -483,22 +90,6 @@
    "module": "builtins",
    "module_short": "builtins",
    "name": "tuple"
-  }
- ],
- "plt.figure": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "builtins",
-   "module_short": "builtins",
-   "name": "function"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "matplotlib.pyplot",
-   "module_short": "matplotlib.pyplot",
-   "name": "figure"
   }
  ],
  "plt.show": [
@@ -556,6 +147,29 @@
    "module": "swiftest",
    "module_short": "swiftest",
    "name": "Simulation"
+  }
+ ],
+ "swiftest.visualize.collision_movie": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "builtins",
+   "module_short": "builtins",
+   "name": "function"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "swiftest.visualize",
+   "module_short": "swiftest.visualize",
+   "name": "collision_movie"
+  },
+  {
+   "is_class": false,
+   "is_explicit": true,
+   "module": "swiftest.visualize",
+   "module_short": "swiftest.visualize",
+   "name": "collision_movie"
   }
  ],
  "tempfile.TemporaryDirectory": [

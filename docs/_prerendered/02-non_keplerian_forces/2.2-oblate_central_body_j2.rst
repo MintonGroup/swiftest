@@ -34,8 +34,8 @@ against each other and against the classic analytical secular :math:`J_2` rates.
 
     import tempfile
 
-    import awkward as ak
     import astropy.units as u
+    import awkward as ak
     import matplotlib.pyplot as plt
     import numpy as np
 
@@ -190,7 +190,7 @@ Visualize Nodal Regression and Apsidal Advance
 
 .. rst-class:: sphx-glr-timing
 
-   **Total running time of the script:** (0 minutes 0.286 seconds)
+   **Total running time of the script:** (0 minutes 0.275 seconds)
 
 
 .. _sphx_glr_download_auto_examples_02-non_keplerian_forces_2.2-oblate_central_body_j2.py:

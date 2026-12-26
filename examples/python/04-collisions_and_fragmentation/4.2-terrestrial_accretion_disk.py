@@ -15,7 +15,6 @@ import astropy.units as u
 import awkward as ak
 import matplotlib.pyplot as plt
 import numpy as np
-from matplotlib.animation import FuncAnimation
 
 import swiftest
 
@@ -112,78 +111,48 @@ with tempfile.TemporaryDirectory() as tmpdir:
     )
 
     # %%
-    # Each frame's bodies, with their osculating elements, and the origin of each body (initial conditions or the
-    # outcome of the collision that made it) from the body registry, ``sim.bodies``.
-    frames = sim.frames
-    origin = dict(zip(ak.to_list(sim.bodies.id), ak.to_list(sim.bodies.origin_type), strict=True))
-    time = (ak.to_numpy(frames.time) * u.yr).to_value(u.kyr)
-    disk = []
-    for pl in frames.pl:
-        el = pl.xv2el()
-        a, e, inc = ak.to_numpy(el.a), ak.to_numpy(el.e), ak.to_numpy(el.inc)
-        keep = (a > 0) & (a < 3.0)  # the terrestrial zone, without the Sun and the giant planets
-        kinds = np.array([origin[i] for i in ak.to_list(pl.id)])
-        disk.append({"a": a[keep], "e": e[keep], "inc": inc[keep], "mass": ak.to_numpy(pl.mass)[keep], "origin": kinds[keep]})
-
-    print(f"Initial disk bodies (a < 3 AU) : {len(disk[0]['a'])}, RMS e = {np.sqrt(np.mean(disk[0]['e'] ** 2)):.4f}")
-    print(f"Final disk bodies   (a < 3 AU) : {len(disk[-1]['a'])}, RMS e = {np.sqrt(np.mean(disk[-1]['e'] ** 2)):.4f}")
+    # :func:`swiftest.visualize.element_scatter` plots two orbital elements of the massive bodies at a frame, coloured by
+    # each body's origin (initial conditions, or the regime of the collision that made it, from the body registry
+    # ``sim.bodies``) and with marker areas proportional to mass. Frame 0 is the initial disk.
+    final = sim.frames[-1]
+    el = final.pl.xv2el()
+    a = ak.to_numpy(el.a)
+    e = ak.to_numpy(el.e)
+    disk = (a > 0) & (a < 3.0)  # the terrestrial zone, without the Sun and the giant planets
+    el0 = sim.frames[0].pl.xv2el()
+    a0, e0 = ak.to_numpy(el0.a), ak.to_numpy(el0.e)
+    disk0 = (a0 > 0) & (a0 < 3.0)
+    t_end = (float(final.time) * u.yr).to(u.kyr)
+    print(f"Initial disk bodies (a < 3 AU) : {disk0.sum()}, RMS e = {np.sqrt(np.mean(e0[disk0] ** 2)):.4f}")
+    print(f"Final disk bodies   (a < 3 AU) : {disk.sum()}, RMS e = {np.sqrt(np.mean(e[disk] ** 2)):.4f}")
     print(f"Collisions recorded            : {len(sim.collision_tree)}")
 
-# %%
-# The stirred disk
-# ----------------
-# The embryos stir the planetesimals, and Jupiter and Saturn excite the outer disk through their secular and mean-motion
-# resonances. Collisions merge bodies and break some of them up; the colours give each body's origin. Marker areas are
-# proportional to mass.
-colors = {
-    "Initial conditions": "0.25",
-    "Merger": "#257de0",
-    "Disruption": "#e0a100",
-    "Supercatastrophic": "#e0247d",
-    "Hit and run fragmentation": "#2ca02c",
-}
-m_scale = 60.0 / mb  # marker area of an embryo
+    # %%
+    # The stirred disk
+    # ----------------
+    # The embryos stir the planetesimals, and Jupiter and Saturn excite the outer disk through their secular and
+    # mean-motion resonances. Collisions merge bodies and break some of them up.
+    fig, axes = plt.subplots(2, 2, figsize=(11.5, 7.2), sharex=True, sharey="row", layout="constrained")
+    limits = {"e": (0.0, 0.25), "inc": (0.0, 8.0)}
+    for col, (frame, label) in enumerate([(0, "Initial disk"), (-1, f"After {t_end:.0f}")]):
+        for row, y in enumerate(("e", "inc")):
+            swiftest.visualize.element_scatter(
+                sim, "a", y, frame=frame, xlim=(0.2, 2.6), ylim=limits[y], legend=(row, col) == (0, 1), ax=axes[row, col]
+            )
+        axes[0, col].set_title(label)
+    for ax in axes.flat:
+        ax.label_outer()
+        ax.grid(alpha=0.25)
 
-
-def scatter_disk(ax, d, y):
-    for kind, color in colors.items():
-        sel = d["origin"] == kind
-        ax.scatter(d["a"][sel], d[y][sel], s=np.maximum(m_scale * d["mass"][sel], 2.0), color=color, alpha=0.8, label=kind)
-
-
-fig, axes = plt.subplots(2, 2, figsize=(11.5, 7.2), sharex=True, sharey="row", layout="constrained")
-for col, (k, label) in enumerate([(0, "Initial disk"), (-1, f"After {time[-1]:.0f} kyr")]):
-    scatter_disk(axes[0, col], disk[k], "e")
-    scatter_disk(axes[1, col], disk[k], "inc")
-    axes[0, col].set_title(label)
-    axes[1, col].set_xlabel("Semimajor axis (AU)")
-axes[0, 0].set(ylabel="Eccentricity", ylim=(0.0, 0.25))
-axes[1, 0].set(ylabel="Inclination (deg)", ylim=(0.0, 8.0), xlim=(0.2, 2.6))
-axes[0, 1].legend(loc="upper right", fontsize=8, markerscale=0.6)
-for ax in axes.flat:
+    # %%
+    # The disk in motion
+    # ------------------
+    # Eccentricity against semimajor axis, a frame every thousand years. The animation holds the data it draws, so it
+    # can be shown after the run's directory is gone.
+    fig_anim, ax = plt.subplots(figsize=(8, 4.5), layout="constrained")
     ax.grid(alpha=0.25)
+    animation = swiftest.visualize.element_scatter(
+        sim, "a", "e", animate=True, xlim=(0.2, 2.6), ylim=(0.0, 0.25), time_unit=u.kyr, ax=ax
+    )
 
-# %%
-# The disk in motion
-# ------------------
-# Eccentricity against semimajor axis, a frame every thousand years.
-fig_anim, ax = plt.subplots(figsize=(8, 4.5), layout="constrained")
-artists = {kind: ax.scatter([], [], s=[], color=color, alpha=0.8, label=kind) for kind, color in colors.items()}
-label = ax.text(0.5, 1.02, "", transform=ax.transAxes, ha="center", fontsize=11)
-ax.set(xlabel="Semimajor axis (AU)", ylabel="Eccentricity", xlim=(0.2, 2.6), ylim=(0.0, 0.25))
-ax.legend(loc="upper left", fontsize=8, markerscale=0.6)
-ax.grid(alpha=0.25)
-
-
-def draw(k):
-    d = disk[k]
-    for kind, scatter in artists.items():
-        sel = d["origin"] == kind
-        scatter.set_offsets(np.column_stack([d["a"][sel], d["e"][sel]]))
-        scatter.set_sizes(np.maximum(m_scale * d["mass"][sel], 2.0))
-    label.set_text(f"{time[k]:5.0f} kyr, {len(d['a'])} bodies")
-    return (*artists.values(), label)
-
-
-animation = FuncAnimation(fig_anim, draw, frames=len(time), interval=80, blit=True)
 plt.show()

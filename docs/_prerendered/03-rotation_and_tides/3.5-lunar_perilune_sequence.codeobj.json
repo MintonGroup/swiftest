@@ -24,22 +24,6 @@
    "name": "from_matrix"
   }
  ],
- "Rotation.from_quat": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "builtins",
-   "module_short": "builtins",
-   "name": "function"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "scipy.spatial.transform.Rotation",
-   "module_short": "scipy.spatial.transform.Rotation",
-   "name": "from_quat"
-  }
- ],
  "Slerp": [
   {
    "is_class": true,
@@ -1104,22 +1088,6 @@
    "module": "numpy",
    "module_short": "numpy",
    "name": "radians"
-  }
- ],
- "np.roll": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "numpy",
-   "module_short": "numpy",
-   "name": "_ArrayFunctionDispatcher"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "numpy",
-   "module_short": "numpy",
-   "name": "roll"
   }
  ],
  "np.searchsorted": [
@@ -2244,6 +2212,22 @@
    "module": "swiftest",
    "module_short": "swiftest",
    "name": "Simulation"
+  }
+ ],
+ "swiftest.rotation_from_attitude": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "builtins",
+   "module_short": "builtins",
+   "name": "function"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "swiftest",
+   "module_short": "swiftest",
+   "name": "rotation_from_attitude"
   }
  ],
  "targets": [

@@ -200,10 +200,9 @@ def lunar_system(simdir, years, att=None, rate=None):
     sim.add_body(name="Earth", mass=M_earth, radius=const.R_earth.to_value(u.km), rh=[0.0, 0.0, 0.0], vh=[0.0, 0.0, 0.0])
     kw = {}
     if att is not None:
-        q = Rotation.from_matrix(att).as_quat()
         kw = {
             "rot": np.degrees(rate) * att[:, 2],
-            "attitude": [q[3], q[0], q[1], q[2]],
+            "attitude": Rotation.from_matrix(att),
             "Ip": [C_moon] * 3,
             "c_lm": c_lm,
             "k2_elastic": k_E,
@@ -289,8 +288,7 @@ arcsec = u.rad.to(u.arcsec)
 def librations(data, o, P=None):
     """The libration in longitude and its fit: free period (fitted unless P is given), free and forced parts."""
     t = o["t"]
-    q = data.sel(name="Moon").attitude.values
-    R = Rotation.from_quat(np.column_stack([q[:, 1], q[:, 2], q[:, 3], q[:, 0]]))
+    R = data.sel(name="Moon").attitude.swiftest.rotation()
     eul = R.as_euler("ZXZ")
     tau = np.unwrap(eul[:, 0] + eul[:, 2]) - np.polyval(o["lam_fit"], t) - np.pi
     tau -= 2 * np.pi * np.round(tau.mean() / (2 * np.pi))

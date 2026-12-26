@@ -30,7 +30,7 @@ The initial conditions were found by trial and error. They place bodies of a few
 converging orbits. The last case is a four-body supercatastrophic collision in which all four bodies meet at the same
 moment.
 
-.. GENERATED FROM PYTHON SOURCE LINES 14-27
+.. GENERATED FROM PYTHON SOURCE LINES 14-24
 
 .. code-block:: Python
 
@@ -40,9 +40,6 @@ moment.
     import astropy.units as u
     import matplotlib.pyplot as plt
     import numpy as np
-    from matplotlib.animation import FuncAnimation
-    from matplotlib.collections import LineCollection
-    from scipy.spatial.transform import Rotation
 
     import swiftest
 
@@ -54,7 +51,7 @@ moment.
 
 
 
-.. GENERATED FROM PYTHON SOURCE LINES 29-35
+.. GENERATED FROM PYTHON SOURCE LINES 26-32
 
 The impacts
 -----------
@@ -63,7 +60,7 @@ year. The bodies have the density of rock, from which Swiftest computes their ra
 which set the radii directly. ``nfrag_reduction`` thins out the fragments that Fraggle generates, to keep the
 animations light.
 
-.. GENERATED FROM PYTHON SOURCE LINES 35-158
+.. GENERATED FROM PYTHON SOURCE LINES 32-155
 
 .. code-block:: Python
 
@@ -197,58 +194,19 @@ animations light.
 
 
 
-.. GENERATED FROM PYTHON SOURCE LINES 159-165
+.. GENERATED FROM PYTHON SOURCE LINES 156-162
 
-From the output to the frames of a movie
-----------------------------------------
-A fragment can be born and lost between two regular outputs, so the tracks come from the encounter output too
-(``include_encounters=True``), and the bodies are followed by id, since a surviving target can change its name. The
-encounter output records the state just after an impact; the state just before it, from ``sim.collision_tree``, is
-added so that the interpolation does not smear an impact across the preceding step.
+The movie
+---------
+:func:`swiftest.visualize.collision_movie` draws the bodies to scale in a frame centred on the colliding mass, with
+a line across each that turns with its spin. A fragment can be born and lost between two regular outputs, so the
+tracks come from the encounter output too, and the bodies are followed by id, since a surviving target can change its
+name. The animation is made while the run's output exists; it reads nothing afterwards.
 
-.. GENERATED FROM PYTHON SOURCE LINES 165-236
+.. GENERATED FROM PYTHON SOURCE LINES 162-174
 
 .. code-block:: Python
 
-
-
-    def movie_frames(sim, nframes):
-        """Each body's position, radius and spin orientation at evenly spaced times, centred on the colliding mass."""
-        frames = sim.frames
-        times = np.linspace(frames.time[0], frames.time[-1], nframes)
-        ids = set(frames.pl.id[0].tolist())
-        impacts = {}
-        for event in sim.collision_tree:
-            ids.update(event.after.id.tolist())
-            for body in event.before:
-                impacts.setdefault(int(body.id), []).append((event.time, body))
-
-        shape = (nframes, len(ids))
-        xy, gm, radius, spin = np.zeros((*shape, 2)), np.zeros(shape), np.zeros(shape), np.zeros((*shape, 3))
-        for j, body_id in enumerate(sorted(ids)):
-            track = sim.trajectory(body_id, include_encounters=True)
-            fields = (track.time, track.rh.x, track.rh.y, track.Gmass, track.radius, track.rot.x, track.rot.y, track.rot.z)
-            samples = np.column_stack([np.asarray(field) for field in fields])
-            for t, b in impacts.get(body_id, []):
-                incoming = [np.nextafter(t, -np.inf), b.rh.x, b.rh.y, b.Gmass, b.radius, b.rot.x, b.rot.y, b.rot.z]
-                samples = np.vstack((samples, incoming))
-            ts, index = np.unique(samples[:, 0], return_index=True)  # regular frames and encounter steps can coincide
-            active = (times >= ts[0]) & (times <= ts[-1])
-            values = np.column_stack([np.interp(times[active], ts, col) for col in samples[index, 1:].T])
-            xy[active, j] = values[:, :2]
-            gm[active, j] = values[:, 2]
-            radius[active, j] = values[:, 3]
-            spin[active, j] = values[:, 4:]
-
-        # Bodies that do not exist at a time have no mass, and so no weight in the centre; the Sun is not in the tracks
-        center = (gm[..., None] * xy).sum(axis=1) / gm.sum(axis=1)[:, None]
-        xy -= center[:, None, :]
-        # The spin is in degrees per year: integrate it for the angle each body has turned through
-        angles = np.zeros_like(spin)
-        angles[1:] = np.cumsum(spin[:-1] * np.diff(times)[:, None, None], axis=0)
-        directions = Rotation.from_rotvec(angles.reshape(-1, 3), degrees=True).apply([0.0, 1.0, 0.0])
-        offsets = directions.reshape(angles.shape)[..., :2] * radius[..., None]
-        return xy, radius, offsets
 
 
     def collision_movie(style, nframes=200):
@@ -256,29 +214,9 @@ added so that the interpolation does not smear an impact across the preceding st
         case = scenarios[style]
         with tempfile.TemporaryDirectory() as tmpdir:
             sim = run_collision(tmpdir, case)
-            xy, radius, offsets = movie_frames(sim, nframes)
             nafter = sum(len(event.after) for event in sim.collision_tree)
             print(f"{case['title']}: {len(sim.collision_tree)} collision(s), {nafter} bodies after them")
-
-        scale = np.ptp(xy[0, radius[0] > 0, 1]) * case.get("zoom", 1.0)
-        fig = plt.figure(figsize=(4, 4))
-        ax = fig.add_axes([0.1, 0.1, 0.8, 0.8])
-        ax.set(xlim=(-scale, scale), ylim=(-scale, scale), xticks=[], yticks=[], xlabel="x", ylabel="y")
-        ax.set_title(case["title"], fontsize=11)
-        points_per_au = fig.get_figwidth() * 72 * ax.get_position().width / (2 * scale)
-        bodies = ax.scatter([], [], color="black", linewidths=0)
-        diameters = ax.add_collection(LineCollection([], colors="xkcd:beige", linewidths=1))
-
-        def update(frame):
-            active = radius[frame] > 0
-            pos = xy[frame, active]
-            delta = offsets[frame, active]
-            bodies.set_offsets(pos)
-            bodies.set_sizes((2 * radius[frame, active] * points_per_au) ** 2)
-            diameters.set_segments(np.stack((pos - delta, pos + delta), axis=1))
-            return bodies, diameters
-
-        return FuncAnimation(fig, update, frames=nframes, interval=1000 / 30, blit=True)
+            return swiftest.visualize.collision_movie(sim, nframes, zoom=case.get("zoom", 1.0), title=case["title"])
 
 
 
@@ -288,14 +226,14 @@ added so that the interpolation does not smear an impact across the preceding st
 
 
 
-.. GENERATED FROM PYTHON SOURCE LINES 237-241
+.. GENERATED FROM PYTHON SOURCE LINES 175-179
 
 Disruption
 ----------
 A small projectile strikes a target a hundred times its mass hard enough to break it apart. The largest remnant holds
 a good part of the mass; the rest leaves as fragments.
 
-.. GENERATED FROM PYTHON SOURCE LINES 241-244
+.. GENERATED FROM PYTHON SOURCE LINES 179-182
 
 .. code-block:: Python
 
@@ -323,11 +261,11 @@ a good part of the mass; the rest leaves as fragments.
 
 
 
-.. GENERATED FROM PYTHON SOURCE LINES 245-246
+.. GENERATED FROM PYTHON SOURCE LINES 183-184
 
 The same impact off axis: the debris carries away angular momentum and sets the remnant spinning.
 
-.. GENERATED FROM PYTHON SOURCE LINES 246-249
+.. GENERATED FROM PYTHON SOURCE LINES 184-187
 
 .. code-block:: Python
 
@@ -355,13 +293,13 @@ The same impact off axis: the debris carries away angular momentum and sets the 
 
 
 
-.. GENERATED FROM PYTHON SOURCE LINES 250-253
+.. GENERATED FROM PYTHON SOURCE LINES 188-191
 
 Supercatastrophic disruption
 ----------------------------
 A projectile with a tenth of the target's mass shatters it: no remnant holds more than a tenth of the total mass.
 
-.. GENERATED FROM PYTHON SOURCE LINES 253-256
+.. GENERATED FROM PYTHON SOURCE LINES 191-194
 
 .. code-block:: Python
 
@@ -389,11 +327,11 @@ A projectile with a tenth of the target's mass shatters it: no remnant holds mor
 
 
 
-.. GENERATED FROM PYTHON SOURCE LINES 257-258
+.. GENERATED FROM PYTHON SOURCE LINES 195-196
 
 Off axis, with both bodies spinning.
 
-.. GENERATED FROM PYTHON SOURCE LINES 258-261
+.. GENERATED FROM PYTHON SOURCE LINES 196-199
 
 .. code-block:: Python
 
@@ -421,13 +359,13 @@ Off axis, with both bodies spinning.
 
 
 
-.. GENERATED FROM PYTHON SOURCE LINES 262-265
+.. GENERATED FROM PYTHON SOURCE LINES 200-203
 
 Hit and run
 -----------
 A grazing impact that does not stop the projectile. It passes the target and is itself disrupted by the encounter.
 
-.. GENERATED FROM PYTHON SOURCE LINES 265-268
+.. GENERATED FROM PYTHON SOURCE LINES 203-206
 
 .. code-block:: Python
 
@@ -455,11 +393,11 @@ A grazing impact that does not stop the projectile. It passes the target and is 
 
 
 
-.. GENERATED FROM PYTHON SOURCE LINES 269-270
+.. GENERATED FROM PYTHON SOURCE LINES 207-208
 
 A slightly faster, more glancing pass leaves both bodies intact.
 
-.. GENERATED FROM PYTHON SOURCE LINES 270-273
+.. GENERATED FROM PYTHON SOURCE LINES 208-211
 
 .. code-block:: Python
 
@@ -487,13 +425,13 @@ A slightly faster, more glancing pass leaves both bodies intact.
 
 
 
-.. GENERATED FROM PYTHON SOURCE LINES 274-277
+.. GENERATED FROM PYTHON SOURCE LINES 212-215
 
 Merger
 ------
 A slow impact: the projectile cannot escape the target, and the two merge.
 
-.. GENERATED FROM PYTHON SOURCE LINES 277-280
+.. GENERATED FROM PYTHON SOURCE LINES 215-218
 
 .. code-block:: Python
 
@@ -521,12 +459,12 @@ A slow impact: the projectile cannot escape the target, and the two merge.
 
 
 
-.. GENERATED FROM PYTHON SOURCE LINES 281-283
+.. GENERATED FROM PYTHON SOURCE LINES 219-221
 
 The same impact onto a target spinning near its breakup rate. The merged body would spin faster than it can hold
 together, so Fraggle does not merge them.
 
-.. GENERATED FROM PYTHON SOURCE LINES 283-286
+.. GENERATED FROM PYTHON SOURCE LINES 221-224
 
 .. code-block:: Python
 
@@ -554,14 +492,14 @@ together, so Fraggle does not merge them.
 
 
 
-.. GENERATED FROM PYTHON SOURCE LINES 287-291
+.. GENERATED FROM PYTHON SOURCE LINES 225-229
 
 Four bodies at once
 -------------------
 Four equal bodies converge from the corners of a square and meet at the same moment, which SyMBA resolves as one
 collision with four participants.
 
-.. GENERATED FROM PYTHON SOURCE LINES 291-293
+.. GENERATED FROM PYTHON SOURCE LINES 229-231
 
 .. code-block:: Python
 
@@ -591,7 +529,7 @@ collision with four participants.
 
 .. rst-class:: sphx-glr-timing
 
-   **Total running time of the script:** (0 minutes 26.007 seconds)
+   **Total running time of the script:** (0 minutes 27.124 seconds)
 
 
 .. _sphx_glr_download_auto_examples_04-collisions_and_fragmentation_4.1-fraggle_collision.py:

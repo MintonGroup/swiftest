@@ -22,6 +22,7 @@ import tempfile
 
 import matplotlib.pyplot as plt
 import numpy as np
+from scipy.spatial.transform import Rotation
 
 import swiftest
 
@@ -32,44 +33,19 @@ import swiftest
 # For a uniform ellipsoid with semi-axes :math:`a > b > c`, the principal moments are
 # :math:`A \propto b^2 + c^2`, :math:`B \propto a^2 + c^2` and :math:`C \propto a^2 + b^2`. Hyperion's axes give
 # :math:`(B - A)/C = 0.26`, and the strength of the torque, :math:`\omega_0 = \sqrt{3 (B - A) / C} = 0.89`. ``Ip``
-# holds the moments divided by :math:`m R^2`. ``attitude`` is a unit quaternion that turns the body's principal axes
-# into the simulation frame; the angle :math:`\theta` of the long axis in the orbit plane is a turn about the orbit
-# normal.
+# holds the moments divided by :math:`m R^2`, which :func:`swiftest.Ip_from_ellipsoid` computes from the axes and the
+# radius the body is given. ``attitude`` turns the body's principal axes into the simulation frame; it takes a SciPy
+# ``Rotation``. The angle :math:`\theta` of the long axis in the orbit plane is a turn about the orbit normal.
 
 axes = np.array([190.0, 145.0, 114.0])  # km
 radius = 135.0  # km
-Ip = np.array([axes[1] ** 2 + axes[2] ** 2, axes[0] ** 2 + axes[2] ** 2, axes[0] ** 2 + axes[1] ** 2]) / (5 * radius**2)
+Ip = swiftest.Ip_from_ellipsoid(*axes, radius=radius)
 omega0 = np.sqrt(3 * (Ip[1] - Ip[0]) / Ip[2])
 print(f"Ip = {np.round(Ip, 4)},  omega_0 = {omega0:.3f}")
 
 a_orbit = 1.48e6  # km
 e_orbit = 0.1
 m_saturn = 5.683e26  # kg
-
-
-def quat_z(angle):
-    """A turn by angle about the orbit normal."""
-    return np.array([np.cos(angle / 2), 0.0, 0.0, np.sin(angle / 2)])
-
-
-def quat_x(angle):
-    """A turn by angle about the body's long axis, which tilts its spin axis away from the orbit normal."""
-    return np.array([np.cos(angle / 2), np.sin(angle / 2), 0.0, 0.0])
-
-
-def quat_mul(p, q):
-    return np.array([p[0] * q[0] - p[1:] @ q[1:], *(p[0] * q[1:] + q[0] * p[1:] + np.cross(p[1:], q[1:]))])
-
-
-def quat_matrix(q):
-    q0, q1, q2, q3 = q
-    return np.array(
-        [
-            [1 - 2 * (q2**2 + q3**2), 2 * (q1 * q2 - q0 * q3), 2 * (q1 * q3 + q0 * q2)],
-            [2 * (q1 * q2 + q0 * q3), 1 - 2 * (q1**2 + q3**2), 2 * (q2 * q3 - q0 * q1)],
-            [2 * (q1 * q3 - q0 * q2), 2 * (q2 * q3 + q0 * q1), 1 - 2 * (q1**2 + q2**2)],
-        ]
-    )
 
 
 def hyperion_system(simdir, starts):
@@ -85,10 +61,11 @@ def hyperion_system(simdir, starts):
     n = np.sqrt(gm / a_orbit**3)
     varpi = np.linspace(0.0, 360.0, len(starts), endpoint=False)
     for k, (theta, rate, tilt) in enumerate(starts):
-        q = quat_mul(quat_z(theta + np.radians(varpi[k])), quat_x(tilt))
-        rot = np.degrees(quat_matrix(q) @ [0.0, 0.0, rate * n])
+        # Tilt the spin axis by a turn about the long axis, then turn the long axis in the orbit plane
+        attitude = Rotation.from_euler("z", theta + np.radians(varpi[k])) * Rotation.from_euler("x", tilt)
+        rot = np.degrees(attitude.apply([0.0, 0.0, rate * n]))
         sim.add_body(name=f"Hyperion{k:02d}", mass=1e6, radius=radius, a=a_orbit, e=e_orbit, inc=0.0, capom=0.0,
-                     omega=varpi[k], capm=0.0, Ip=Ip, rot=rot, attitude=q)  # fmt: skip
+                     omega=varpi[k], capm=0.0, Ip=Ip, rot=rot, attitude=attitude)  # fmt: skip
     return sim, n, np.radians(varpi)
 
 
@@ -115,11 +92,14 @@ with tempfile.TemporaryDirectory() as tmpdir:
     sim.run(tstop=norbits * period, dt=period / 100, tstep_out=period)
     data = sim.to_xarray("data")
 
+# The principal axes in the simulation frame, from the attitudes: ``long_axis`` is the body's x axis
+long_axis = data.attitude.swiftest.principal_axes().sel(axis="x")
+
 fig, ax = plt.subplots(figsize=(7, 5))
 for k in range(len(starts)):
     h = data.sel(name=f"Hyperion{k:02d}")
-    q = h.attitude.values
-    theta = np.mod(2 * np.arctan2(q[:, 3], q[:, 0]) - varpi[k], np.pi)
+    x = long_axis.sel(name=f"Hyperion{k:02d}")
+    theta = np.mod(np.arctan2(x.sel(space="y"), x.sel(space="x")).values - varpi[k], np.pi)
     rate = np.radians(h.rot.values[:, 2]) / n
     ax.plot(theta, rate, ",", color=plt.cm.viridis(k / len(starts)))
 ax.set_xlim(0, np.pi)
@@ -150,18 +130,19 @@ with tempfile.TemporaryDirectory() as tmpdir:
     data = sim.to_xarray("data")
 
 orbits = data.time.values / period
+principal = data.attitude.swiftest.principal_axes()
 fig, (ax1, ax2) = plt.subplots(2, 1, figsize=(7, 7), sharex=True)
 for k, label in [(0, r"chaotic zone, $\dot\theta = 1.6\,n$"), (1, r"fast spin, $\dot\theta = 4\,n$")]:
-    q = data.sel(name=f"Hyperion{k:02d}").attitude.values
-    tilt = np.degrees(np.arccos(np.clip([quat_matrix(qq)[2, 2] for qq in q], -1, 1)))
+    spin_axis = principal.sel(name=f"Hyperion{k:02d}", axis="z")
+    tilt = np.degrees(np.arccos(np.clip(spin_axis.sel(space="z").values, -1, 1)))
     ax1.semilogy(orbits, tilt, label=label)
 ax1.set_ylabel("Tilt of the largest-moment axis (deg)")
 ax1.legend()
 
-qa = data.sel(name="Hyperion02").attitude.values
-qb = data.sel(name="Hyperion03").attitude.values
-theta_a = np.unwrap(2 * np.arctan2(qa[:, 3], qa[:, 0]) - varpi[2])
-theta_b = np.unwrap(2 * np.arctan2(qb[:, 3], qb[:, 0]) - varpi[3])
+xa = principal.sel(name="Hyperion02", axis="x")
+xb = principal.sel(name="Hyperion03", axis="x")
+theta_a = np.unwrap(np.arctan2(xa.sel(space="y"), xa.sel(space="x")).values - varpi[2])
+theta_b = np.unwrap(np.arctan2(xb.sel(space="y"), xb.sel(space="x")).values - varpi[3])
 separation = np.abs(np.angle(np.exp(1j * (theta_a - theta_b))))
 ax2.semilogy(orbits, separation)
 growing = (separation > 1e-8) & (separation < 1e-2)

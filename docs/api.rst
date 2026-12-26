@@ -102,6 +102,21 @@ Gravitional Harmonics Functions
     shgrav.clm_from_ellipsoid
     shgrav.clm_from_relief
 
+Orientation Functions
+=====================
+
+Conversions between Swiftest's attitude quaternions, which are scalar first, and SciPy rotations, and the moments of
+inertia of an ellipsoid. The ``swiftest`` xarray accessor gives an attitude its ``rotation()`` and
+``principal_axes()``.
+
+.. autosummary::
+    :toctree: generated/
+
+    orientation.attitude_from_rotation
+    orientation.rotation_from_attitude
+    orientation.principal_axes_from_attitude
+    orientation.Ip_from_ellipsoid
+
 Rheology Functions
 ==================
 
@@ -112,6 +127,26 @@ Rheology Functions
     rheology.rubble_pile_modes
     rheology.RelaxationModes
 
+
+Plotting Functions
+==================
+
+Plots of a run, in ``swiftest.visualize``. Each takes the :class:`~swiftest.Simulation` whose output it draws and an
+optional Matplotlib ``ax`` to draw into, and returns the Axes, or the Animation for the animated ones. They need
+Matplotlib (``pip install swiftest[plot]``).
+
+.. autosummary::
+    :toctree: generated/
+
+    visualize.orbits
+    visualize.conservation
+    visualize.element_scatter
+    visualize.collision_movie
+    visualize.ring
+    visualize.ring_animation
+    visualize.ring_mass
+    visualize.sim_unit
+    visualize.collisions
 
 Input/Output Processing Functions
 ==================================

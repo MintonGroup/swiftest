@@ -27,7 +27,7 @@ supports full rotating spherical-harmonic gravity fields via :math:`4\pi`-normal
 ``c_lm`` (which can be passed directly or generated from principal axes with
 :func:`swiftest.clm_from_ellipsoid` when ``pyshtools`` is installed).
 
-.. GENERATED FROM PYTHON SOURCE LINES 11-21
+.. GENERATED FROM PYTHON SOURCE LINES 11-20
 
 .. code-block:: Python
 
@@ -37,7 +37,6 @@ supports full rotating spherical-harmonic gravity fields via :math:`4\pi`-normal
     import astropy.units as u
     import awkward as ak
     import matplotlib.pyplot as plt
-    import numpy as np
 
     import swiftest
 
@@ -48,7 +47,7 @@ supports full rotating spherical-harmonic gravity fields via :math:`4\pi`-normal
 
 
 
-.. GENERATED FROM PYTHON SOURCE LINES 22-28
+.. GENERATED FROM PYTHON SOURCE LINES 21-27
 
 Compute Chariklo's :math:`4\pi`-Normalized Ellipsoid Gravity Coefficients
 -------------------------------------------------------------------------
@@ -57,7 +56,7 @@ Following Leiva et al. (2017), Chariklo's Jacobi ellipsoid has semi-axes
 and rotation period :math:`P_{\rm rot} = 7.004` hours. :func:`swiftest.clm_from_ellipsoid` expands the gravity field
 of a homogeneous body of that shape in Swiftest's geodesy (:math:`4\pi`) normalization, relative to :math:`R_0`.
 
-.. GENERATED FROM PYTHON SOURCE LINES 28-43
+.. GENERATED FROM PYTHON SOURCE LINES 27-38
 
 .. code-block:: Python
 
@@ -66,11 +65,7 @@ of a homogeneous body of that shape in Swiftest's geodesy (:math:`4\pi`) normali
     ref_radius = 123.0  # km
     a_ax, b_ax, c_ax = 157.0, 139.0, 86.0  # km
     cb_rot = [0.0, 0.0, 1.0] * u.cycle / (7.004 * u.hour)
-    density = (cb_mass / (4.0 / 3.0 * np.pi * a_ax * b_ax * c_ax * u.km**3)).to_value(u.kg / u.km**3)
-
-    c_lm, _ = swiftest.clm_from_ellipsoid(
-        cb_mass.to_value(u.kg), density, a_ax, b_ax, c_ax, lmax=4, lref_radius=True, ref_radius=ref_radius
-    )
+    c_lm = swiftest.clm_from_ellipsoid(cb_mass.to_value(u.kg), a=a_ax, b=b_ax, c=c_ax, lmax=4, ref_radius=ref_radius)
 
     print(f"Reference radius : {ref_radius:.1f} km")
     print(f"C_20 (oblateness): {c_lm[0, 2, 0]:+.5f}")
@@ -85,20 +80,20 @@ of a homogeneous body of that shape in Swiftest's geodesy (:math:`4\pi`) normali
  .. code-block:: none
 
     Reference radius : 123.0 km
-    C_20 (oblateness): -0.08685
-    C_22 (ellipticity): +0.02751
+    C_20 (oblateness): -0.08625
+    C_22 (ellipticity): +0.02728
 
 
 
 
-.. GENERATED FROM PYTHON SOURCE LINES 44-48
+.. GENERATED FROM PYTHON SOURCE LINES 39-43
 
 Integrate Ring Particles Around Rotating Triaxial Chariklo
 ----------------------------------------------------------
 We place three test particles spanning Chariklo's inner-to-ring radial zone (260, 320, and
 391 km — the location of Chariklo's C1R ring) and integrate for 10 days.
 
-.. GENERATED FROM PYTHON SOURCE LINES 48-84
+.. GENERATED FROM PYTHON SOURCE LINES 43-79
 
 .. code-block:: Python
 
@@ -145,14 +140,14 @@ We place three test particles spanning Chariklo's inner-to-ring radial zone (260
 
 
 
-.. GENERATED FROM PYTHON SOURCE LINES 85-89
+.. GENERATED FROM PYTHON SOURCE LINES 80-84
 
 Plot Non-Axisymmetric Orbital Perturbations Across Radial Distance
 ------------------------------------------------------------------
 Closer to the rotating triaxial body, the :math:`C_{22}` sectorial potential drives stronger
 short-period oscillations in semi-major axis and forced eccentricity.
 
-.. GENERATED FROM PYTHON SOURCE LINES 89-113
+.. GENERATED FROM PYTHON SOURCE LINES 84-108
 
 .. code-block:: Python
 
@@ -195,7 +190,7 @@ short-period oscillations in semi-major axis and forced eccentricity.
 
 .. rst-class:: sphx-glr-timing
 
-   **Total running time of the script:** (0 minutes 0.239 seconds)
+   **Total running time of the script:** (0 minutes 0.220 seconds)
 
 
 .. _sphx_glr_download_auto_examples_02-non_keplerian_forces_2.3-spherical_harmonics_gravity.py:

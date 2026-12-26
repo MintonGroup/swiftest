@@ -113,7 +113,7 @@ x /= np.linalg.norm(x)
 axes = np.column_stack([x, np.cross(pole, x), pole])
 rate = 360 / 27.32166
 spin = {
-    "attitude": np.roll(Rotation.from_matrix(axes).as_quat(), 1),
+    "attitude": Rotation.from_matrix(axes),
     "rot": rate * pole,
     "Ip": [C] * 3,
     "k2_elastic": k_E,

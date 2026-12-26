@@ -23,18 +23,19 @@ Terrestrial Accretion Disk with SyMBA and Fraggle (Chambers 2013)
 
 This example builds the classic terrestrial planet formation disk from Chambers (2013) — 14
 Mars-sized planetary embryos and 140 smaller planetesimals distributed across 0.3–2.0 AU with a
-broken power-law surface density profile alongside the giant planets — and integrates the early
-dynamical excitation and collisional evolution using ``symba`` with ``collision_model="fraggle"``.
+broken power-law surface density profile alongside the giant planets — and follows the first 200,000 years of its
+dynamical excitation and collisional evolution using ``symba`` with ``collision_model="fraggle"``. Chambers followed
+the disk for 300 million years, until the planets had finished growing.
 
-.. GENERATED FROM PYTHON SOURCE LINES 10-20
+.. GENERATED FROM PYTHON SOURCE LINES 11-21
 
 .. code-block:: Python
 
 
     import tempfile
 
-    import awkward as ak
     import astropy.units as u
+    import awkward as ak
     import matplotlib.pyplot as plt
     import numpy as np
 
@@ -47,14 +48,14 @@ dynamical excitation and collisional evolution using ``symba`` with ``collision_
 
 
 
-.. GENERATED FROM PYTHON SOURCE LINES 21-25
+.. GENERATED FROM PYTHON SOURCE LINES 22-26
 
 Generate the Chambers (2013) Broken Power-Law Disk Profile
 ----------------------------------------------------------
 Following Chambers (2013) Section 2.1, the solid surface density declines linearly inward from
 0.7 AU to 0 at 0.3 AU and falls as :math:`a^{-3/2}` from 0.7 AU to 2.0 AU.
 
-.. GENERATED FROM PYTHON SOURCE LINES 25-131
+.. GENERATED FROM PYTHON SOURCE LINES 26-159
 
 .. code-block:: Python
 
@@ -129,42 +130,89 @@ Following Chambers (2013) Section 2.1, the solid surface density declines linear
         )
 
         # %%
-        # Integrate the Early Dynamical Excitation Phase
-        # ----------------------------------------------
-        # For gallery speed we integrate 500 years (dt ~ 6 days), enough to observe gravitational
-        # stirring of the planetesimal swarm by embryos and Jupiter.
+        # Integrate the disk
+        # ------------------
+        # The step is Chambers's, 1/60 of a year (about 6 days), and a frame is saved every thousand years. Bodies lighter
+        # than half a planetesimal do not interact with each other, and Fraggle makes no fragment smaller than
+        # :math:`10^{-4}` of a planetesimal. The run takes about ten minutes.
 
         sim.run(
             tstart=0.0,
-            tstop=500.0,
-            dt=50.0 / 3000,  # about 6 days, a whole number of steps per output
-            tstep_out=50.0,
+            tstop=2.0e5,
+            dt=1.0 / 60.0,
+            tstep_out=1000.0,
             mtiny=0.5 * ms,
             minimum_fragment_mass=1e-4 * ms,
             nfrag_reduction=30.0,
         )
 
-        frames = sim.frames
-        el_init = frames.pl[0].xv2el()
-        el_final = frames.pl[-1].xv2el()
-
-        a0, e0, inc0 = ak.to_numpy(el_init.a), ak.to_numpy(el_init.e), ak.to_numpy(el_init.inc)
-        r0 = ak.to_numpy(frames.pl[0].radius)
-
-        a1, e1, inc1 = ak.to_numpy(el_final.a), ak.to_numpy(el_final.e), ak.to_numpy(el_final.inc)
-        r1 = ak.to_numpy(frames.pl[-1].radius)
-
-        # Restrict to the terrestrial zone (a < 3 AU)
-        m0 = a0 < 3.0
-        m1 = a1 < 3.0
-        a0, e0, inc0, r0 = a0[m0], e0[m0], inc0[m0], r0[m0]
-        a1, e1, inc1, r1 = a1[m1], e1[m1], inc1[m1], r1[m1]
-
-        print(f"Initial disk bodies (a < 3 AU) : {len(a0)}, RMS e = {np.sqrt(np.mean(e0**2)):.4f}")
-        print(f"Final disk bodies   (a < 3 AU) : {len(a1)}, RMS e = {np.sqrt(np.mean(e1**2)):.4f}")
+        # %%
+        # :func:`swiftest.visualize.element_scatter` plots two orbital elements of the massive bodies at a frame, coloured by
+        # each body's origin (initial conditions, or the regime of the collision that made it, from the body registry
+        # ``sim.bodies``) and with marker areas proportional to mass. Frame 0 is the initial disk.
+        final = sim.frames[-1]
+        el = final.pl.xv2el()
+        a = ak.to_numpy(el.a)
+        e = ak.to_numpy(el.e)
+        disk = (a > 0) & (a < 3.0)  # the terrestrial zone, without the Sun and the giant planets
+        el0 = sim.frames[0].pl.xv2el()
+        a0, e0 = ak.to_numpy(el0.a), ak.to_numpy(el0.e)
+        disk0 = (a0 > 0) & (a0 < 3.0)
+        t_end = (float(final.time) * u.yr).to(u.kyr)
+        print(f"Initial disk bodies (a < 3 AU) : {disk0.sum()}, RMS e = {np.sqrt(np.mean(e0[disk0] ** 2)):.4f}")
+        print(f"Final disk bodies   (a < 3 AU) : {disk.sum()}, RMS e = {np.sqrt(np.mean(e[disk] ** 2)):.4f}")
         print(f"Collisions recorded            : {len(sim.collision_tree)}")
 
+        # %%
+        # The stirred disk
+        # ----------------
+        # The embryos stir the planetesimals, and Jupiter and Saturn excite the outer disk through their secular and
+        # mean-motion resonances. Collisions merge bodies and break some of them up.
+        fig, axes = plt.subplots(2, 2, figsize=(11.5, 7.2), sharex=True, sharey="row", layout="constrained")
+        limits = {"e": (0.0, 0.25), "inc": (0.0, 8.0)}
+        for col, (frame, label) in enumerate([(0, "Initial disk"), (-1, f"After {t_end:.0f}")]):
+            for row, y in enumerate(("e", "inc")):
+                swiftest.visualize.element_scatter(
+                    sim, "a", y, frame=frame, xlim=(0.2, 2.6), ylim=limits[y], legend=(row, col) == (0, 1), ax=axes[row, col]
+                )
+            axes[0, col].set_title(label)
+        for ax in axes.flat:
+            ax.label_outer()
+            ax.grid(alpha=0.25)
 
+        # %%
+        # The disk in motion
+        # ------------------
+        # Eccentricity against semimajor axis, a frame every thousand years. The animation holds the data it draws, so it
+        # can be shown after the run's directory is gone.
+        fig_anim, ax = plt.subplots(figsize=(8, 4.5), layout="constrained")
+        ax.grid(alpha=0.25)
+        animation = swiftest.visualize.element_scatter(
+            sim, "a", "e", animate=True, xlim=(0.2, 2.6), ylim=(0.0, 0.25), time_unit=u.kyr, ax=ax
+        )
+
+    plt.show()
+
+
+
+.. rst-class:: sphx-glr-horizontal
+
+
+    *
+
+      .. image-sg:: /auto_examples/04-collisions_and_fragmentation/images/sphx_glr_4.2-terrestrial_accretion_disk_001.png
+         :alt: Initial disk, After 200 kyr
+         :srcset: /auto_examples/04-collisions_and_fragmentation/images/sphx_glr_4.2-terrestrial_accretion_disk_001.png
+         :class: sphx-glr-multi-img
+
+    *
+
+      .. video:: /auto_examples/04-collisions_and_fragmentation/images/sphx_glr_4.2-terrestrial_accretion_disk_002.mp4
+         :class: sphx-glr-multi-img
+         :height: 450
+         :width: 800
+         :autoplay:
+         :loop:
 
 
 
@@ -173,62 +221,8 @@ Following Chambers (2013) Section 2.1, the solid surface density declines linear
  .. code-block:: none
 
     Initial disk bodies (a < 3 AU) : 154, RMS e = 0.0136
-    Final disk bodies   (a < 3 AU) : 154, RMS e = 0.0153
-    Collisions recorded            : 0
-
-
-
-
-.. GENERATED FROM PYTHON SOURCE LINES 132-134
-
-Compare Initial vs. Stirred Planetesimal Disk
----------------------------------------------
-
-.. GENERATED FROM PYTHON SOURCE LINES 134-167
-
-.. code-block:: Python
-
-    fig, axes = plt.subplots(2, 2, figsize=(11.5, 7.2), sharex=True, constrained_layout=True)
-
-    r_thresh = 2.0e-5  # AU separates embryos from planetesimals
-
-
-    def plot_disk(ax_e, ax_i, a_arr, e_arr, i_arr, r_arr, title_prefix):
-        is_emb = r_arr >= r_thresh
-        s_plan = np.clip(r_arr[~is_emb] * 1.4e6, 8.0, 45.0)
-        s_emb = np.clip(r_arr[is_emb] * 3.5e6, 55.0, 180.0)
-
-        ax_e.scatter(a_arr[~is_emb], e_arr[~is_emb], s=s_plan, color="#1f77b4", alpha=0.65, label="Planetesimals")
-        ax_e.scatter(a_arr[is_emb], e_arr[is_emb], s=s_emb, color="#d62728", edgecolor="black", lw=0.7, zorder=5, label="Embryos")
-        ax_e.set_ylim(0.0, 0.065)
-        ax_e.set_title(f"{title_prefix}: Eccentricity")
-        ax_e.grid(alpha=0.25)
-
-        ax_i.scatter(a_arr[~is_emb], i_arr[~is_emb], s=s_plan, color="#1f77b4", alpha=0.65)
-        ax_i.scatter(a_arr[is_emb], i_arr[is_emb], s=s_emb, color="#d62728", edgecolor="black", lw=0.7, zorder=5)
-        ax_i.set_xlim(0.2, 2.3)
-        ax_i.set_ylim(0.0, 1.8)
-        ax_i.set_xlabel("Semi-major Axis $a$ (AU)")
-        ax_i.set_title(f"{title_prefix}: Inclination")
-        ax_i.grid(alpha=0.25)
-
-
-    plot_disk(axes[0, 0], axes[1, 0], a0, e0, inc0, r0, "Initial Disk ($t = 0$ yr)")
-    plot_disk(axes[0, 1], axes[1, 1], a1, e1, inc1, r1, "Evolved Disk ($t = 500$ yr)")
-
-    axes[0, 0].set_ylabel("Eccentricity $e$")
-    axes[1, 0].set_ylabel("Inclination $i$ (deg)")
-    axes[0, 0].legend(loc="upper right", frameon=True)
-
-    plt.show()
-
-
-
-.. image-sg:: /auto_examples/04-collisions_and_fragmentation/images/sphx_glr_4.2-terrestrial_accretion_disk_001.png
-   :alt: Initial Disk ($t = 0$ yr): Eccentricity, Evolved Disk ($t = 500$ yr): Eccentricity, Initial Disk ($t = 0$ yr): Inclination, Evolved Disk ($t = 500$ yr): Inclination
-   :srcset: /auto_examples/04-collisions_and_fragmentation/images/sphx_glr_4.2-terrestrial_accretion_disk_001.png
-   :class: sphx-glr-single-img
-
+    Final disk bodies   (a < 3 AU) : 152, RMS e = 0.0875
+    Collisions recorded            : 27
 
 
 
@@ -236,7 +230,7 @@ Compare Initial vs. Stirred Planetesimal Disk
 
 .. rst-class:: sphx-glr-timing
 
-   **Total running time of the script:** (0 minutes 2.007 seconds)
+   **Total running time of the script:** (11 minutes 19.447 seconds)
 
 
 .. _sphx_glr_download_auto_examples_04-collisions_and_fragmentation_4.2-terrestrial_accretion_disk.py:

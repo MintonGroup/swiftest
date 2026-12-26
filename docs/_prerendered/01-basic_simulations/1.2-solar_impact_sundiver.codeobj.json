@@ -900,36 +900,20 @@
    "name": "Simulation.add_solar_system_body"
   }
  ],
- "sim_pl.bodies": [
+ "sim_pl.body": [
   {
    "is_class": false,
    "is_explicit": false,
    "module": "swiftest.simulation",
    "module_short": "swiftest",
-   "name": "Simulation.bodies"
+   "name": "Simulation.body"
   },
   {
    "is_class": false,
    "is_explicit": false,
    "module": "swiftest",
    "module_short": "swiftest",
-   "name": "Simulation.bodies"
-  }
- ],
- "sim_pl.bodies.name": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "swiftest.simulation",
-   "module_short": "swiftest",
-   "name": "Simulation.bodies"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "swiftest",
-   "module_short": "swiftest",
-   "name": "Simulation.bodies"
+   "name": "Simulation.body"
   }
  ],
  "sim_pl.run": [
@@ -1012,36 +996,20 @@
    "name": "Simulation.add_solar_system_body"
   }
  ],
- "sim_tp.bodies": [
+ "sim_tp.body": [
   {
    "is_class": false,
    "is_explicit": false,
    "module": "swiftest.simulation",
    "module_short": "swiftest",
-   "name": "Simulation.bodies"
+   "name": "Simulation.body"
   },
   {
    "is_class": false,
    "is_explicit": false,
    "module": "swiftest",
    "module_short": "swiftest",
-   "name": "Simulation.bodies"
-  }
- ],
- "sim_tp.bodies.name": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "swiftest.simulation",
-   "module_short": "swiftest",
-   "name": "Simulation.bodies"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "swiftest",
-   "module_short": "swiftest",
-   "name": "Simulation.bodies"
+   "name": "Simulation.body"
   }
  ],
  "sim_tp.run": [

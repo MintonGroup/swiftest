@@ -104,7 +104,7 @@ get albedo 0.5 and Saturn shines 0.665/0.5 times brighter instead.
  .. code-block:: none
 
 
-    <swiftest.simulation.Simulation object at 0x11f7cba10>
+    <swiftest.simulation.Simulation object at 0x11a7a8830>
 
 
 
@@ -199,7 +199,7 @@ rate :math:`\dot a = 2 f_\tau / n` of a transverse acceleration :math:`f_\tau`.
 
 .. rst-class:: sphx-glr-timing
 
-   **Total running time of the script:** (3 minutes 1.570 seconds)
+   **Total running time of the script:** (3 minutes 2.198 seconds)
 
 
 .. _sphx_glr_download_auto_examples_05-ringmoons_5.4-yarkovsky_schach_saturn_rings.py:
