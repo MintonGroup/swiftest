@@ -339,7 +339,7 @@ def test_parameter_rules_follow_the_integrator(sim: swiftest.Simulation) -> None
     assert sim.param["COLLISION_MODEL"] == "MERGE" and sim.param["ROTATION"] is False
     sim.set_parameter(integrator="symba")
     assert sim.param["ROTATION"] is True and sim.param["ENERGY"] is True
-    sim.integrator = "ringmoons"
+    sim.add_extension("ringmoons")
     assert sim.param["TIDES"] is True
 
 
@@ -433,9 +433,9 @@ def test_unused_integrator_options_warn_when_quiet(tmp_path: Path) -> None:
         sim.set_parameter(ias15_epsilon=1e-9)
 
 
-@pytest.mark.parametrize("integrator", ["symba", "ringmoons", "ringmoons-symba"])
-def test_gmtiny_is_quiet_for_symba_family(tmp_path: Path, integrator: str) -> None:
-    sim = swiftest.Simulation(simdir=tmp_path, integrator=integrator, verbose=False)
+@pytest.mark.parametrize("extensions", [None, ["ringmoons"]])
+def test_gmtiny_is_quiet_for_symba_family(tmp_path: Path, extensions: list[str] | None) -> None:
+    sim = swiftest.Simulation(simdir=tmp_path, integrator="symba", extensions=extensions, verbose=False)
     with warnings.catch_warnings():
         warnings.simplefilter("error", UserWarning)
         sim.set_parameter(gmtiny=1e-9)

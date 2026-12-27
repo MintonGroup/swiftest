@@ -658,7 +658,7 @@ def _ring_arrays(sim: Any, distance_unit: Any, sigma_unit: Any) -> tuple[np.ndar
 
     ring = sim.ring
     if ring is None or "sigma" not in ring:
-        raise ValueError("The simulation has no ring: run one with ringmoons=True and add_ring")
+        raise ValueError("The simulation has no ring: run one with extensions=['ringmoons'] and add_ring")
     rscale, runit = _factor(sim, "distance", distance_unit)
     mass, dist = sim_unit(sim, "mass"), sim_unit(sim, "distance")
     sigma_unit = u.Unit(u.kg / u.m**2 if sigma_unit is None else sigma_unit)

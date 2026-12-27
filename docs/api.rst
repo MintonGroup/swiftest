@@ -210,16 +210,17 @@ Legacy NetCDF4 Migration Tools
 Extensions
 ==========
 
-Registering integrators that are not built into Swiftest (see the contributing guide).
+Add-ons that ride on a compatible integrator, enabled by name with :meth:`Simulation.add_extension` or the
+``extensions`` argument of :class:`Simulation` (see the contributing guide for writing one).
 
 .. autosummary::
     :toctree: generated/
 
-    extensions.register_integrator
-    extensions.unregister_integrator
-    extensions.registered_integrators
-    extensions.integrator_names
-    extensions.symba_family
+    Simulation.add_extension
+    Simulation.remove_extension
+    Simulation.extensions
+    extensions.Extension
+    ringmoons.RingmoonsExtension
     extensions.output_streams
 
 

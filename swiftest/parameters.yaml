@@ -636,19 +636,82 @@ parameters:
 
   # ringmoons
   - key: RINGMOONS
-    argument: ringmoons
+    argument: null
     type: bool
     default: false
     section: ringmoons
     integrators: [symba, ias15]
-    description: Evolve a Ringmoons ring and seeds as an add-on to SyMBA, or to IAS15 with CHK_CLOSE (the ringmoons integrator names set it with SyMBA)
+    description: Evolve a Ringmoons ring and seeds as an add-on to SyMBA, or to IAS15 with CHK_CLOSE (extensions=["ringmoons"]); set with sim.ringmoons.set_parameter
   - key: RINGMOONS_CONVERSIONS
-    argument: ringmoons_conversions
+    argument: null
     type: bool
     default: null
     section: ringmoons
     integrators: [symba, ias15]
-    description: Turn seeds that grow past MIN_GMFRAG into massive bodies and back; unset means whenever MIN_GMFRAG is positive
+    description: Turn seeds that grow past MIN_GMFRAG into massive bodies and back; unset means whenever MIN_GMFRAG is positive; set with sim.ringmoons.set_parameter
+  - key: RINGMOONS_NBINS
+    argument: null
+    type: int
+    default: null
+    section: ringmoons
+    integrators: [symba, ias15]
+    description: Number of radial bins of the ring, evenly spaced in sqrt(r); set with sim.ringmoons.set_parameter
+  - key: RINGMOONS_R_INNER
+    argument: null
+    type: float
+    default: null
+    section: ringmoons
+    integrators: [symba, ias15]
+    description: Inner edge of the ring grid at the start of the run (DU); add_ring sets 0.99 times the central body's radius if it is not given; set with sim.ringmoons.set_parameter
+  - key: RINGMOONS_R_OUTER
+    argument: null
+    type: float
+    default: null
+    section: ringmoons
+    integrators: [symba, ias15]
+    description: Outer edge of the ring grid at the start of the run (DU); add_ring sets 1.2 times the fluid Roche limit if it is not given; set with sim.ringmoons.set_parameter
+  - key: RINGMOONS_PARTICLE_RADIUS
+    argument: null
+    type: float
+    default: null
+    section: ringmoons
+    integrators: [symba, ias15]
+    description: Radius of the ring particles (DU); set with sim.ringmoons.set_parameter
+  - key: RINGMOONS_PARTICLE_DENSITY
+    argument: null
+    type: float
+    default: null
+    section: ringmoons
+    integrators: [symba, ias15]
+    description: Bulk density of the ring particles (MU / DU^3); set with sim.ringmoons.set_parameter
+  - key: RINGMOONS_ALBEDO
+    argument: null
+    type: float
+    default: null
+    section: ringmoons
+    integrators: [symba, ias15]
+    description: Bond albedo of the ring particles, for the Yarkovsky-Schach torque; set with sim.ringmoons.set_parameter
+  - key: RINGMOONS_EMISSIVITY
+    argument: null
+    type: float
+    default: null
+    section: ringmoons
+    integrators: [symba, ias15]
+    description: Emissivity of the ring particles, for the Yarkovsky-Schach torque; set with sim.ringmoons.set_parameter
+  - key: RINGMOONS_ROT_K
+    argument: null
+    type: float
+    default: null
+    section: ringmoons
+    integrators: [symba, ias15]
+    description: Rotational constant K of the ring particles, for the Yarkovsky-Schach torque; set with sim.ringmoons.set_parameter
+  - key: RINGMOONS_GAMMA
+    argument: null
+    type: float
+    default: null
+    section: ringmoons
+    integrators: [symba, ias15]
+    description: Thermal inertia of the ring particles, for the Yarkovsky-Schach torque (system units); set with sim.ringmoons.set_parameter
   - key: RING_FILE
     argument: null
     type: str

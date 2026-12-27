@@ -17,6 +17,7 @@ install_core_finder()
 
 from . import (
     extensions,
+    ringmoons,  # registers the ringmoons extension
     visualize,  # matplotlib is imported only when a plot is drawn
 )
 from ._solver import SolverError, SolverWarning

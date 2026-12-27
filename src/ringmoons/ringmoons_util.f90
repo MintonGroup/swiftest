@@ -520,6 +520,7 @@ contains
             call base_util_exit(FAILURE, param%display_unit)
          end if
          call ringmoons_io_read_ring_and_seed(ring, seed, nbody_system%t, param%nc_in, param, nbody_system%body_registry)
+         call check_configuration()
          call ring%reset(seed, cb, param)
          if (param%lrestart) call ring%update(cb, param)
          if (.not. param%lrestart) call ringmoons_util_check_outer_edge(ring)
@@ -535,6 +536,67 @@ contains
       end if
 
       return
+
+   contains
+
+      subroutine check_configuration()
+         !! The ring read in must be the one the configuration describes: the number of bins and the particles always,
+         !! and the edges of the grid at the start of a new run (they follow the central body after that). A setting that
+         !! is not given is not checked. The thermal properties of the particles are taken from the configuration.
+         real(DP), parameter :: RTOL = 1e-6_DP
+         real(DP) :: rho
+
+         associate(ring => self%ring)
+            if ((param%ringmoons_nbins > 0) .and. (ring%nbins /= param%ringmoons_nbins)) &
+               call mismatch("RINGMOONS_NBINS", real(param%ringmoons_nbins, DP), real(ring%nbins, DP))
+            if (param%ringmoons_particle_radius > 0.0_DP) then
+               if (any(abs(ring%r_p(1:ring%nbins) - param%ringmoons_particle_radius) &
+                       > RTOL * param%ringmoons_particle_radius)) &
+                  call mismatch("RINGMOONS_PARTICLE_RADIUS", param%ringmoons_particle_radius, ring%r_p(1))
+            end if
+            if ((param%ringmoons_particle_density > 0.0_DP) .and. (ring%nbins > 0)) then
+               rho = ring%m_p(1) / (4.0_DP / 3.0_DP * PI * ring%r_p(1)**3)
+               if (abs(rho - param%ringmoons_particle_density) > RTOL * param%ringmoons_particle_density) &
+                  call mismatch("RINGMOONS_PARTICLE_DENSITY", param%ringmoons_particle_density, rho)
+            end if
+            if (.not. param%lrestart) then
+               if ((param%ringmoons_r_inner > 0.0_DP) .and. &
+                   (abs(ring%r_inner - param%ringmoons_r_inner) > RTOL * param%ringmoons_r_inner)) &
+                  call mismatch("RINGMOONS_R_INNER", param%ringmoons_r_inner, ring%r_inner)
+               if ((param%ringmoons_r_outer > 0.0_DP) .and. &
+                   (abs(ring%r_outer - param%ringmoons_r_outer) > RTOL * param%ringmoons_r_outer)) &
+                  call mismatch("RINGMOONS_R_OUTER", param%ringmoons_r_outer, ring%r_outer)
+            end if
+            ! The thermal properties of the particles are settings, not state: the configured values replace the ring's
+            if (param%ringmoons_albedo >= 0.0_DP) ring%albedo = param%ringmoons_albedo
+            if (param%ringmoons_emissivity >= 0.0_DP) ring%emissivity = param%ringmoons_emissivity
+            if (param%ringmoons_rot_k >= 0.0_DP) ring%rot_k = param%ringmoons_rot_k
+            if (param%ringmoons_gamma >= 0.0_DP) ring%gamma = param%ringmoons_gamma
+         end associate
+         return
+      end subroutine check_configuration
+
+      subroutine mismatch(key, configured, found)
+         !! Stops the run: the ring of the initial conditions does not match the configuration
+         character(len=*), intent(in) :: key
+            !! The parameter
+         real(DP),         intent(in) :: configured, found
+            !! Its value, and the ring's
+
+         character(len=32) :: c_str, f_str
+
+         write(c_str, '(g0)') configured
+         write(f_str, '(g0)') found
+         if (key == "RINGMOONS_NBINS") then
+            write(c_str, '(i0)') nint(configured)
+            write(f_str, '(i0)') nint(found)
+         end if
+         write(*,'(a)') "The ring in the initial conditions does not match " // key // ": " // trim(c_str) // &
+                        " is configured, but the ring has " // trim(f_str) // &
+                        ". Build the ring again (add_ring) after changing the Ringmoons settings."
+         call base_util_exit(FAILURE, param%display_unit)
+      end subroutine mismatch
+
    end subroutine ringmoons_addon_initialize
 
 

@@ -24,6 +24,7 @@ import yaml
 
 import swiftest
 from swiftest import _params, _solver, io
+from swiftest.extensions import Extension, _truthy
 
 # These tests write classic param.in files on purpose, to compare them with param.yaml
 pytestmark = pytest.mark.filterwarnings("ignore:The classic parameter file:FutureWarning")
@@ -35,6 +36,12 @@ def _same(a, b) -> bool:
     if isinstance(a, np.ndarray) or isinstance(b, np.ndarray):
         return np.array_equal(a, b)
     return a == b
+
+
+def _off_switches(param: dict) -> set[str]:
+    """The switches of the extensions that are off, which param.yaml leaves out (a missing extension is off)."""
+    switches = {name.upper() for name in Extension.available()}
+    return {k for k, v in param.items() if k in switches and not _truthy(v)}
 
 
 def _new_sim(simdir: Path, **kwargs) -> swiftest.Simulation:
@@ -54,7 +61,7 @@ def test_round_trip_keeps_every_value(tmp_path: Path) -> None:
     io.write_yaml_param(param, tmp_path / "param.yaml")
     back = io.read_yaml_param(tmp_path / "param.yaml", {}, verbose=False)
     for key, value in param.items():
-        if key == "! VERSION" or (isinstance(value, str) and value == ""):
+        if key == "! VERSION" or (isinstance(value, str) and value == "") or key in _off_switches(param):
             continue
         assert _same(back[key], value), key
         assert isinstance(back[key], bool) == isinstance(value, bool), key
@@ -66,8 +73,8 @@ def test_round_trip_matches_the_classic_reader(tmp_path: Path) -> None:
     io.write_yaml_param(sim.param, tmp_path / "param.yaml")
     classic = io.read_swiftest_param(tmp_path / "param.in", {}, verbose=False)
     new = io.read_yaml_param(tmp_path / "param.yaml", {}, verbose=False)
-    assert classic.keys() == new.keys()
-    for key in classic:
+    assert classic.keys() - _off_switches(classic) == new.keys()
+    for key in new:
         assert _same(classic[key], new[key]), key
 
 
@@ -220,6 +227,12 @@ def test_solver_reads_hand_written_yaml(tmp_path: Path) -> None:
         ("time:\n\ttstop: 1.0\n", "tab"),
         ("time:\n  not_a_key: 1.0\n", "NOT_A_KEY"),
         ("time:\n  tstop:\n    deeper: 1\n", "one level deep"),
+        # A misspelled extension stops the run, as a misspelled core key does
+        ("extensions:\n  ringmoon: {}\n", "RINGMOON"),
+        ("extensions:\n  ringmoons:\n    conversion: true\n", "RINGMOONS_CONVERSION"),
+        ("extensions: {ringmoons: {}}\n", "indented block"),
+        ("extensions:\n  ringmoons: maybe\n", "true or false"),
+        ("extensions:\n  ringmoons:\n    conversions:\n      deeper: 1\n", "do not nest"),
         ("time: {tstop: 1.0\n", "param.yaml:1"),
     ],
 )
@@ -241,8 +254,8 @@ def test_migrate_param_converts_both_ways(tmp_path: Path) -> None:
     assert migrate.main(["--param", "-q", str(tmp_path)]) == 0
     classic = io.read_swiftest_param(tmp_path / "param.in", {}, verbose=False)
     new = io.read_yaml_param(tmp_path / "param.yaml", {}, verbose=False)
-    assert classic.keys() == new.keys()
-    assert all(_same(classic[k], new[k]) for k in classic)
+    assert classic.keys() - _off_switches(classic) == new.keys()
+    assert all(_same(classic[k], new[k]) for k in new)
 
     # The source is kept, and an existing target is replaced only with --overwrite
     assert migrate.main(["--param", "-q", str(tmp_path / "param.in")]) == 1
@@ -251,7 +264,7 @@ def test_migrate_param_converts_both_ways(tmp_path: Path) -> None:
     (tmp_path / "param.in").unlink()
     assert migrate.main(["--param", "--to-classic", "-q", str(tmp_path / "param.yaml")]) == 0
     back = io.read_swiftest_param(tmp_path / "param.in", {}, verbose=False)
-    assert all(_same(classic[k], back[k]) for k in classic)
+    assert all(_same(classic[k], back[k]) for k in classic.keys() - _off_switches(classic))
 
 
 def test_migrate_param_refuses_wrong_direction_and_dry_run_writes_nothing(tmp_path: Path) -> None:
@@ -329,3 +342,29 @@ def test_solver_defaults_match_the_schema(tmp_path: Path) -> None:
         if not same:
             differ.append((key, default, value))
     assert differ == []
+
+
+def test_extensions_block_forms(tmp_path: Path) -> None:
+    """An extension is switched on by its entry, empty, as a block or as a flow mapping, or set by a boolean; its
+    settings take its prefix.
+    """
+    text = "time: {tstop: 1.0, dt: 0.01}\nextensions:\n  ringmoons:\n    nbins: 64\n    conversions: true\n"
+    (tmp_path / "param.yaml").write_text(text)
+    param = io.read_yaml_param(tmp_path / "param.yaml", {}, verbose=False)
+    assert param["RINGMOONS"] is True
+    assert param["RINGMOONS_NBINS"] == 64
+    assert param["RINGMOONS_CONVERSIONS"] is True
+
+    for entry in ("ringmoons: {nbins: 64}", "ringmoons: {}", "ringmoons:", "ringmoons: true"):
+        (tmp_path / "param.yaml").write_text(f"extensions:\n  {entry}\n")
+        assert io.read_yaml_param(tmp_path / "param.yaml", {}, verbose=False)["RINGMOONS"] is True, entry
+    (tmp_path / "param.yaml").write_text("extensions:\n  ringmoons: false\n")
+    assert io.read_yaml_param(tmp_path / "param.yaml", {}, verbose=False)["RINGMOONS"] is False
+
+    sim = swiftest.Simulation(simdir=tmp_path / "sim", integrator="symba", extensions={"ringmoons": {"nbins": 64}}, verbose=False)
+    sim.write_param(verbose=False)
+    written = yaml.safe_load((tmp_path / "sim" / "param.yaml").read_text())
+    assert written["extensions"] == {"ringmoons": {"nbins": 64}}
+    off = swiftest.Simulation(simdir=tmp_path / "off", integrator="symba", verbose=False)
+    off.write_param(verbose=False)
+    assert "extensions" not in yaml.safe_load((tmp_path / "off" / "param.yaml").read_text())

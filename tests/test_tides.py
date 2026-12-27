@@ -238,7 +238,8 @@ def _ringmoons_moon_run(simdir, as_seed, *, model, a0, moon_mass, k2, quality, t
     """A moon outside a nearly massless Mars ring, kept as a SyMBA body or turned into a Ringmoons seed."""
     sim = swiftest.Simulation(
         simdir=simdir,
-        integrator="ringmoons-symba",
+        integrator="symba",
+        extensions={"ringmoons": {"conversions": True}},
         MU2KG=6.4171e23,
         DU2M=3.3895e6,
         TU="yr",
@@ -262,18 +263,13 @@ def _ringmoons_moon_run(simdir, as_seed, *, model, a0, moon_mass, k2, quality, t
         tidal_time_lag=tlag,
     )
     r_p = 0.25 * sim.M2DU
-    m_p = 4.0 / 3.0 * np.pi * r_p**3 * 1500.0 * sim.KG2MU / sim.M2DU**3
-    sim.add_ring(
-        r_p=r_p,
-        m_p=m_p,
-        mass_distribution={
-            "type": "powerlaw",
-            "sigma0": 1e-12 * sim.KG2MU / sim.M2DU**2,
-            "alpha": 0.0,
-            "nbins": 32,
-            "r_outer": 4.0,
-        },
+    sim.ringmoons.set_parameter(
+        nbins=32,
+        r_outer=4.0,
+        particle_radius=r_p,
+        particle_density=1500.0 * sim.KG2MU / sim.M2DU**3,
     )
+    sim.add_ring(mass_distribution={"type": "powerlaw", "sigma0": 1e-12 * sim.KG2MU / sim.M2DU**2, "alpha": 0.0, "edge": 4.0})
     sim.add_body(name="Moon", a=a0, e=0.0, inc=0.0, mass=moon_mass, radius=0.05, rot=[0, 0, 0], Ip=[0.4] * 3)
     gm = sim.init_cond["Gmass"].values.ravel()[0]
     # A moon below the minimum fragment mass becomes a seed at the end of the first step

@@ -135,17 +135,27 @@ def test_follow_is_gone(sim: swiftest.Simulation) -> None:
 
 @pytest.fixture
 def planet_sim(tmp_path: Path) -> swiftest.Simulation:
-    sim = _sim(tmp_path)
+    sim = _sim(tmp_path, integrator="symba", extensions=["ringmoons"])
     sim.add_body(name="Saturn", rh=[0.0, 0.0, 0.0], vh=[0.0, 0.0, 0.0], mass=2.857e-4, radius=4.0e-4)
+    sim.ringmoons.set_parameter(particle_radius=1e-12, particle_density=1e-30 / (4.0 / 3.0 * np.pi * 1e-36))
     return sim
 
 
-_ARBITRARY = {"type": "arbitrary", "sigma": [1.0, 2.0, 3.0, 4.0], "r_inner": 5.0e-4, "r_outer": 1.0e-3}
+_ARBITRARY = {"type": "arbitrary", "sigma": [1.0, 2.0, 3.0, 4.0]}
+_GRID = {"r_inner": 5.0e-4, "r_outer": 1.0e-3}
 
 
-def test_ring_without_ringmoons_warns_and_is_kept(planet_sim: swiftest.Simulation, tmp_path: Path) -> None:
-    with pytest.warns(UserWarning, match="Ringmoons is not active"):
-        planet_sim.add_ring(r_p=1e-12, m_p=1e-30, mass_distribution=_ARBITRARY)
+def test_ring_needs_ringmoons(tmp_path: Path) -> None:
+    sim = _sim(tmp_path)
+    sim.add_body(name="Saturn", rh=[0.0, 0.0, 0.0], vh=[0.0, 0.0, 0.0], mass=2.857e-4, radius=4.0e-4)
+    with pytest.raises(ValueError, match="add_extension"):
+        sim.add_ring(mass_distribution=_ARBITRARY)
+
+
+def test_ring_is_kept_with_the_initial_conditions(planet_sim: swiftest.Simulation, tmp_path: Path) -> None:
+    planet_sim.ringmoons.set_parameter(**_GRID)
+    planet_sim.add_ring(mass_distribution=_ARBITRARY)
+    assert planet_sim.param["RINGMOONS_NBINS"] == 4  # set from sigma
     planet_sim.save()
     reread = swiftest.Simulation(simdir=tmp_path, read_param=True, read_init_cond=True, verbose=False)
     assert "ringbin" in reread.ring.dims
@@ -153,42 +163,42 @@ def test_ring_without_ringmoons_warns_and_is_kept(planet_sim: swiftest.Simulatio
 
 
 def test_ring_grid_is_even_in_sqrt_r(planet_sim: swiftest.Simulation) -> None:
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore", UserWarning)
-        planet_sim.add_ring(r_p=1e-12, m_p=1e-30, mass_distribution=_ARBITRARY)
+    planet_sim.ringmoons.set_parameter(**_GRID)
+    planet_sim.add_ring(mass_distribution=_ARBITRARY)
     r = planet_sim.ring.r.isel(time=0).values
     np.testing.assert_allclose(np.diff(np.sqrt(r)), (np.sqrt(1.0e-3) - np.sqrt(5.0e-4)) / 4)
     assert planet_sim.ring.time.values[0] == planet_sim.param["TSTART"]
 
 
 @pytest.mark.parametrize(
-    ("distribution", "match"),
+    ("distribution", "grid", "match"),
     [
-        ({"type": "spiral"}, "not a valid"),
-        ({"type": "powerlaw", "nbins": 10, "alpha": -1.0}, "sigma0"),
-        ({"type": "gaussian", "nbins": 10, "sigma0": 1.0, "mu": 1e-3}, "dev"),
-        ({**_ARBITRARY, "r": [6e-4, 7e-4, 8e-4, 9e-4]}, "sqrt"),
-        ({**_ARBITRARY, "r_inner": 2e-3}, "r_inner < r_outer"),
+        ({"type": "spiral"}, _GRID, "not a valid"),
+        ({"type": "powerlaw", "alpha": -1.0}, _GRID, "sigma0"),
+        ({"type": "gaussian", "sigma0": 1.0, "mu": 1e-3}, _GRID, "dev"),
+        ({**_ARBITRARY, "r": [6e-4, 7e-4, 8e-4, 9e-4]}, _GRID, "sqrt"),
+        ({**_ARBITRARY, "r_inner": 6e-4}, _GRID, "set_parameter"),
+        (_ARBITRARY, {"r_inner": 2e-3, "r_outer": 1e-3}, "r_inner < r_outer"),
+        ({"type": "powerlaw", "alpha": -1.0, "sigma0": 1.0}, _GRID, "nbins"),
     ],
 )
-def test_add_ring_validates_distribution(planet_sim: swiftest.Simulation, distribution: dict, match: str) -> None:
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore", UserWarning)
-        with pytest.raises(ValueError, match=match):
-            planet_sim.add_ring(r_p=1e-12, m_p=1e-30, mass_distribution=distribution)
+def test_add_ring_validates_distribution(planet_sim: swiftest.Simulation, distribution: dict, grid: dict, match: str) -> None:
+    planet_sim.ringmoons.set_parameter(**grid)
+    with pytest.raises(ValueError, match=match):
+        planet_sim.add_ring(mass_distribution=distribution)
 
 
 def test_powerlaw_ring_defaults_to_the_fluid_roche_limit(planet_sim: swiftest.Simulation) -> None:
     """Without r_outer, the grid reaches 1.2 times the fluid Roche limit and the material stops at the limit."""
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore", UserWarning)
-        planet_sim.add_ring(r_p=1e-12, m_p=1e-30, mass_distribution={"type": "powerlaw", "nbins": 64, "alpha": -3.0, "sigma0": 1.0})
+    planet_sim.ringmoons.set_parameter(nbins=64)
+    planet_sim.add_ring(mass_distribution={"type": "powerlaw", "alpha": -3.0, "sigma0": 1.0})
     cb = planet_sim.init_cond.isel(name=0)
     rho_cb = cb.mass.item() / (4.0 / 3.0 * np.pi * cb.radius.item() ** 3)
     rho_p = 1e-30 / (4.0 / 3.0 * np.pi * 1e-36)
     frl = 2.456 * cb.radius.item() * (rho_cb / rho_p) ** (1.0 / 3.0)
     ring = planet_sim.ring.isel(time=0)
     np.testing.assert_allclose(float(ring.r_outer), 1.2 * frl)
+    np.testing.assert_allclose(planet_sim.ringmoons.get_parameter("r_outer")["RINGMOONS_R_OUTER"], 1.2 * frl)
     assert np.all(ring.sigma.values[ring.r.values > frl] == 0.0)
     assert np.all(ring.sigma.values[(ring.r.values > cb.radius.item()) & (ring.r.values <= frl)] > 0.0)
 

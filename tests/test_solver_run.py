@@ -35,7 +35,9 @@ def test_run_legacy_data_raises(tmp_path: Path):
 
 def test_ringmoons_symba_needs_min_gmfrag(tmp_path: Path):
     # R5: run() used to switch the integrator to ringmoons behind the user's back
-    sim = swiftest.Simulation(simdir=tmp_path / "run", integrator="ringmoons-symba", verbose=False)
+    sim = swiftest.Simulation(
+        simdir=tmp_path / "run", integrator="symba", extensions={"ringmoons": {"conversions": True}}, verbose=False
+    )
     with pytest.raises(ValueError, match="minimum_fragment_gmass"):
         sim.run(verbose=False)
     assert sim.param["RINGMOONS_CONVERSIONS"] is True

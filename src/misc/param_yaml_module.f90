@@ -18,7 +18,18 @@ module param_yaml
    !! - `key: value` pairs at the top level, and mappings one level deep under a section name, either as an indented
    !!   block or as a flow mapping on one line (`time: {tstop: 1.0, dt: 0.01}`);
    !! - plain, single-quoted or double-quoted scalars, and flow sequences of scalars on one line (`seed: [1, 2, 3]`);
-   !! - `#` comments and blank lines.
+   !! - `#` comments and blank lines;
+   !! - the `extensions` block, the one place where mappings nest two levels deep. Each entry names an extension and
+   !!   switches it on, with its settings under it, without the extension's prefix:
+   !!
+   !!       extensions:
+   !!         ringmoons:
+   !!           nbins: 256
+   !!           conversions: true
+   !!
+   !!   Entry `foo` becomes the line `FOO YES` and its key `bar` the line `FOO_BAR value`. An entry may also be a
+   !!   boolean (`foo: false`) or empty (`foo:` or `foo: {}`). These lines count as core keys, so that a misspelled
+   !!   extension or setting stops the run.
    !!
    !! Anchors and aliases, tags, block sequences, block scalars, multi-line flow collections and multiple documents are
    !! refused with an error that names the line. A key is the parameter file key in lower case; it is upper-cased here.
@@ -74,8 +85,8 @@ contains
       character(len=*),                   intent(out) :: errmsg   !! What went wrong, naming the line
       ! Internals
       character(len=LINEMAX) :: buffer
-      character(len=:), allocatable :: text, key, value, section
-      integer(I4B) :: unit, iostat, lineno, indent, child_indent
+      character(len=:), allocatable :: text, key, value, section, ext_name, prefix
+      integer(I4B) :: unit, iostat, lineno, indent, child_indent, ext_indent
       logical :: lsection_core, lnested
 
       ierr = 0
@@ -84,6 +95,9 @@ contains
       section = ""
       lsection_core = .true.
       child_indent = -1
+      ext_name = ""
+      ext_indent = -1
+      prefix = ""
 
       open(newunit = unit, file = filename, status = 'old', action = 'read', iostat = iostat)
       if (iostat /= 0) then
@@ -117,9 +131,15 @@ contains
          end if
 
          if (indent == 0) then
+            ext_name = ""
+            prefix = ""
+            if ((to_lower(key) == "extensions") .and. (len(value) > 0)) then
+               call fail("write the extensions block as an indented block, one extension per line")
+               exit
+            end if
             if (len(value) == 0) then ! A section, whose entries follow indented
                section = to_lower(key)
-               lsection_core = any(PARAM_YAML_CORE_SECTIONS == section)
+               lsection_core = any(PARAM_YAML_CORE_SECTIONS == section) .or. (section == "extensions")
                child_indent = -1
             else if (value(1:1) == "{") then ! A section as a flow mapping
                section = to_lower(key)
@@ -134,6 +154,9 @@ contains
                call add(key, value)
                if (ierr /= 0) exit
             end if
+         else if (section == "extensions") then
+            call add_extension_line()
+            if (ierr /= 0) exit
          else
             if (len(section) == 0) then
                call fail("an indented key must belong to a section")
@@ -161,6 +184,59 @@ contains
 
    contains
 
+      subroutine add_extension_line()
+         !! One line of the extensions block: an extension's entry, or one of its settings.
+         implicit none
+         logical :: lflag
+
+         if (child_indent < 0) child_indent = indent
+         if (indent == child_indent) then
+            ! An extension: it is switched on, unless it is given as false
+            ext_name = ""
+            prefix = ""
+            ext_indent = -1
+            if (len(value) == 0) then
+               ext_name = to_lower(key)
+               call add(key, "true")
+            else if (value(1:1) == "{") then
+               call add(key, "true")
+               prefix = to_upper(key) // "_"
+               call add_flow_mapping(value)
+               prefix = ""
+            else
+               lflag = any(to_lower(value) == [character(len=5) :: "true", "false", "yes", "no"])
+               if (.not. lflag) then
+                  call fail("an extension is given its settings indented under it, or as true or false")
+                  return
+               end if
+               call add(key, value)
+            end if
+         else if (indent > child_indent) then
+            ! A setting of the extension above it
+            if (len(ext_name) == 0) then
+               call fail("a setting must be indented under the extension it belongs to")
+               return
+            end if
+            if (ext_indent < 0) ext_indent = indent
+            if (indent /= ext_indent) then
+               call fail("the settings of an extension must all have the same indentation")
+               return
+            end if
+            lnested = (len(value) == 0)
+            if (.not. lnested) lnested = (value(1:1) == "{")
+            if (lnested) then
+               call fail("the settings of an extension do not nest")
+               return
+            end if
+            prefix = to_upper(ext_name) // "_"
+            call add(key, value)
+            prefix = ""
+         else
+            call fail("entries of the extensions block must all have the same indentation")
+         end if
+      end subroutine add_extension_line
+
+
       subroutine fail(reason)
          !! Record an error at the current line.
          implicit none
@@ -180,7 +256,7 @@ contains
          integer(I4B) :: nitems
          logical :: lskip
 
-         upper_name = to_upper(name)
+         upper_name = prefix // to_upper(name)
          call convert_value(raw, converted, nitems, lskip)
          if (ierr /= 0 .or. lskip) return
          if (upper_name == "SEED") then
@@ -224,7 +300,7 @@ contains
                return
             end if
             if (item_value(1:1) == "{") then
-               call fail("sections nest only one level deep")
+               call fail("sections nest only one level deep, and the settings of an extension do not nest")
                return
             end if
             call add(item_key, item_value)

@@ -10,6 +10,8 @@ step.
 from __future__ import annotations
 
 import shutil
+import subprocess
+import warnings
 from contextlib import chdir
 from pathlib import Path
 
@@ -20,6 +22,7 @@ pa = pytest.importorskip("pyarrow")
 pa_ipc = pytest.importorskip("pyarrow.ipc")
 pytest.importorskip("pyarrow.compute")
 
+from astropy import units as u  # noqa: E402
 from swiftest.core import driver  # noqa: E402
 
 import swiftest  # noqa: E402
@@ -32,10 +35,11 @@ MFRAG = 1e-8  # Minimum fragment mass, in Mars masses
 
 
 def _mars_ring_sim(simdir: Path, *, tstop: float, sigma0: float = 1e-12, nbins: int = 32, tstep_out: float | None = None):
-    """Mars with a ring of surface density sigma0 (kg / m^2) out to 4 Mars radii, under ringmoons-symba."""
+    """Mars with a ring of surface density sigma0 (kg / m^2) out to 4 Mars radii, under SyMBA with Ringmoons and conversions."""
     sim = swiftest.Simulation(
         simdir=simdir,
-        integrator="ringmoons-symba",
+        integrator="symba",
+        extensions={"ringmoons": {"conversions": True}},
         **MARS_UNITS,
         tstop=tstop,
         dt=DT,
@@ -45,19 +49,10 @@ def _mars_ring_sim(simdir: Path, *, tstop: float, sigma0: float = 1e-12, nbins: 
     )
     sim.clean()
     sim.add_body(name="Mars", mass=1.0, radius=1.0, rh=[0, 0, 0], vh=[0, 0, 0], rot=[0, 0, SPIN], Ip=[0.366] * 3, k2=0.164, Q=99.5)
-    r_p = 0.25 * sim.M2DU
-    m_p = 4.0 / 3.0 * np.pi * r_p**3 * 1500.0 * sim.KG2MU / sim.M2DU**3
-    sim.add_ring(
-        r_p=r_p,
-        m_p=m_p,
-        mass_distribution={
-            "type": "powerlaw",
-            "sigma0": sigma0 * sim.KG2MU / sim.M2DU**2,
-            "alpha": 0.0,
-            "nbins": nbins,
-            "r_outer": 4.0,
-        },
+    sim.ringmoons.set_parameter(
+        nbins=nbins, r_outer=4.0, particle_radius=0.25 * sim.M2DU, particle_density=1500.0 * sim.KG2MU / sim.M2DU**3
     )
+    sim.add_ring(mass_distribution={"type": "powerlaw", "sigma0": sigma0 * sim.KG2MU / sim.M2DU**2, "alpha": 0.0, "edge": 4.0})
     return sim
 
 
@@ -297,17 +292,17 @@ def test_ringmoons_symba_restart(tmp_path):
     shutil.copytree(full_dir, part_dir)
 
     with chdir(full_dir):
-        driver("ringmoons-symba", "param.yaml", "QUIET")
+        driver("symba", "param.yaml", "QUIET")
     _patch_param_file(part_dir / "param.yaml", {"TSTOP": repr(tstop / 2)})
     with chdir(part_dir):
-        driver("ringmoons-symba", "param.yaml", "QUIET")
+        driver("symba", "param.yaml", "QUIET")
     _patch_param_file(part_dir / "param.yaml", {"TSTOP": repr(tstop), "RESTART": True})
     with chdir(part_dir):
-        driver("ringmoons-symba", "param.yaml", "QUIET")
+        driver("symba", "param.yaml", "QUIET")
 
     full = swiftest.Simulation(simdir=full_dir, read_data=True, verbose=False)
     part = swiftest.Simulation(simdir=part_dir, read_data=True, verbose=False)
-    # ringmoons-symba is SyMBA with the Ringmoons add-on and conversions
+    # SyMBA with the Ringmoons extension and conversions
     assert full.integrator == "symba"
     assert full.param["RINGMOONS"] and full.param["RINGMOONS_CONVERSIONS"]
 
@@ -353,12 +348,12 @@ def test_restart_from_an_earlier_frame_rewinds_ring_and_seed_output(tmp_path):
     sim = _spawning_ring_sim(full_dir, tstop)
     sim.save()
     with chdir(full_dir):
-        driver("ringmoons-symba", "param.yaml", "QUIET")
+        driver("symba", "param.yaml", "QUIET")
     shutil.copytree(full_dir, rewind_dir)
 
     _patch_param_file(rewind_dir / "param.yaml", {"TSTART": repr(tstop / 2), "TSTOP": repr(tstop), "RESTART": True})
     with chdir(rewind_dir):
-        driver("ringmoons-symba", "param.yaml", "QUIET")
+        driver("symba", "param.yaml", "QUIET")
 
     full_frames = _read_stream(full_dir / "data.swiftest" / "frames.arrows")
     rewind_frames = _read_stream(rewind_dir / "data.swiftest" / "frames.arrows")
@@ -404,7 +399,7 @@ def test_restart_of_output_without_densities(tmp_path):
     sim.save()
     _patch_param_file(tmp_path / "param.yaml", {"TSTOP": repr(tstop / 2)})
     with chdir(tmp_path):
-        driver("ringmoons-symba", "param.yaml", "QUIET")
+        driver("symba", "param.yaml", "QUIET")
     ddir = tmp_path / "data.swiftest"
     _drop_stream_columns(ddir / "frames.arrows", prefix="cb_")
     _drop_stream_columns(ddir / "pl_states.arrows")
@@ -412,7 +407,7 @@ def test_restart_of_output_without_densities(tmp_path):
 
     _patch_param_file(tmp_path / "param.yaml", {"TSTOP": repr(tstop), "RESTART": True})
     with chdir(tmp_path):
-        driver("ringmoons-symba", "param.yaml", "QUIET")
+        driver("symba", "param.yaml", "QUIET")
 
     for name in ("frames.arrows", "pl_states.arrows", "seed_states.arrows"):
         with pa.OSFile(str(ddir / name), "rb") as src:
@@ -444,14 +439,15 @@ def test_body_and_oblate_mars_keep_angular_momentum(tmp_path):
 
 def test_ring_and_seeds_keep_angular_momentum(tmp_path):
     """
-    The Hesselbrock & Minton (2017) Mars ring under ringmoons: the ring spreads, spawns seeds, and the seeds grow and
+    The Hesselbrock & Minton (2017) Mars ring under Ringmoons without conversions: the ring spreads, spawns seeds, and the seeds grow and
     migrate. The ring, seeds and Mars keep the system's z angular momentum and mass to rounding error, and no ring bin
     goes negative. Seeds overdrawing the ring bins they accrete from, and torques that empty a bin, used to leak angular
     momentum of order 1e-11 per thousand years (issue 207).
     """
     sim = swiftest.Simulation(
         simdir=tmp_path,
-        integrator="ringmoons",
+        integrator="symba",
+        extensions={"ringmoons": {"conversions": False}},
         **MARS_UNITS,
         tstop=2000.0,
         dt=100.0,
@@ -461,18 +457,10 @@ def test_ring_and_seeds_keep_angular_momentum(tmp_path):
     )
     sim.clean()
     sim.add_body(name="Mars", mass=1.0, radius=1.0, rh=[0, 0, 0], vh=[0, 0, 0], rot=[0, 0, SPIN], Ip=[0.366] * 3, k2=0.164, Q=99.5)
-    r_p = 0.25 * sim.M2DU
-    sim.add_ring(
-        r_p=r_p,
-        m_p=4.0 / 3.0 * np.pi * r_p**3 * 1500.0 * sim.KG2MU / sim.M2DU**3,
-        mass_distribution={
-            "type": "powerlaw",
-            "sigma0": 1.05e7 * sim.KG2MU / sim.M2DU**2,
-            "alpha": -8.0,
-            "nbins": 128,
-            "r_outer": 8.0,
-        },
+    sim.ringmoons.set_parameter(
+        nbins=128, r_outer=8.0, particle_radius=0.25 * sim.M2DU, particle_density=1500.0 * sim.KG2MU / sim.M2DU**3
     )
+    sim.add_ring(mass_distribution={"type": "powerlaw", "sigma0": 1.05e7 * sim.KG2MU / sim.M2DU**2, "alpha": -8.0, "edge": 8.0})
     sim.ring["sigma"] = sim.ring.sigma.where(sim.ring.r < 6.4, 0.0)
     sim.run()
 
@@ -482,29 +470,68 @@ def test_ring_and_seeds_keep_angular_momentum(tmp_path):
     np.testing.assert_allclose(_mass_change(sim), 0, atol=1e-14)
 
 
-@pytest.mark.parametrize(("alias", "conversions"), [("ringmoons", False), ("ringmoons-symba", True)])
-def test_ringmoons_integrator_names_are_aliases(alias, conversions):
-    """The Ringmoons integrator names set SyMBA with the Ringmoons add-on, and tides."""
-    sim = swiftest.Simulation(integrator=alias, verbose=False)
+def test_ringmoons_is_an_extension():
+    """Ringmoons is switched on as an extension, which brings tides with it; the old integrator names are gone."""
+    sim = swiftest.Simulation(integrator="symba", extensions={"ringmoons": {"conversions": False}}, verbose=False)
     assert sim.integrator == "symba"
     assert sim.param["RINGMOONS"] is True
-    assert sim.param["RINGMOONS_CONVERSIONS"] is conversions
+    assert sim.param["RINGMOONS_CONVERSIONS"] is False
     assert sim.param["TIDES"] is True
-    assert sim.get_parameter(arg_list=["ringmoons"], verbose=False) == {"RINGMOONS": True}
+    assert sim.ringmoons.get_parameter("conversions") == {"RINGMOONS_CONVERSIONS": False}
+    for name in ("ringmoons", "ringmoons-symba"):
+        with pytest.raises(ValueError):
+            swiftest.Simulation(integrator=name, verbose=False)
+
+
+def test_ring_settings_and_add_ring(tmp_path):
+    """
+    The grid and particles are settings of the extension, written to and read back from the parameter file; add_ring
+    only fills the grid, resolves the edges that were not set, and refuses the arguments that are settings now.
+    """
+    sim = swiftest.Simulation(simdir=tmp_path, integrator="symba", extensions=["ringmoons"], **MARS_UNITS, verbose=False)
+    sim.add_body(name="Mars", mass=1.0, radius=1.0, rh=[0, 0, 0], vh=[0, 0, 0], rot=[0, 0, SPIN], Ip=[0.366] * 3)
+    with pytest.raises(ValueError, match="needs the Ringmoons setting"):
+        sim.add_ring(mass_distribution={"type": "gaussian", "sigma0": 1.0, "mu": 2.0, "dev": 0.2})
+    with pytest.raises(TypeError, match="set_parameter"):
+        sim.add_ring(r_p=1e-7, m_p=1e-20, mass_distribution={"type": "gaussian", "sigma0": 1.0, "mu": 2.0, "dev": 0.2})
+    sim.ringmoons.set_parameter(nbins=16, particle_radius=0.25 * u.m, particle_density=1.5 * u.g / u.cm**3)
+    with pytest.raises(ValueError, match="set_parameter"):
+        sim.add_ring(mass_distribution={"type": "gaussian", "sigma0": 1.0, "mu": 2.0, "dev": 0.2, "nbins": 8})
+    sim.add_ring(mass_distribution={"type": "gaussian", "sigma0": 1.0, "mu": 2.0, "dev": 0.2})
+    settings = sim.ringmoons.get_parameter()
+    assert settings["RINGMOONS_NBINS"] == 16 == sim.ring.sizes["ringbin"]
+    assert settings["RINGMOONS_R_INNER"] == pytest.approx(0.99)
+    assert settings["RINGMOONS_R_OUTER"] > 2.0
+    np.testing.assert_allclose(settings["RINGMOONS_PARTICLE_RADIUS"], 0.25 / MARS_UNITS["DU2M"])
+    with pytest.warns(UserWarning, match="build it again"):
+        sim.ringmoons.set_parameter(nbins=32)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        sim.ringmoons.set_parameter(nbins=16)  # matches the ring again
+    sim.save()
+
+    written = sw_io.read_yaml_param(tmp_path / "param.yaml", {}, verbose=False)
+    assert written["RINGMOONS_NBINS"] == 16
+    back = swiftest.Simulation(simdir=tmp_path, read_param=True, verbose=False)
+    assert back.ringmoons.get_parameter("nbins", "r_inner") == {
+        "RINGMOONS_NBINS": 16,
+        "RINGMOONS_R_INNER": settings["RINGMOONS_R_INNER"],
+    }
 
 
 @pytest.mark.parametrize(("integrator", "extra"), [("whm", {}), ("ias15", {"close_encounter_check": False})])
 def test_ringmoons_needs_collisions(tmp_path, integrator, extra):
     """Ringmoons needs an integrator that resolves collisions between massive bodies."""
-    sim = swiftest.Simulation(simdir=tmp_path, integrator=integrator, ringmoons=True, **extra, verbose=False)
+    sim = swiftest.Simulation(simdir=tmp_path, integrator=integrator, **extra, verbose=False)
+    sim.param["RINGMOONS"] = True
     with pytest.raises(ValueError, match="resolves collisions"):
         sim.run(verbose=False)
 
 
 def test_ringmoons_flag_matches_alias(tmp_path):
     """
-    SyMBA with ringmoons=True runs exactly as the ringmoons-symba integrator did, and a parameter file from before the
-    RINGMOONS keys existed still runs under the ringmoons-symba alias of the solver.
+    SyMBA with the Ringmoons extension runs exactly as the ringmoons-symba integrator did, and a parameter file from
+    before the RINGMOONS keys existed still runs under the ringmoons-symba alias of the solver.
     """
     tstop = 20 * DT
     flag_dir = tmp_path / "flag"
@@ -512,9 +539,6 @@ def test_ringmoons_flag_matches_alias(tmp_path):
     sim = _mars_ring_sim(flag_dir, tstop=tstop, sigma0=1.05e5 * 2 / 115.7181, nbins=64, tstep_out=tstop / 2)
     gm = sim.init_cond["Gmass"].values.ravel()[0]
     sim.set_parameter(
-        integrator="symba",
-        ringmoons=True,
-        ringmoons_conversions=True,
         minimum_fragment_gmass=1e-14 * gm,
         gmtiny=1e-12 * gm,
         seed=12345,
@@ -545,3 +569,15 @@ def test_ringmoons_flag_matches_alias(tmp_path):
     for col in ("id", "a", "mass"):
         np.testing.assert_array_equal(old_seeds[col].to_numpy(), flag_seeds[col].to_numpy())
     np.testing.assert_array_equal(np.asarray(old.ring["sigma"].isel(time=-1)), np.asarray(flag.ring["sigma"].isel(time=-1)))
+
+
+def test_solver_refuses_a_ring_that_does_not_match_the_settings(tmp_path):
+    """The solver checks the ring of the initial conditions against the Ringmoons settings in the parameter file."""
+    sim = _mars_ring_sim(tmp_path, tstop=4 * DT, tstep_out=2 * DT)
+    sim.save()
+    param = sw_io.read_yaml_param(tmp_path / "param.yaml", {}, verbose=False)
+    param["RINGMOONS_NBINS"] = 33
+    sw_io.write_yaml_param(param, tmp_path / "param.yaml")
+    proc = subprocess.run(["swiftest", "symba", "param.yaml", "quiet"], cwd=tmp_path, capture_output=True, text=True)
+    assert proc.returncode != 0
+    assert "does not match RINGMOONS_NBINS: 33 is configured, but the ring has 32" in proc.stdout

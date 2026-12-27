@@ -1442,6 +1442,24 @@ contains
                   call set_flag(param%lringmoons_conversions)
                   if (lbad_flag) go to 667
                   param%lringmoons_conversions_given = .true.
+               case("RINGMOONS_NBINS")
+                  read(param_value, *, err = 667, iomsg = iomsg) param%ringmoons_nbins
+               case("RINGMOONS_R_INNER")
+                  read(param_value, *, err = 667, iomsg = iomsg) param%ringmoons_r_inner
+               case("RINGMOONS_R_OUTER")
+                  read(param_value, *, err = 667, iomsg = iomsg) param%ringmoons_r_outer
+               case("RINGMOONS_PARTICLE_RADIUS")
+                  read(param_value, *, err = 667, iomsg = iomsg) param%ringmoons_particle_radius
+               case("RINGMOONS_PARTICLE_DENSITY")
+                  read(param_value, *, err = 667, iomsg = iomsg) param%ringmoons_particle_density
+               case("RINGMOONS_ALBEDO")
+                  read(param_value, *, err = 667, iomsg = iomsg) param%ringmoons_albedo
+               case("RINGMOONS_EMISSIVITY")
+                  read(param_value, *, err = 667, iomsg = iomsg) param%ringmoons_emissivity
+               case("RINGMOONS_ROT_K")
+                  read(param_value, *, err = 667, iomsg = iomsg) param%ringmoons_rot_k
+               case("RINGMOONS_GAMMA")
+                  read(param_value, *, err = 667, iomsg = iomsg) param%ringmoons_gamma
                case("EXT_PERT_DIR")
                   ! Assigned rather than read: list-directed input would stop at the first slash of a path
                   param%ext_pert_dir = trim(adjustl(param_value))
@@ -2099,7 +2117,7 @@ contains
       ! An err= branch does not set iostat, so a missing or unreadable file must be flagged here, or the caller would go on
       ! with the default parameters
       iostat = -1
-      write(*,*) "Error reading param file: ", trim(adjustl(iomsg))
+      write(*,'(a)') "Error reading param file: " // trim(adjustl(iomsg))
 
       contains
          subroutine set_flag(flag)
@@ -2301,6 +2319,20 @@ contains
             call io_param_writer_one("RINGMOONS", param%lringmoons, unit)
             call io_param_writer_one("RINGMOONS_CONVERSIONS", param%lringmoons_conversions, unit)
             call io_param_writer_one("RING_FILE", param%ring_file, unit)
+            if (param%ringmoons_nbins > 0) call io_param_writer_one("RINGMOONS_NBINS", param%ringmoons_nbins, unit)
+            if (param%ringmoons_r_inner > 0.0_DP) &
+               call io_param_writer_one("RINGMOONS_R_INNER", param%ringmoons_r_inner, unit)
+            if (param%ringmoons_r_outer > 0.0_DP) &
+               call io_param_writer_one("RINGMOONS_R_OUTER", param%ringmoons_r_outer, unit)
+            if (param%ringmoons_particle_radius > 0.0_DP) &
+               call io_param_writer_one("RINGMOONS_PARTICLE_RADIUS", param%ringmoons_particle_radius, unit)
+            if (param%ringmoons_particle_density > 0.0_DP) &
+               call io_param_writer_one("RINGMOONS_PARTICLE_DENSITY", param%ringmoons_particle_density, unit)
+            if (param%ringmoons_albedo >= 0.0_DP) call io_param_writer_one("RINGMOONS_ALBEDO", param%ringmoons_albedo, unit)
+            if (param%ringmoons_emissivity >= 0.0_DP) &
+               call io_param_writer_one("RINGMOONS_EMISSIVITY", param%ringmoons_emissivity, unit)
+            if (param%ringmoons_rot_k >= 0.0_DP) call io_param_writer_one("RINGMOONS_ROT_K", param%ringmoons_rot_k, unit)
+            if (param%ringmoons_gamma >= 0.0_DP) call io_param_writer_one("RINGMOONS_GAMMA", param%ringmoons_gamma, unit)
          end if
          if (allocated(param%ext_param_name)) then
             do i = 1, size(param%ext_param_name)
@@ -2874,10 +2906,10 @@ contains
       if (ierr == 0) return
 
 #ifdef COARRAY
-      if (this_image() == 1) write(self%display_unit, *) "Error reading parameter file: " // trim(adjustl(errmsg))
+      if (this_image() == 1) write(self%display_unit, '(a)') "Error reading parameter file: " // trim(adjustl(errmsg))
       sync all
 #else
-      write(self%display_unit, *) "Error reading parameter file: " // trim(adjustl(errmsg))
+      write(self%display_unit, '(a)') "Error reading parameter file: " // trim(adjustl(errmsg))
 #endif
       call base_util_exit(FAILURE, self%display_unit)
    end subroutine swiftest_io_read_in_param

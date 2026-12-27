@@ -295,6 +295,27 @@ module base
          !! inside the rigid Roche limit become seeds. Without the keyword this is on whenever MIN_GMFRAG is positive
       logical           :: lringmoons_conversions_given = .false.
          !! RINGMOONS_CONVERSIONS was set, by the parameter file or by an integrator alias
+      integer(I4B)      :: ringmoons_nbins = 0
+         !! RINGMOONS_NBINS: number of radial bins of the ring (0 if not given). The ring of a new run must have it
+      real(DP)          :: ringmoons_r_inner = -1.0_DP
+         !! RINGMOONS_R_INNER: inner edge of the ring grid at the start of the run (DU; not given if not positive). The
+         !! edges then follow the central body as it accretes ring material
+      real(DP)          :: ringmoons_r_outer = -1.0_DP
+         !! RINGMOONS_R_OUTER: outer edge of the ring grid at the start of the run (DU; not given if not positive)
+      real(DP)          :: ringmoons_particle_radius = -1.0_DP
+         !! RINGMOONS_PARTICLE_RADIUS: radius of the ring particles (DU; not given if not positive)
+      real(DP)          :: ringmoons_particle_density = -1.0_DP
+         !! RINGMOONS_PARTICLE_DENSITY: bulk density of the ring particles (MU / DU^3; not given if not positive)
+      real(DP)          :: ringmoons_albedo = -1.0_DP
+         !! RINGMOONS_ALBEDO: Bond albedo of the ring particles, for the Yarkovsky-Schach torque (not given if negative)
+      real(DP)          :: ringmoons_emissivity = -1.0_DP
+         !! RINGMOONS_EMISSIVITY: emissivity of the ring particles, for the Yarkovsky-Schach torque (not given if negative)
+      real(DP)          :: ringmoons_rot_k = -1.0_DP
+         !! RINGMOONS_ROT_K: rotational constant K of the ring particles, for the Yarkovsky-Schach torque (not given if
+         !! negative)
+      real(DP)          :: ringmoons_gamma = -1.0_DP
+         !! RINGMOONS_GAMMA: thermal inertia of the ring particles, for the Yarkovsky-Schach torque (system units; not
+         !! given if negative)
       character(STRMAX) :: ring_file            = RING_FILE
          !! Name of binary file for ring data in Ringmoons
       character(STRMAX), dimension(:), allocatable :: ext_param_name

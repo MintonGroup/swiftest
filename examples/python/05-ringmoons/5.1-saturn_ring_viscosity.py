@@ -3,7 +3,7 @@ Viscous Spreading of a Gaussian Ring Around Saturn
 ==================================================
 
 This example reproduces the viscous ring-spreading benchmark of Salmon et al. (2010) using
-Swiftest's ``ringmoons`` add-on. A narrow Gaussian ring centered at 110,000 km around Saturn
+Swiftest's Ringmoons extension. A narrow Gaussian ring centered at 110,000 km around Saturn
 spreads radially over 100,000 years under its own effective viscosity. The resulting radial surface
 density history is read directly from the 2D Xarray dataset ``sim.ring``.
 """
@@ -25,7 +25,7 @@ import swiftest
 with tempfile.TemporaryDirectory() as tmpdir:
     sim = swiftest.Simulation(
         simdir=tmpdir,
-        ringmoons=True,
+        extensions=["ringmoons"],
         MU="kg",
         DU="m",
         TU="yr",
@@ -33,19 +33,16 @@ with tempfile.TemporaryDirectory() as tmpdir:
     )
     sim.add_solar_system_body(["Saturn"], align_to_central_body_rotation=True)
 
-    r_p = (1.0 * u.cm).to_value(u.m)  # ring particle radius
-    rho_p = 900.0  # ring particle density (kg/m^3)
-    m_p = (4.0 / 3.0) * np.pi * r_p**3 * rho_p
+    # The ring's grid and particles are settings of the Ringmoons extension
+    sim.ringmoons.set_parameter(nbins=1024, particle_radius=1.0 * u.cm, particle_density=900.0 * u.kg / u.m**3)
 
+    # The ring's initial surface density fills that grid
     sim.add_ring(
-        r_p=r_p,
-        m_p=m_p,
         mass_distribution={
             "type": "gaussian",
-            "mu": 110.0e6,  # ring center (m)
-            "dev": 360.0e3,  # Gaussian width (m)
-            "sigma0": 6.15e4,  # peak surface mass density (kg/m^2)
-            "nbins": 1024,
+            "mu": 110.0e3 * u.km,  # ring center
+            "dev": 360.0 * u.km,  # Gaussian width
+            "sigma0": 6.15e4 * u.kg / u.m**2,  # peak surface mass density
         },
     )
 
