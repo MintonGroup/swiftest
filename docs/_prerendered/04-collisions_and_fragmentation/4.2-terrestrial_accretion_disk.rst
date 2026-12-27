@@ -221,8 +221,8 @@ Following Chambers (2013) Section 2.1, the solid surface density declines linear
  .. code-block:: none
 
     Initial disk bodies (a < 3 AU) : 154, RMS e = 0.0136
-    Final disk bodies   (a < 3 AU) : 152, RMS e = 0.0875
-    Collisions recorded            : 27
+    Final disk bodies   (a < 3 AU) : 197, RMS e = 0.0921
+    Collisions recorded            : 52
 
 
 
@@ -230,7 +230,7 @@ Following Chambers (2013) Section 2.1, the solid surface density declines linear
 
 .. rst-class:: sphx-glr-timing
 
-   **Total running time of the script:** (11 minutes 19.447 seconds)
+   **Total running time of the script:** (13 minutes 23.453 seconds)
 
 
 .. _sphx_glr_download_auto_examples_04-collisions_and_fragmentation_4.2-terrestrial_accretion_disk.py:

@@ -190,7 +190,7 @@ Visualize Nodal Regression and Apsidal Advance
 
 .. rst-class:: sphx-glr-timing
 
-   **Total running time of the script:** (0 minutes 0.275 seconds)
+   **Total running time of the script:** (0 minutes 0.357 seconds)
 
 
 .. _sphx_glr_download_auto_examples_02-non_keplerian_forces_2.2-oblate_central_body_j2.py:

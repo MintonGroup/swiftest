@@ -455,12 +455,12 @@ is poorly conditioned when the orbit is nearly circular.
     Mean a = 1759.1999 km, mean i = 78.26000 deg
     Mean eccentricity vector: magnitude 0.0005500, direction 269.994 deg
     Minimum altitude above the 1738 km reference sphere: 20.40 km
-    Reference refinement RMS: 6.39e-10 m
+    Reference refinement RMS: 4.51e-10 m
     Moon : Earth : Sun           RMS (m)    Peak (m)   Median (s)
-    WHM : WHM : WHM                 2.81        4.19        0.115
-    IAS15 : WHM : WHM           9.05e-10    2.12e-09        0.750
-    IAS15 : IAS15 : WHM         9.28e-10    2.25e-09        0.754
-    IAS15 : IAS15 : IAS15       9.28e-10    2.25e-09        0.745
+    WHM : WHM : WHM                 2.81        4.19        0.182
+    IAS15 : WHM : WHM           8.49e-10    2.18e-09        0.861
+    IAS15 : IAS15 : WHM         4.19e-09    1.16e-08        0.881
+    IAS15 : IAS15 : IAS15       4.19e-09    1.16e-08        0.880
 
 
 
@@ -511,7 +511,7 @@ include output and depend on the machine, thread count and filesystem.
 
 .. rst-class:: sphx-glr-timing
 
-   **Total running time of the script:** (0 minutes 18.350 seconds)
+   **Total running time of the script:** (0 minutes 21.080 seconds)
 
 
 .. _sphx_glr_download_auto_examples_03-rotation_and_tides_3.4-lunar_frozen_orbit.py:

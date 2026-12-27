@@ -607,7 +607,7 @@ about the core at an angle equal to the mantle's tilt.
 
 .. rst-class:: sphx-glr-timing
 
-   **Total running time of the script:** (0 minutes 3.130 seconds)
+   **Total running time of the script:** (0 minutes 3.308 seconds)
 
 
 .. _sphx_glr_download_auto_examples_03-rotation_and_tides_3.6-lunar_physical_librations.py:
