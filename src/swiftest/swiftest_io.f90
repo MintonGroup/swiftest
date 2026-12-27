@@ -2117,7 +2117,7 @@ contains
       ! An err= branch does not set iostat, so a missing or unreadable file must be flagged here, or the caller would go on
       ! with the default parameters
       iostat = -1
-      write(*,*) "Error reading param file: ", trim(adjustl(iomsg))
+      write(*,'(a)') "Error reading param file: " // trim(adjustl(iomsg))
 
       contains
          subroutine set_flag(flag)
@@ -2906,10 +2906,10 @@ contains
       if (ierr == 0) return
 
 #ifdef COARRAY
-      if (this_image() == 1) write(self%display_unit, *) "Error reading parameter file: " // trim(adjustl(errmsg))
+      if (this_image() == 1) write(self%display_unit, '(a)') "Error reading parameter file: " // trim(adjustl(errmsg))
       sync all
 #else
-      write(self%display_unit, *) "Error reading parameter file: " // trim(adjustl(errmsg))
+      write(self%display_unit, '(a)') "Error reading parameter file: " // trim(adjustl(errmsg))
 #endif
       call base_util_exit(FAILURE, self%display_unit)
    end subroutine swiftest_io_read_in_param
