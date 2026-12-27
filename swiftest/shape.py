@@ -390,24 +390,18 @@ class BodyShape:
     mesh, or both, in the body's frame (that of its ``attitude``) with its centre of mass at the origin, in the
     simulation's distance unit. :meth:`swiftest.Simulation.add_body` makes one from ``shape=`` or ``semi_axes=``, and
     :attr:`swiftest.Simulation.shapes` holds them by body id.
-
-    Attributes
-    ----------
-    mesh : ShapeModel or None
-        The shape model, its vertices in the body frame (DU).
-    semi_axes : ndarray, shape (3,), or None
-        Semi-axes of the ellipsoid (DU).
-    ellipsoid_frame : ndarray, shape (4,)
-        Quaternion (scalar first) of the ellipsoid's axes in the body frame: the columns of its rotation matrix are the
-        directions of ``semi_axes``.
-    gravity : bool
-        The mesh gives the body's gravity near it (only the central body's can): the field of a uniform body filling
-        the mesh, exact on and near the surface, blended into the body's spherical harmonics (``c_lm``) farther out.
     """
 
+    #: The shape model, its vertices in the body frame (DU).
     mesh: ShapeModel | None = None
+    #: Semi-axes of the ellipsoid (DU).
     semi_axes: np.ndarray | None = None
+    #: Quaternion (scalar first) of the ellipsoid's axes in the body frame: the columns of its rotation matrix are the
+    #: directions of ``semi_axes``.
     ellipsoid_frame: np.ndarray = field(default_factory=lambda: np.array([1.0, 0.0, 0.0, 0.0]))
+    #: Whether the mesh gives the body's gravity near it (central body only). The field is that of a uniform
+    #: body filling the mesh, exact on and near the surface, blended into the body's spherical harmonics (``c_lm``)
+    #: farther out.
     gravity: bool = False
 
     def __post_init__(self) -> None:
