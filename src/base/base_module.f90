@@ -131,7 +131,7 @@ module base
       real(DP)          :: sigma_sys            = -1.0_DP
          !! Stefan-Boltzmann constant in system units (SIGMA converted to system units)
       real(DP)          :: yark_radius_threshold_sys = -1.0_DP
-         !! Threshold radius for calculating the Yarkovsky effect on a body (YARK_RADIUS_THRESHOLD in km, converted to system
+         !! Threshold radius for calculating the Yarkovsky effect on a body (YARK_RADIUS_THRESHOLD in m, converted to system
          !! units in the code)
       real(DP)          :: GMTINY               = -1.0_DP
          !! Smallest G*mass that is fully gravitating
