@@ -15,6 +15,7 @@ module globals
    !! Adapted from David E. Kaufmann's Swifter routine: globals.f90 and module_swifter.f90
    use, intrinsic :: iso_c_binding  ! Use the intrinsic kind definitions
    use, intrinsic :: iso_fortran_env, only: OUTPUT_UNIT, real128
+   use build_info, only: VERSION  ! Swiftest version, from the build (re-exported: this module is public)
    implicit none
    public
 
@@ -51,8 +52,6 @@ module globals
                                                              !! lowercase
    integer(I4B), parameter :: UPPERCASE_OFFSET = iachar('A') - iachar('a') !! ASCII character set parameter for lower to upper
                                                                            !! conversion - offset between upper and lower
-
-   character(*), parameter :: VERSION = "${SKBUILD_PROJECT_VERSION_FULL}" !! Swiftest version
 
    !> Symbolic name for integrator types
    character(*), parameter :: UNKNOWN_INTEGRATOR = "UKNOWN INTEGRATOR"

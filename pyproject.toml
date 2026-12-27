@@ -73,7 +73,7 @@ ninja.version = ">=1.11.1"
 # Free-threaded builds (cp314t, cp315t) automatically ignore classic abi3 in scikit-build-core and build native cp3XXt wheels.
 wheel.py-api = "cp311"
 sdist.include = [
-    "src/globals/globals_module.f90.in",
+    "src/globals/build_info_module.f90.in",
     "src/**/*.f90",
     "src/**/*.inc",
     "src/**/*.c",
@@ -112,7 +112,7 @@ sdist.include = [
     "tests/fixtures/legacy_validation/**/*",
     ".env"
     ]
-sdist.exclude = [".github", "src/globals/globals_module.f90"]
+sdist.exclude = [".github"]
 build-dir = "build/{wheel_tag}"
 build.verbose = true
 metadata.version.provider = "scikit_build_core.metadata.setuptools_scm"

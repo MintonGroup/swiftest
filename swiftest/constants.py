@@ -63,7 +63,7 @@ TP_TYPE_NAME = "Test Particle"
 PL_TINY_TYPE_NAME = "Semi-Interacting Massive Body"
 SEED_TYPE_NAME = "Ringmoons Seed"
 
-# The integrator names the Fortran writer puts in metadata.json (the INT_* constants of globals_module.f90.in), keyed
+# The integrator names the Fortran writer puts in metadata.json (the INT_* constants of globals_module.f90), keyed
 # in lower case, mapped to the names the Python API uses. Datasets written from Python store the Python names.
 INTEGRATOR_FORTRAN_NAMES = {
     "symba": "symba",

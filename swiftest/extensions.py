@@ -154,7 +154,7 @@ def register_integrator(
         The integrator's name in the Python API (``Simulation(integrator=name)``), and the name passed to the Fortran
         driver. Lower case, with ``-`` rather than ``_``.
     fortran_name : str
-        The name the Fortran side writes into ``metadata.json`` (the ``INT_*`` constant of ``globals_module.f90.in``).
+        The name the Fortran side writes into ``metadata.json`` (the ``INT_*`` constant of ``globals_module.f90``).
         Matched without regard to case; a simulation read back with this name gets the integrator ``name``, and so does
         a ``Simulation(integrator=fortran_name)``.
     family : {"symba", None}, default "symba"
