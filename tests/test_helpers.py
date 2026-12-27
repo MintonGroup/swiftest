@@ -206,6 +206,13 @@ def test_element_scatter_color_by(planets, plt):
     animation._func(1)
     assert "Mass" in animation._fig.axes[0].get_ylabel()
 
+    # Densities are shown in g/cm^3, whatever the simulation's units
+    ax = swiftest.visualize.element_scatter(planets, "a", "density", frame=0)
+    density = np.sort(np.asarray(planets.frames.pl[0].density)) * planets.MU2KG / planets.DU2M**3 / 1000
+    np.testing.assert_allclose(np.sort(np.concatenate([c.get_offsets()[:, 1] for c in ax.collections])), density)
+    assert "g/cm" in ax.get_ylabel()
+    assert np.all((density > 0.5) & (density < 6.0))  # planets, in g/cm^3
+
     # Given colors, a column of numbers is drawn as categories
     ax = swiftest.visualize.element_scatter(planets, color_by="status", colors={0: "k"}, frame=0)
     assert [t.get_text() for t in ax.get_legend().get_texts()] == ["0"]

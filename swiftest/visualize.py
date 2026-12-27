@@ -391,7 +391,8 @@ def element_scatter(
     x, y : str, default "a" and "e"
         What to plot: an element (``a``, ``e``, ``inc``, ``capom``, ``omega``, ``capm``, or the pericenter and apocenter
         distances ``q`` and ``Q``), or a per-body column of the frames that holds one number per body, such as
-        ``mass`` or ``radius``. Distances and masses are in the simulation's units, angles in degrees.
+        ``mass`` or ``radius``. Distances and masses are in the simulation's units, densities in g/cm³, angles
+        in degrees.
     color_by : str, default "origin_type"
         What sets the color of a body: ``origin_type``, an element, or a per-body column of the frames, as for ``x``
         and ``y``.
@@ -443,6 +444,10 @@ def element_scatter(
     extra = [name for name in dict.fromkeys((x, y, color_by)) if name in columns]
     data = _frame_elements(sim, [0, *index], extra)
     first, data = data[0], data[1:]
+    if "density" in extra:  # shown in g/cm^3, not in the simulation's mass per distance cubed
+        to_cgs = sim.MU2KG / sim.DU2M**3 * 1e-3
+        for d in (first, *data):
+            d["density"] = d["density"] * to_cgs
     shown = np.ones(len(first["mass"]), dtype=bool)
     for name, lim in ((x, xlim), (y, ylim)):
         if lim is not None:
@@ -458,7 +463,7 @@ def element_scatter(
 
     def label(name):
         kind = _ELEMENT_KINDS.get(name, _COLUMN_KINDS.get(name, ""))
-        unit = {"distance": distance, "mass": mass, "density": f"{mass}/{distance}$^3$", "deg": "deg"}.get(kind, "")
+        unit = {"distance": distance, "mass": mass, "density": "g/cm$^3$", "deg": "deg"}.get(kind, "")
         text = _ELEMENT_LABELS.get(name, _COLUMN_LABELS.get(name, name))
         return text + (f" ({unit})" if unit else "")
 

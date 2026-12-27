@@ -2,4 +2,5 @@
 (``radius``, ``density``, or a column an extension adds), or by an orbital element, instead of only by their
 ``origin_type``. A column of numbers is drawn with a colormap (``cmap``, ``norm="log"``) and a colorbar on the same
 scale in every frame of an animation; a column of names, or of numbers given ``colors``, gets a legend. ``x`` and ``y``
-take such columns too, so that ``element_scatter(sim, "a", "radius")`` plots size against distance.
+take such columns too, so that ``element_scatter(sim, "a", "radius")`` plots size against distance. Densities are shown in
+g/cm³.
