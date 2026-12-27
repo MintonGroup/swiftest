@@ -27,7 +27,7 @@ fluid Roche limit gathers into moons, which the ring pushes outward. Mars's tide
 orbit back toward the planet, and a moon that crosses the rigid Roche limit is torn apart into a new, less massive ring.
 Each cycle loses mass to Mars, so each generation of moons is smaller than the last.
 
-This example follows the start of that cycle with the ``ringmoons`` add-on, using the initial ring of Hesselbrock &
+This example follows the start of that cycle with the Ringmoons extension, using the initial ring of Hesselbrock &
 Minton: 0.25 m particles of density 1500 kg/m³, with a surface density falling as :math:`r^{-8}` from
 :math:`1.05 \times 10^7` kg/m² at Mars's surface. The ring extends to the fluid Roche limit, the default of
 :meth:`~swiftest.Simulation.add_ring`, rather than to the orbit of Deimos. Satellites are tracked as *seeds*, which
@@ -65,7 +65,7 @@ Mars's mass and radius, defined as astropy units, are the units of mass and dist
 radii. Mars comes from the catalogue with its spin axis along :math:`z`, and the tidal Love number and quality factor
 of Hesselbrock & Minton.
 
-.. GENERATED FROM PYTHON SOURCE LINES 36-65
+.. GENERATED FROM PYTHON SOURCE LINES 36-64
 
 .. code-block:: Python
 
@@ -75,7 +75,7 @@ of Hesselbrock & Minton.
     workdir = tempfile.TemporaryDirectory()
     sim = swiftest.Simulation(
         simdir=workdir.name,
-        ringmoons=True,
+        extensions=["ringmoons"],
         MU=mars_mass,
         DU=mars_radius,
         TU="y",
@@ -85,18 +85,17 @@ of Hesselbrock & Minton.
     sim.add_solar_system_body("Mars", align_to_central_body_rotation=True)
     sim.modify_body(name="Mars", k2=0.164, Q=99.5)
 
-    r_p = (0.25 * u.m).to_value(mars_radius)  # ring particle radius
-    rho_p = (1500.0 * u.kg / u.m**3).to_value(mars_mass / mars_radius**3)  # ring particle density
+    # The ring's grid and particles are settings of the Ringmoons extension; add_ring fills the grid with the ring's initial
+    # surface density. Left unset, the grid runs from just inside Mars's surface to 1.2 times the fluid Roche limit.
+    sim.ringmoons.set_parameter(nbins=256, particle_radius=0.25 * u.m, particle_density=1500.0 * u.kg / u.m**3)
     sim.add_ring(
-        r_p=r_p,
-        m_p=4.0 / 3.0 * np.pi * r_p**3 * rho_p,
         mass_distribution={
             "type": "powerlaw",
-            "sigma0": (1.05e7 * u.kg / u.m**2).to_value(mars_mass / mars_radius**2),  # surface density at Mars's surface
+            "sigma0": 1.05e7 * u.kg / u.m**2,  # surface density at Mars's surface
             "alpha": -8.0,
-            "nbins": 256,
         },
     )
+    rho_p = sim.ringmoons.get_parameter("particle_density")["RINGMOONS_PARTICLE_DENSITY"]  # in Mars masses / Mars radii^3
 
 
 
@@ -111,12 +110,12 @@ of Hesselbrock & Minton.
 
 
 
-.. GENERATED FROM PYTHON SOURCE LINES 66-68
+.. GENERATED FROM PYTHON SOURCE LINES 65-67
 
 The three radii that govern the cycle: the rigid and fluid Roche limits, which depend on the density of Mars
 relative to that of the ring particles, and synchronous orbit, where a moon's orbital period equals Mars's day.
 
-.. GENERATED FROM PYTHON SOURCE LINES 68-75
+.. GENERATED FROM PYTHON SOURCE LINES 67-74
 
 .. code-block:: Python
 
@@ -140,14 +139,14 @@ relative to that of the ring particles, and synchronous orbit, where a moon's or
 
 
 
-.. GENERATED FROM PYTHON SOURCE LINES 76-80
+.. GENERATED FROM PYTHON SOURCE LINES 75-79
 
 The first 100 Myr
 -----------------
 A step of 100 years, as in the original setup; the ring and seeds take their own substeps within it. The run takes
 about a minute.
 
-.. GENERATED FROM PYTHON SOURCE LINES 80-82
+.. GENERATED FROM PYTHON SOURCE LINES 79-81
 
 .. code-block:: Python
 
@@ -160,13 +159,13 @@ about a minute.
 
 
 
-.. GENERATED FROM PYTHON SOURCE LINES 83-86
+.. GENERATED FROM PYTHON SOURCE LINES 82-85
 
 Satellites are in ``sim.frames.seed``, a ragged record per frame of each seed's semimajor axis and mass, and the ring
 is in ``sim.ring``, with the radius and surface density of each bin at each frame. Seeds that hold no more than a few
 ring particles are left out of the plots. Masses are given in units of the mass of Phobos.
 
-.. GENERATED FROM PYTHON SOURCE LINES 86-99
+.. GENERATED FROM PYTHON SOURCE LINES 85-98
 
 .. code-block:: Python
 
@@ -191,14 +190,14 @@ ring particles are left out of the plots. Masses are given in units of the mass 
 
  .. code-block:: none
 
-    Ring mass: 11989 Phobos masses at the start, 57 at 100 Myr
-    Largest moon: 675 Phobos masses
-    The largest moon was torn apart at 8.2, 45.2 Myr
+    Ring mass: 11989 Phobos masses at the start, 56 at 100 Myr
+    Largest moon: 673 Phobos masses
+    The largest moon was torn apart at 6.5, 43.8 Myr
 
 
 
 
-.. GENERATED FROM PYTHON SOURCE LINES 100-105
+.. GENERATED FROM PYTHON SOURCE LINES 99-104
 
 Two cycles
 ----------
@@ -206,7 +205,7 @@ The ring loses most of its mass to Mars in the first few million years, while th
 and move out. Tides then pull them back in, and when the largest crosses the rigid Roche limit it becomes a new
 ring. The ring that a moon leaves behind spreads again and builds a smaller generation of moons.
 
-.. GENERATED FROM PYTHON SOURCE LINES 105-131
+.. GENERATED FROM PYTHON SOURCE LINES 104-130
 
 .. code-block:: Python
 
@@ -248,14 +247,14 @@ ring. The ring that a moon leaves behind spreads again and builds a smaller gene
 
 
 
-.. GENERATED FROM PYTHON SOURCE LINES 132-136
+.. GENERATED FROM PYTHON SOURCE LINES 131-135
 
 The cycle in motion
 -------------------
 :func:`swiftest.visualize.ring_animation` draws the surface density of the ring and, against the right-hand axis,
 the mass of each moon at its semimajor axis, each frame 250,000 years apart.
 
-.. GENERATED FROM PYTHON SOURCE LINES 136-149
+.. GENERATED FROM PYTHON SOURCE LINES 135-148
 
 .. code-block:: Python
 
@@ -290,7 +289,7 @@ the mass of each moon at its semimajor axis, each frame 250,000 years apart.
 
 .. rst-class:: sphx-glr-timing
 
-   **Total running time of the script:** (2 minutes 31.864 seconds)
+   **Total running time of the script:** (2 minutes 49.634 seconds)
 
 
 .. _sphx_glr_download_auto_examples_05-ringmoons_5.2-mars_ring_cycle.py:

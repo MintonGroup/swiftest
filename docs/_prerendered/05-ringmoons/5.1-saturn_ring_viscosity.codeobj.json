@@ -137,31 +137,6 @@
    "name": "Figure"
   }
  ],
- "m_p": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "numpy",
-   "module_short": "numpy",
-   "name": "float64"
-  }
- ],
- "np.pi": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "builtins",
-   "module_short": "builtins",
-   "name": "float"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "numpy",
-   "module_short": "numpy",
-   "name": "pi"
-  }
- ],
  "plt.show": [
   {
    "is_class": false,
@@ -192,24 +167,6 @@
    "module": "matplotlib.pyplot",
    "module_short": "matplotlib.pyplot",
    "name": "subplots"
-  }
- ],
- "r_p": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "numpy",
-   "module_short": "numpy",
-   "name": "float64"
-  }
- ],
- "rho_p": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "builtins",
-   "module_short": "builtins",
-   "name": "float"
   }
  ],
  "sigma": [
@@ -292,6 +249,36 @@
    "module": "swiftest",
    "module_short": "swiftest",
    "name": "Simulation.ring"
+  }
+ ],
+ "sim.ringmoons.set_parameter": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "swiftest.ringmoons",
+   "module_short": "swiftest.ringmoons",
+   "name": "RingmoonsExtension.set_parameter"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "swiftest",
+   "module_short": "swiftest",
+   "name": "RingmoonsExtension.set_parameter"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "swiftest.extensions",
+   "module_short": "swiftest.extensions",
+   "name": "Extension.set_parameter"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "swiftest",
+   "module_short": "swiftest",
+   "name": "Extension.set_parameter"
   }
  ],
  "sim.run": [
@@ -478,6 +465,36 @@
    "module": "astropy.units",
    "module_short": "astropy.units",
    "name": "kg"
+  }
+ ],
+ "u.km": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "astropy.units.core",
+   "module_short": "astropy.units",
+   "name": "PrefixUnit"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "astropy.units",
+   "module_short": "astropy.units",
+   "name": "PrefixUnit"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "astropy",
+   "module_short": "astropy",
+   "name": "PrefixUnit"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "astropy.units",
+   "module_short": "astropy.units",
+   "name": "km"
   }
  ],
  "u.kyr": [

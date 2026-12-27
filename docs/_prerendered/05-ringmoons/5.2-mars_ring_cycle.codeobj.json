@@ -740,9 +740,9 @@
   {
    "is_class": false,
    "is_explicit": false,
-   "module": "numpy",
-   "module_short": "numpy",
-   "name": "float64"
+   "module": "builtins",
+   "module_short": "builtins",
+   "name": "float"
   }
  ],
  "frames": [
@@ -1087,15 +1087,6 @@
    "name": "subplots"
   }
  ],
- "r_p": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "numpy",
-   "module_short": "numpy",
-   "name": "float64"
-  }
- ],
  "radius": [
   {
    "is_class": false,
@@ -1118,18 +1109,18 @@
   {
    "is_class": false,
    "is_explicit": false,
-   "module": "numpy",
-   "module_short": "numpy",
-   "name": "float64"
+   "module": "builtins",
+   "module_short": "builtins",
+   "name": "float"
   }
  ],
  "rigid_roche": [
   {
    "is_class": false,
    "is_explicit": false,
-   "module": "numpy",
-   "module_short": "numpy",
-   "name": "float64"
+   "module": "builtins",
+   "module_short": "builtins",
+   "name": "float"
   }
  ],
  "ring_mass": [
@@ -1299,6 +1290,66 @@
    "module": "swiftest",
    "module_short": "swiftest",
    "name": "Simulation.modify_body"
+  }
+ ],
+ "sim.ringmoons.get_parameter": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "swiftest.ringmoons",
+   "module_short": "swiftest.ringmoons",
+   "name": "RingmoonsExtension.get_parameter"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "swiftest",
+   "module_short": "swiftest",
+   "name": "RingmoonsExtension.get_parameter"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "swiftest.extensions",
+   "module_short": "swiftest.extensions",
+   "name": "Extension.get_parameter"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "swiftest",
+   "module_short": "swiftest",
+   "name": "Extension.get_parameter"
+  }
+ ],
+ "sim.ringmoons.set_parameter": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "swiftest.ringmoons",
+   "module_short": "swiftest.ringmoons",
+   "name": "RingmoonsExtension.set_parameter"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "swiftest",
+   "module_short": "swiftest",
+   "name": "RingmoonsExtension.set_parameter"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "swiftest.extensions",
+   "module_short": "swiftest.extensions",
+   "name": "Extension.set_parameter"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "swiftest",
+   "module_short": "swiftest",
+   "name": "Extension.set_parameter"
   }
  ],
  "sim.run": [
