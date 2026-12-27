@@ -398,6 +398,7 @@ class Simulation:
         cb_name: str = "Central Body",
         cb_radius: float | None = None,
         autosave: bool = False,
+        extensions: Sequence[str] | Mapping[str, Mapping[str, Any]] | None = None,
         **kwargs: Any,
     ):
         """
@@ -484,6 +485,11 @@ class Simulation:
         autosave : bool, default False
             Deprecated: write the initial conditions and parameter file after every change to the bodies or units, as
             earlier versions did. Call :meth:`save` instead (:meth:`run` saves first).
+        extensions : list of str or dict, optional
+            Extensions (add-ons) to enable, by their registered names (:meth:`add_extension`): a list of names, as in
+            ``["ringmoons"]``, or a dict of names to the parameters of each, as in
+            ``{"ringmoons": {"nbins": 256}}``. Each is then reached as an attribute named for it (``sim.ringmoons``).
+            Prototype for #216.
         **kwargs : Any
             Any valid keyword arguments accepted by :meth:`~swiftest.Simulation.set_parameter`, including
             `init_cond_file_name`, `output_file_name` and the other file settings.
@@ -528,6 +534,8 @@ class Simulation:
         self._awaiting_inner_host = False
         # The shapes of the bodies that have one (swiftest.shape.BodyShape), by id, for collision detection
         self.shapes: dict[int, Any] = {}
+        # The extension objects made so far, by name (see add_extension); whether one is on is kept in the parameters
+        self._extension_objs: dict[str, Any] = {}
 
         # The parameter file keys that users set, and their arguments of Simulation() and set_parameter(), from the
         # parameter schema. The `_param_to_argument` property adds those of registered integrators.
@@ -646,6 +654,16 @@ class Simulation:
         if self._uses_ringmoons:
             self._ring = _held()
             self.param["RING_FILE"] = self.ring_file.name
+
+        if extensions is not None:
+            if isinstance(extensions, str):
+                extensions = [extensions]
+            if isinstance(extensions, Mapping):
+                for name, ext_kwargs in extensions.items():
+                    self.add_extension(name, **dict(ext_kwargs or {}))
+            else:
+                for name in extensions:
+                    self.add_extension(name)
 
         # Read in an old simulation file if requested (legacy Swift/Swifter already loaded above)
         if self.codename == "Swiftest":
@@ -934,7 +952,7 @@ class Simulation:
             self._acts_as_symba or (self.integrator == "ias15" and self.param.get("CHK_CLOSE", False))
         ):
             raise ValueError(
-                "ringmoons=True needs an integrator that resolves collisions between massive bodies: SyMBA (or one "
+                "The Ringmoons extension needs an integrator that resolves collisions between massive bodies: SyMBA (or one "
                 f"built on it), or IAS15 with close_encounter_check=True, not {self.integrator}"
             )
 
@@ -945,8 +963,8 @@ class Simulation:
                 min_gmfrag = self.param.get("GMTINY", 0.0)
             if min_gmfrag <= 0.0:
                 raise ValueError(
-                    "ringmoons_conversions=True needs a positive minimum_fragment_gmass (MIN_GMFRAG, or GMTINY with "
-                    "Fraggle) so that seeds can become SyMBA bodies. Set one, or set ringmoons_conversions=False."
+                    "Ringmoons conversions need a positive minimum_fragment_gmass (MIN_GMFRAG, or GMTINY with "
+                    "Fraggle) so that seeds can become SyMBA bodies. Set one, or sim.ringmoons.set_parameter(conversions=False)."
                 )
 
         if self.param.get("YARKOVSKY_SCHACH", False) and self._has_ring and not self._has_eclipse_light_source():
@@ -2136,7 +2154,7 @@ class Simulation:
             self.verbose = verbose
 
         builtin_args = list(self._builtin_param_to_argument.values()) + [a.argument for a in _params.schema().arguments]
-        valid_args = builtin_args + extensions.extension_kwargs()
+        valid_args = builtin_args
 
         unrecognized = {k: v for k, v in kwargs.items() if k not in valid_args}
         if unrecognized:
@@ -2157,11 +2175,6 @@ class Simulation:
             if own:
                 param_dict.update(setter(verbose=verbose, **own))
         self._apply_parameter_rules()
-        # Arguments of registered integrators go to their setters; the built-in arguments are never theirs
-        ext_kwargs = {k: v for k, v in kwargs.items() if k not in builtin_args}
-        if ext_kwargs:
-            for ext in extensions.registered_integrators():
-                param_dict.update(ext.set(self, ext_kwargs, verbose))
 
         # Non-returning setters
         if "ephemeris_date" in kwargs:
@@ -2374,18 +2387,10 @@ class Simulation:
             recognized = self._recognized_args
         finally:
             self._recognized_args = None
-        ext = extensions.get_extension(self.integrator)
         if names is not None:
-            ext_names = set(ext.kwargs) if ext is not None else set()
-            unknown = [a for a in names if a not in recognized and a not in ext_names and a != "ephemeris_date"]
+            unknown = [a for a in names if a not in recognized and a != "ephemeris_date"]
             if unknown:
                 raise ValueError(f"Unknown parameter name(s): {', '.join(unknown)}")
-        if ext is not None:
-            arg_list = names
-            if arg_list is not None:
-                arg_list = [a for a in arg_list if a in ext.kwargs]
-            if arg_list is None or arg_list:
-                param_dict.update(ext.get(self, arg_list, kwargs.get("verbose", self.verbose)))
 
         if names is None or "ephemeris_date" in names:
             self.get_ephemeris_date(verbose=kwargs.get("verbose", self.verbose))
@@ -2400,8 +2405,6 @@ class Simulation:
         gmtiny: float | None = None,
         composition: str | None = None,
         ias15_epsilon: float | None = None,
-        ringmoons: bool | None = None,
-        ringmoons_conversions: bool | None = None,
         **kwargs: Any,
     ) -> dict[str, Any]:
         """
@@ -2425,14 +2428,6 @@ class Simulation:
         ias15_epsilon : float, optional
             Accuracy of the adaptive sub-steps of IAS15 (Pham, Rein & Spiegel 2024). The Fortran default is 1e-9. Zero
             takes fixed sub-steps the length of the step, `dt` (IAS15 only).
-        ringmoons : bool, optional
-            Evolve a Ringmoons ring and seeds (see :meth:`add_ring`) as an add-on to an integrator that resolves
-            collisions between massive bodies: SyMBA (or one built on it), or IAS15 with ``close_encounter_check=True``.
-            The integrator names "ringmoons" and "ringmoons-symba" turn it on, with SyMBA.
-        ringmoons_conversions : bool, optional
-            Turn seeds that grow past ``minimum_fragment_gmass`` into massive bodies, and bodies that are too small or
-            inside the rigid Roche limit into seeds. Left unset, conversions are on whenever ``minimum_fragment_gmass``
-            is positive. "ringmoons" sets it False and "ringmoons-symba" True.
         **kwargs : Any
             A dictionary of additional keyword argument. This allows this method to be called by the more general
             set_parameter method, which takes all possible Simulation parameters as arguments, so these are ignored.
@@ -2488,15 +2483,6 @@ class Simulation:
             self.param["IAS15_EPSILON"] = float(ias15_epsilon)
             update_list.append("ias15_epsilon")
 
-        if ringmoons is not None:
-            self.param["RINGMOONS"] = bool(ringmoons)
-            update_list.append("ringmoons")
-            self._apply_parameter_rules()
-
-        if ringmoons_conversions is not None:
-            self.param["RINGMOONS_CONVERSIONS"] = bool(ringmoons_conversions)
-            update_list.append("ringmoons_conversions")
-
         integrator_dict = self.get_integrator(update_list, verbose=verbose)
 
         return integrator_dict
@@ -2523,7 +2509,7 @@ class Simulation:
         """
         verbose = kwargs.pop("verbose", self.verbose)
 
-        valid_arg = ["gmtiny", "composition", "ias15_epsilon", "ringmoons", "ringmoons_conversions"]
+        valid_arg = ["gmtiny", "composition", "ias15_epsilon"]
         valid_var = self._create_valid_var(valid_arg)
 
         valid_instance_vars = {
@@ -2899,7 +2885,7 @@ class Simulation:
                     update_list.append("plpl_encounter_check")
 
             if self._uses_ringmoons and self.param.get("CHK_PLPL", True) is False:
-                raise ValueError("ringmoons=True requires plpl_encounter_check=True")
+                raise ValueError("The Ringmoons extension requires plpl_encounter_check=True")
 
         if rhill_present is not None:
             self.param["RHILL_PRESENT"] = rhill_present
@@ -5329,121 +5315,129 @@ class Simulation:
 
         return
 
-    def add_ring(
-        self,
-        r_p: float | list[float] | npt.NDArray[np.float64],
-        m_p: float | list[float] | npt.NDArray[np.float64],
-        mass_distribution: dict,
-        albedo: float | None = None,
-        emissivity: float | None = None,
-        rot_k: float | None = None,
-        gamma: float | None = None,
-        obliquity: float | None = None,
-        a_pl: float | None = None,
-        Y_21: float | list[float] | npt.NDArray[np.float64] | None = None,
-        delta: float | list[float] | npt.NDArray[np.float64] | None = None,
-        **kwargs: Any,
-    ) -> None:
+    def add_ring(self, mass_distribution: dict, **kwargs: Any) -> None:
         """
-        Add a 1D eulerian ring to a simulation.
+        Fill the Ringmoons grid with the ring's initial surface mass density.
+
+        The grid and the particles are settings of the Ringmoons extension (:meth:`swiftest.ringmoons.RingmoonsExtension.set_parameter`:
+        ``nbins``, ``r_inner``, ``r_outer``, ``particle_radius``, ``particle_density``, and the thermal properties for
+        the Yarkovsky-Schach torque); this sets only the ring's state at the start of the run.
 
         Parameters
         ----------
-        r_p: float
-            Radius of ring particles  (DU)
-        m_p: float
-            Mass of ring particles in each bin (MU).
         mass_distribution: dict
-            Dictionary describing the mass distribution of the ring, with its kind under the key "type":
+            The surface mass density of the ring, with its kind under the key "type":
 
-            - "powerlaw": ``sigma0 * (r / R_planet)**alpha``. Keys "nbins", "alpha", "sigma0", and optionally
-              "r_outer". Without "r_outer", the grid reaches 1.2 times the fluid Roche limit and the power law stops at
-              the fluid Roche limit, so that the ring starts with no material where satellites form; with it, the
-              power law fills the grid out to "r_outer".
-            - "gaussian": ``sigma0 * exp(-(r - mu)**2 / (2 dev**2))``. Keys "nbins", "sigma0", "mu", "dev", and
-              optionally "r_outer" (default 1.2 times the fluid Roche limit).
-            - "arbitrary": Keys "sigma" (the surface mass density of each bin), "r_inner" and "r_outer".
+            - "powerlaw": ``sigma0 * (r / R_planet)**alpha``, from the planet's surface out to "edge" (default: the
+              fluid Roche limit, so that the ring starts with no material where satellites form). Keys "sigma0",
+              "alpha", and optionally "edge".
+            - "gaussian": ``sigma0 * exp(-(r - mu)**2 / (2 dev**2))`` outside the planet. Keys "sigma0", "mu", "dev".
+            - "arbitrary": Key "sigma", the surface mass density of each bin. Without ``nbins`` in the settings, its
+              length sets it.
 
-            The bins are always evenly spaced in ``sqrt(r)``, the radial variable of the Bath & Pringle model that
-            Ringmoons is built on: bin ``i`` of ``n`` is centred at
-            ``r_i = (sqrt(r_inner) + (i + 1/2) (sqrt(r_outer) - sqrt(r_inner)) / n)**2``. For "arbitrary", ``sigma[i]``
-            is the density at ``r_i``; bin radii cannot be given. The power-law and Gaussian rings start at
-            ``r_inner = 0.99 R_planet``.
-        albedo: float, optional
-            Bond albedo of ring particles (for Yarkovsky-Schach effect)
-        emissivity : float, optional
-            Emissivity values of ring particles (for Yarkovsky-Schach effect)
-        rot_k : float, optional
-            Rotational constant K values of ring particles (for Yarkovsky-Schach effect)
-        gamma : float, optional
-            Thermal inertia values of ring particles (for Yarkovsky-Schach effect)
-        obliquity, a_pl, Y_21, delta : optional
-            No longer accepted: giving any raises ``ValueError``. The Yarkovsky-Schach torque now takes the planet's
-            obliquity and distance from the Sun, the shadow width and the thermal lag from the simulation at each step:
-            the planet's spin axis, and the position and radius of a luminous body (``luminosity`` in
-            :meth:`add_body`), such as the Sun in an external perturber simulation (:meth:`add_external_perturbers`).
+            The bins are evenly spaced in ``sqrt(r)``, the radial variable of the Bath & Pringle model that Ringmoons
+            is built on: bin ``i`` of ``n`` is centred at
+            ``r_i = (sqrt(r_inner) + (i + 1/2) (sqrt(r_outer) - sqrt(r_inner)) / n)**2``. Values may be astropy
+            Quantities (surface densities in MU / DU**2, distances in DU).
         **kwargs: Any
-            ``verbose``. Other arguments are ignored with a ``FutureWarning``.
+            ``verbose``.
 
         Raises
         ------
         ValueError
-            If the simulation has no central body, the distribution type is unknown, a required key is missing, bin
-            radii are given, or the grid is empty or inverted.
+            If Ringmoons is not enabled, the simulation has no central body, a setting the ring needs is missing, the
+            distribution type is unknown or a key is missing, or the grid is empty or inverted.
+        TypeError
+            For the arguments that are now Ringmoons settings (``r_p``, ``m_p``, ``albedo``, ...).
 
         Notes
         -----
-        A ring can be added under any integrator, and it is saved with the initial conditions, so the same inputs can
-        be run with and without Ringmoons. Only the Ringmoons integrators evolve it; the others warn that it is
-        ignored.
+        Edges of the grid that are not set are resolved here (0.99 times the central body's radius and 1.2 times the
+        fluid Roche limit) and stored in the settings, so the parameter file says where the ring was put.
         """
         verbose = kwargs.pop("verbose", self.verbose)
-        if kwargs:
-            _warn.warn(
-                f"add_ring ignores the argument(s) {', '.join(kwargs)}; a future release will raise TypeError for them",
-                FutureWarning,
+        settings_now = {
+            "r_p": "particle_radius",
+            "m_p": "particle_density",
+            "albedo": "albedo",
+            "emissivity": "emissivity",
+            "rot_k": "rot_k",
+            "gamma": "gamma",
+        }
+        moved = [k for k in kwargs if k in settings_now]
+        if moved:
+            hint = ", ".join(f"{k} -> {settings_now[k]}" for k in moved)
+            raise TypeError(
+                f"add_ring no longer takes {', '.join(moved)}: the particles are Ringmoons settings. Use "
+                f"sim.ringmoons.set_parameter ({hint}; m_p is now given as a density)."
             )
+        retired = [k for k in kwargs if k in ("obliquity", "a_pl", "Y_21", "delta")]
+        if retired:
+            raise TypeError(
+                f"add_ring no longer takes {', '.join(retired)}: the Yarkovsky-Schach torque takes the planet's obliquity "
+                "and distance from the Sun, and the shadow, from the simulation itself. Give the Sun a luminosity in an "
+                "external perturber simulation (add_external_perturbers; add_solar_system_body('Sun') sets it), and set "
+                "the central body's spin axis."
+            )
+        if kwargs:
+            raise TypeError(f"add_ring got unexpected argument(s) {', '.join(kwargs)}")
 
-        # check if the simulation has a central body
+        if not self._uses_ringmoons:
+            raise ValueError('add_ring needs the Ringmoons extension: sim.add_extension("ringmoons") first')
         if len(self.init_cond) == 0 or "Gmass" not in self.init_cond:
             raise ValueError("Simulation must have a central body to add a ring.")
-        if not self._uses_ringmoons:
-            _warn.warn(
-                f"The ring is kept with the initial conditions, but the {self.integrator} integrator ignores it: "
-                "Ringmoons is not active"
-            )
 
+        in_dist = [k for k in ("nbins", "r_inner", "r_outer") if k in mass_distribution]
+        if in_dist:
+            raise ValueError(
+                f"mass_distribution no longer takes {', '.join(in_dist)}: the grid is set by "
+                "sim.ringmoons.set_parameter (a power law's outer cutoff is the key 'edge')"
+            )
+        if "r" in mass_distribution:
+            raise ValueError(
+                "mass_distribution cannot give bin radii: the Ringmoons grid is evenly spaced in sqrt(r) between "
+                "r_inner and r_outer"
+            )
         dist_type = mass_distribution.get("type")
         required = {
-            "powerlaw": ("nbins", "alpha", "sigma0"),
-            "gaussian": ("nbins", "sigma0", "mu", "dev"),
-            "arbitrary": ("sigma", "r_inner", "r_outer"),
+            "powerlaw": ("alpha", "sigma0"),
+            "gaussian": ("sigma0", "mu", "dev"),
+            "arbitrary": ("sigma",),
         }
         if dist_type not in required:
             raise ValueError(_invalid_choice("mass_distribution['type']", dist_type, list(required)))
         missing = [key for key in required[dist_type] if key not in mass_distribution]
         if missing:
             raise ValueError(f"A {dist_type} mass_distribution needs the key(s) {', '.join(missing)}")
-        if "r" in mass_distribution:
-            raise ValueError(
-                "mass_distribution cannot give bin radii: the Ringmoons grid is evenly spaced in sqrt(r) between "
-                "r_inner and r_outer"
-            )
+        system = self._unit_system()
+        dist_units = {"sigma0": "MU / DU**2", "sigma": "MU / DU**2", "mu": "DU", "dev": "DU", "edge": "DU"}
+        dist = {k: units.from_quantity(v, dist_units.get(k, "1"), system, k) for k, v in mass_distribution.items()}
 
+        param = self.param
         if dist_type == "arbitrary":
-            sigma = np.asarray(mass_distribution["sigma"], dtype=np.float64)
-            nbins = sigma.size
-            r_inner = float(mass_distribution["r_inner"])
-            r_outer = float(mass_distribution["r_outer"])
-        else:
-            nbins = int(mass_distribution["nbins"])
-            r_planet = self.init_cond.isel(name=0).radius.item()
-            m_planet = self.init_cond.isel(name=0).mass.item()
-            rho_planet = m_planet / (4.0 / 3.0 * np.pi * r_planet**3)
-            rho_p = m_p / (4.0 / 3.0 * np.pi * r_p**3)
-            frl = 2.456 * r_planet * (rho_planet / rho_p) ** (1.0 / 3.0)
-            r_inner = 0.99 * r_planet
-            r_outer = float(mass_distribution.get("r_outer", 1.2 * frl))
+            sigma = np.asarray(dist["sigma"], dtype=np.float64)
+            if "RINGMOONS_NBINS" not in param:
+                param["RINGMOONS_NBINS"] = int(sigma.size)
+            elif sigma.size != param["RINGMOONS_NBINS"]:
+                raise ValueError(f"sigma has {sigma.size} values, but the ring has nbins = {param['RINGMOONS_NBINS']} bins")
+        needed = {"nbins": "RINGMOONS_NBINS", "particle_radius": "RINGMOONS_PARTICLE_RADIUS"}
+        needed["particle_density"] = "RINGMOONS_PARTICLE_DENSITY"
+        missing = [name for name, key in needed.items() if param.get(key) is None]
+        if missing:
+            raise ValueError(f"The ring needs the Ringmoons setting(s) {', '.join(missing)}: sim.ringmoons.set_parameter(...)")
+        nbins = int(param["RINGMOONS_NBINS"])
+        r_p = float(param["RINGMOONS_PARTICLE_RADIUS"])
+        rho_p = float(param["RINGMOONS_PARTICLE_DENSITY"])
+        m_p = rho_p * 4.0 / 3.0 * np.pi * r_p**3
+
+        r_planet = self.init_cond.isel(name=0).radius.item()
+        m_planet = self.init_cond.isel(name=0).mass.item()
+        rho_planet = m_planet / (4.0 / 3.0 * np.pi * r_planet**3)
+        frl = 2.456 * r_planet * (rho_planet / rho_p) ** (1.0 / 3.0)
+        param.setdefault("RINGMOONS_R_INNER", 0.99 * r_planet)
+        param.setdefault("RINGMOONS_R_OUTER", 1.2 * frl)
+        r_inner = float(param["RINGMOONS_R_INNER"])
+        r_outer = float(param["RINGMOONS_R_OUTER"])
         if nbins < 1 or not 0.0 < r_inner < r_outer:
             raise ValueError(f"A ring needs at least one bin and 0 < r_inner < r_outer (got {nbins}, {r_inner}, {r_outer})")
 
@@ -5452,78 +5446,36 @@ class Simulation:
         r = (0.5 * (2 * np.sqrt(r_inner) + delta_x * (np.arange(nbins) + 0.5))) ** 2
 
         if dist_type == "powerlaw":
-            alpha = mass_distribution["alpha"]
-            sigma0 = mass_distribution["sigma0"]
-            edge = r_outer if "r_outer" in mass_distribution else frl
+            edge = float(dist.get("edge", frl))
             inside = (r > r_planet) & (r <= edge)
-            sigma = np.where(inside, sigma0 * (r / r_planet) ** alpha, 0.0)
+            sigma = np.where(inside, dist["sigma0"] * (r / r_planet) ** dist["alpha"], 0.0)
         elif dist_type == "gaussian":
-            mu = mass_distribution["mu"]
-            dev = mass_distribution["dev"]
-            sigma0 = mass_distribution["sigma0"]
-            sigma = np.where(r > r_planet, sigma0 * np.exp(-((r - mu) ** 2) / (2 * dev**2)), 0.0)
+            sigma = np.where(r > r_planet, dist["sigma0"] * np.exp(-((r - dist["mu"]) ** 2) / (2 * dist["dev"] ** 2)), 0.0)
 
-        time = np.array([self.param["TSTART"]])
+        time = np.array([param["TSTART"]])
+        data: dict[str, Any] = {
+            "r": (["time", "ringbin"], [r]),
+            "sigma": (["time", "ringbin"], [sigma]),
+            "r_p": (["time", "ringbin"], [np.full_like(sigma, r_p)]),
+            "m_p": (["time", "ringbin"], [np.full_like(sigma, m_p)]),
+            "r_inner": ([], r_inner),
+            "r_outer": ([], r_outer),
+        }
+        if param.get("YARKOVSKY_SCHACH"):
+            thermal = {"albedo": "RINGMOONS_ALBEDO", "emissivity": "RINGMOONS_EMISSIVITY", "rot_k": "RINGMOONS_ROT_K"}
+            thermal["gamma"] = "RINGMOONS_GAMMA"
+            missing = [name for name, key in thermal.items() if param.get(key) is None]
+            if missing:
+                raise ValueError(
+                    "The Yarkovsky-Schach torque needs the Ringmoons setting(s) "
+                    f"{', '.join(missing)}: sim.ringmoons.set_parameter(...)"
+                )
+            data.update({name: ([], np.float64(param[key])) for name, key in thermal.items()})
+        dsnew = xr.Dataset(data, coords={"time": time, "ringbin": np.arange(nbins)})
 
-        # check if r_p and m_p are scalars, and if so, make them arrays, if not, convert them to arrays
-        r_p = np.full_like(sigma, r_p)
-        m_p = np.full_like(sigma, m_p)
-
-        # Add the ring to the simulation
-        dsnew = xr.Dataset(
-            {
-                "r": (["time", "ringbin"], [r]),
-                "sigma": (["time", "ringbin"], [sigma]),
-                "r_p": (["time", "ringbin"], [r_p]),
-                "m_p": (["time", "ringbin"], [m_p]),
-                "r_inner": ([], r_inner),
-                "r_outer": ([], r_outer),
-            },
-            coords={"time": time, "ringbin": np.arange(nbins)},
-        )
-
-        retired = [k for k, v in {"obliquity": obliquity, "a_pl": a_pl, "Y_21": Y_21, "delta": delta}.items() if v is not None]
-        if retired:
-            raise ValueError(
-                f"add_ring no longer takes {', '.join(retired)}: the Yarkovsky-Schach torque takes the planet's obliquity "
-                "and distance from the Sun, and the shadow, from the simulation itself. Give the Sun a luminosity in an "
-                "external perturber simulation (add_external_perturbers; add_solar_system_body('Sun') sets it), and set "
-                "the central body's spin axis."
-            )
-
-        # check for additional variable inputs
-        if self.param["YARKOVSKY_SCHACH"]:
-            if albedo is None:
-                raise ValueError("Yarkovsky effect modeling requires albedo value for the ring")
-            if emissivity is None:
-                raise ValueError("Yarkovsky effect modeling requires emissivity value for the ring")
-            if rot_k is None:
-                raise ValueError("Yarkovsky effect modeling requires rot_k value for the ring")
-            if gamma is None:
-                raise ValueError("Yarkovsky effect modeling requires thermal inertia (gamma) value for the ring")
-
-            albedo = np.array(albedo, dtype=np.float64)
-            emissivity = np.array(emissivity, dtype=np.float64)
-            rot_k = np.array(rot_k, dtype=np.float64)
-            gamma = np.array(gamma, dtype=np.float64)
-
-            # combine the new variables into dataset
-            # we don't use vec2xr to prevent any degeneracy issues with similarly named variables in the N-body Swiftest dataset
-            dsnew_ys = xr.Dataset(
-                {
-                    "albedo": ([], albedo),
-                    "emissivity": ([], emissivity),
-                    "rot_k": ([], rot_k),
-                    "gamma": ([], gamma),
-                },
-                coords={"time": time, "ringbin": np.arange(nbins)},
-            )
-
-            dsnew = xr.combine_by_coords([dsnew, dsnew_ys], compat="no_conflicts", join="outer")
-
-        if self.param["OUT_TYPE"] in {"NETCDF_DOUBLE", "ARROW", "ARROW_DOUBLE"}:
+        if param["OUT_TYPE"] in {"NETCDF_DOUBLE", "ARROW", "ARROW_DOUBLE"}:
             dsnew = io.fix_types(dsnew, ftype=np.float64)
-        elif self.param["OUT_TYPE"] in {"NETCDF_FLOAT", "ARROW_FLOAT"}:
+        elif param["OUT_TYPE"] in {"NETCDF_FLOAT", "ARROW_FLOAT"}:
             dsnew = io.fix_types(dsnew, ftype=np.float32)
 
         self.ring = dsnew
@@ -6868,6 +6820,9 @@ class Simulation:
             self.set_parameter(**kwargs)
         finally:
             self._reading_param_file = False
+        # The enabled extensions give their own parameters, read as text, their types
+        for ext in self.extensions.values():
+            ext.load_parameters()
 
         return
 
@@ -7245,7 +7200,7 @@ class Simulation:
                     # Method", "RINGMOONS_SyMBA", ...)
                     meta_integ = str(self._arrow_store.metadata.get("integrator", "")).strip().lower()
                     meta_integ = extensions.python_integrator_name(meta_integ) or meta_integ
-                    if meta_integ in extensions.integrator_names():
+                    if meta_integ in constants.INTEGRATOR_NAMES:
                         self.integrator = meta_integ
                         if meta_integ == "tu4" and not (self.simdir / self.param_file).exists():
                             self.param["GR"] = self._arrow_store.metadata.get("lgr", False)
@@ -7630,6 +7585,10 @@ class Simulation:
         if param_file is None:
             param_file = self.param_file
         param_is_own = param is None
+        # Extensions build whatever they kept for later (a Ringmoons ring waiting for its central body)
+        if param_is_own:
+            for ext in self.extensions.values():
+                ext.prepare()
         # A tstep_out still waiting for the step size (set_parameter(dt=...) resolves it, and run() chooses a step size
         # if none was set) cannot be written: the saved file would write a frame every step
         if param_is_own and getattr(self, "_pending_tstep_out", None) is not None:
@@ -8999,9 +8958,8 @@ class Simulation:
         """
         str: The name of the integrator used in the simulation. The built-in integrators are "symba" (SyMBA), "rmvs"
         (Regularized Mixed Variable Symplectic), "whm" (Wisdom-Holman Method), "helio" (Democratic Heliocentric), "tu" (also "tu4")
-        (T+U 4th order) and "ias15" (IAS15). Integrators registered with
-        :func:`swiftest.extensions.register_integrator` are accepted as well. Setting "ringmoons" or "ringmoons-symba"
-        sets "symba" with ``ringmoons=True``, and ``ringmoons_conversions`` False or True.
+        (T+U 4th order) and "ias15" (IAS15). Add-ons such as Ringmoons ride on an integrator as extensions
+        (:meth:`add_extension`).
         """
         return self._integrator
 
@@ -9010,19 +8968,13 @@ class Simulation:
         if not isinstance(value, str):
             raise TypeError("Integrator value must be a string")
 
-        valid_integrator = extensions.integrator_names()
+        valid_integrator = constants.INTEGRATOR_NAMES
         value = extensions.normalize_integrator_name(value)
         if value not in valid_integrator:
             raise ValueError(_invalid_choice("integrator", value, list(valid_integrator)))
 
-        # "ringmoons" and "ringmoons-symba" are SyMBA with the Ringmoons add-on, without and with conversions between
-        # seeds and SyMBA bodies
-        if value in constants.RINGMOONS_ALIASES:
-            if getattr(self, "_param", None) is not None:
-                self.param["RINGMOONS"] = True
-                self.param["RINGMOONS_CONVERSIONS"] = constants.RINGMOONS_ALIASES[value]
-            value = "symba"
-
+        for ext in self.extensions.values() if getattr(self, "_extension_objs", None) is not None else ():
+            ext.check_integrator(value)
         self._integrator = value
         if getattr(self, "_param", None):
             if value == "tu4":
@@ -9035,18 +8987,74 @@ class Simulation:
     @property
     def _param_to_argument(self) -> dict[str, str]:
         """
-        dict: Parameter-file keys mapped to the arguments of :meth:`set_parameter`, with those of the integrators
-        registered with :func:`swiftest.extensions.register_integrator`.
+        dict: Parameter-file keys mapped to the arguments of :meth:`set_parameter`. The parameters of extensions are
+        set through each extension (``sim.ringmoons.set_parameter``).
         """
-        return {**self._builtin_param_to_argument, **extensions.param_key_map()}
+        return self._builtin_param_to_argument
+
+    # -- Extensions (prototype for #216) ---------------------------------------------------------------------------
+
+    @property
+    def extensions(self) -> dict[str, extensions.Extension]:
+        """
+        dict: The enabled extensions, by name, in the order they are registered. An extension is enabled when its
+        switch is on in the parameters (``RINGMOONS = T``), however it got there. The order in which the
+        solver nests their operators is set by the solver, not by this order.
+        """
+        out = {}
+        for name, cls in extensions.Extension._registry.items():
+            if getattr(self, "_param", None) is not None and extensions._truthy(self.param.get(cls.switch_param, False)):
+                if name not in self._extension_objs:
+                    self._extension_objs[name] = extensions.Extension.maker(name, self)
+                out[name] = self._extension_objs[name]
+        return out
+
+    def add_extension(self, name: str, **kwargs: Any) -> extensions.Extension:
+        """
+        Enable an extension (add-on) by its registered name, and set its parameters from ``kwargs``. Returns the
+        extension, which is also reached as the attribute of the simulation named for it (``sim.ringmoons``).
+
+        Parameters
+        ----------
+        name : str
+            A name of :meth:`swiftest.extensions.Extension.available`, as in ``"ringmoons"``.
+        **kwargs : Any
+            Passed to the extension's ``set_parameter``.
+        """
+        key = name.strip().lower()
+        ext = self._extension_objs.get(key) or extensions.Extension.maker(key, self)
+        ext.enable()
+        self._extension_objs[key] = ext
+        if kwargs:
+            ext.set_parameter(**kwargs)
+        return ext
+
+    def remove_extension(self, name: str, keep_parameters: bool = False) -> None:
+        """
+        Disable an extension. Unless ``keep_parameters``, its own parameters are taken out of the parameter file too.
+        """
+        key = name.strip().lower()
+        if key not in self.extensions:
+            raise KeyError(f"The {name!r} extension is not enabled. Enabled: {list(self.extensions)}")
+        self._extension_objs.pop(key).remove(keep_parameters=keep_parameters)
+
+    def __getattr__(self, name: str) -> Any:
+        # Called only for attributes that are not found otherwise: an enabled extension, by its name
+        if name.startswith("_"):
+            raise AttributeError(name)
+        if name in extensions.Extension._registry:
+            enabled = self.extensions
+            if name in enabled:
+                return enabled[name]
+            raise AttributeError(f"The {name!r} extension is not enabled: call sim.add_extension({name!r})")
+        raise AttributeError(f"{type(self).__name__!r} object has no attribute {name!r}")
 
     @property
     def _in_symba_family(self) -> bool:
         """
-        bool: True if the integrator is built on SyMBA (:data:`~swiftest.constants.SYMBA_FAMILY`, or registered in its
-        family with :func:`swiftest.extensions.register_integrator`).
+        bool: True if the integrator is built on SyMBA (:data:`~swiftest.constants.SYMBA_FAMILY`).
         """
-        return self.integrator in extensions.symba_family()
+        return self.integrator in constants.SYMBA_FAMILY
 
     @property
     def _symba_plpl_active(self) -> bool:
@@ -9077,9 +9085,9 @@ class Simulation:
     @property
     def _acts_as_symba(self) -> bool:
         """
-        bool: True for SyMBA itself and for integrators registered in its family, but not for the Ringmoons variants.
+        bool: True for SyMBA itself, but not for the Ringmoons variants.
         """
-        return extensions.acts_as_symba(self.integrator)
+        return self.integrator == "symba"
 
     @property
     def _has_ring(self) -> bool:
@@ -9089,8 +9097,7 @@ class Simulation:
     @property
     def _uses_ringmoons(self) -> bool:
         """
-        bool: True if the Ringmoons add-on, with its ring and seeds, rides on the system (``ringmoons=True``, which the
-        integrator names "ringmoons" and "ringmoons-symba" set, with SyMBA).
+        bool: True if the Ringmoons extension, with its ring and seeds, rides on the system (``RINGMOONS = T``).
         """
         return bool(getattr(self, "_param", None) and self.param.get("RINGMOONS", False))
 

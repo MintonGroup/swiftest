@@ -406,7 +406,8 @@ def test_migrate_ringmoons_and_float32_precision(tmp_path: Path):
 
     sim = swiftest.Simulation(
         simdir=simdir,
-        integrator="ringmoons",
+        integrator="symba",
+        extensions={"ringmoons": {"conversions": False}},
         MU2KG=m_cb,
         DU2M=r_cb,
         TU="yr",
@@ -446,22 +447,24 @@ def test_migrate_ringmoons_and_float32_precision(tmp_path: Path):
     )
     r_p = 0.25 * sim.M2DU
     rho_p = 1500.0 * sim.KG2MU / sim.M2DU**3
-    m_p = 4.0 / 3.0 * np.pi * r_p**3 * rho_p
     thermal_inertia_scaled = 1500.0 * (sim.TU2S**2.5) / sim.MU2KG
+    sim.ringmoons.set_parameter(
+        nbins=32,
+        r_outer=8.0,
+        particle_radius=r_p,
+        particle_density=rho_p,
+        albedo=0.07,
+        emissivity=0.9,
+        rot_k=0.25,
+        gamma=thermal_inertia_scaled,
+    )
     sim.add_ring(
-        r_p=r_p,
-        m_p=m_p,
         mass_distribution={
             "type": "powerlaw",
             "sigma0": (1.05e5 * 2 / 115.7181) * sim.KG2MU / sim.M2DU**2,
             "alpha": -8.0,
-            "nbins": 32,
-            "r_outer": 8.0,
+            "edge": 8.0,
         },
-        albedo=0.07,
-        emissivity=0.9,
-        gamma=thermal_inertia_scaled,
-        rot_k=0.25,
         verbose=False,
     )
     sim.run(verbose=False)

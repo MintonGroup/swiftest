@@ -199,11 +199,10 @@ def test_collision_movie(tmp_path, plt):
 def test_ring_plots(tmp_path, plt):
     from matplotlib.animation import FuncAnimation
 
-    sim = swiftest.Simulation(simdir=tmp_path, ringmoons=True, MU="kg", DU="m", TU="yr", verbose=False)
+    sim = swiftest.Simulation(simdir=tmp_path, extensions=["ringmoons"], MU="kg", DU="m", TU="yr", verbose=False)
     sim.add_solar_system_body(["Saturn"], align_to_central_body_rotation=True)
-    r_p = 0.01
-    sim.add_ring(r_p=r_p, m_p=4 / 3 * np.pi * r_p**3 * 900.0,
-                 mass_distribution={"type": "gaussian", "mu": 110e6, "dev": 360e3, "sigma0": 6.15e4, "nbins": 128})  # fmt: skip
+    sim.ringmoons.set_parameter(nbins=128, particle_radius=0.01, particle_density=900.0)
+    sim.add_ring(mass_distribution={"type": "gaussian", "mu": 110e6, "dev": 360e3, "sigma0": 6.15e4})
     sim.run(tstop=1e4, dt=100.0, istep_out=10)
     mass = swiftest.visualize.ring_mass(sim)
     assert mass.shape == (sim.ring.sizes["time"],)

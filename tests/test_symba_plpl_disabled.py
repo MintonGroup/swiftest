@@ -159,7 +159,9 @@ def test_symba_plpl_disabled_planet_cb_discard_without_rot_or_energy(tmp_path: P
 
 def test_symba_coarray_and_ringmoons_validation(tmp_path: Path) -> None:
     """Validate parameter interactions between integrator='symba', coarray, plpl_encounter_check, and ringmoons."""
-    sim_caf = swiftest.Simulation(simdir=str(tmp_path / "caf_auto"), integrator="symba", coarray=True, rotation=False, verbose=False)
+    sim_caf = swiftest.Simulation(
+        simdir=str(tmp_path / "caf_auto"), integrator="symba", coarray=True, rotation=False, verbose=False
+    )
     assert sim_caf.param["COARRAY"] is True
     assert sim_caf.param["CHK_PLPL"] is False
     assert sim_caf.param["ROTATION"] is False
@@ -168,7 +170,9 @@ def test_symba_coarray_and_ringmoons_validation(tmp_path: Path) -> None:
         swiftest.Simulation(simdir=str(tmp_path / "caf_bad"), integrator="symba", coarray=True, plpl_encounter_check=True)
 
     with pytest.raises(ValueError, match="plpl_encounter_check=True"):
-        swiftest.Simulation(simdir=str(tmp_path / "rm_bad"), integrator="ringmoons", plpl_encounter_check=False)
+        swiftest.Simulation(
+            simdir=str(tmp_path / "rm_bad"), integrator="symba", extensions=["ringmoons"], plpl_encounter_check=False
+        )
 
 
 def test_symba_fast_path_respects_plpl_disabled(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -201,8 +205,12 @@ def test_symba_fast_path_respects_plpl_disabled(tmp_path: Path, monkeypatch: pyt
         t_fast = s_fast.trajectory(name)
         t_norm = s_norm.trajectory(name)
         for comp in ("x", "y", "z"):
-            np.testing.assert_allclose(np.asarray(getattr(t_fast.rh, comp)), np.asarray(getattr(t_norm.rh, comp)), rtol=1e-12, atol=1e-12)
-            np.testing.assert_allclose(np.asarray(getattr(t_fast.vh, comp)), np.asarray(getattr(t_norm.vh, comp)), rtol=1e-12, atol=1e-12)
+            np.testing.assert_allclose(
+                np.asarray(getattr(t_fast.rh, comp)), np.asarray(getattr(t_norm.rh, comp)), rtol=1e-12, atol=1e-12
+            )
+            np.testing.assert_allclose(
+                np.asarray(getattr(t_fast.vh, comp)), np.asarray(getattr(t_norm.vh, comp)), rtol=1e-12, atol=1e-12
+            )
 
 
 def test_symba_fast_path_pltp_encounters_with_plpl_disabled(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -240,5 +248,9 @@ def test_symba_fast_path_pltp_encounters_with_plpl_disabled(tmp_path: Path, monk
         t_fast = s_fast.trajectory(name)
         t_norm = s_norm.trajectory(name)
         for comp in ("x", "y", "z"):
-            np.testing.assert_allclose(np.asarray(getattr(t_fast.rh, comp)), np.asarray(getattr(t_norm.rh, comp)), rtol=1e-11, atol=1e-11)
-            np.testing.assert_allclose(np.asarray(getattr(t_fast.vh, comp)), np.asarray(getattr(t_norm.vh, comp)), rtol=1e-11, atol=1e-11)
+            np.testing.assert_allclose(
+                np.asarray(getattr(t_fast.rh, comp)), np.asarray(getattr(t_norm.rh, comp)), rtol=1e-11, atol=1e-11
+            )
+            np.testing.assert_allclose(
+                np.asarray(getattr(t_fast.vh, comp)), np.asarray(getattr(t_norm.vh, comp)), rtol=1e-11, atol=1e-11
+            )

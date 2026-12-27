@@ -124,7 +124,8 @@ def _mars(simdir: Path, yarkovsky_schach: bool = True, **kwargs) -> swiftest.Sim
     m_cb, r_cb = 6.4171e23, 3.3895e6
     sim = swiftest.Simulation(
         simdir=simdir,
-        integrator="ringmoons",
+        integrator="symba",
+        extensions={"ringmoons": {"conversions": False}},
         MU2KG=m_cb,
         DU2M=r_cb,
         TU="yr",
@@ -149,22 +150,23 @@ def _mars(simdir: Path, yarkovsky_schach: bool = True, **kwargs) -> swiftest.Sim
 
 
 def _ring(sim: swiftest.Simulation, **kwargs) -> None:
-    r_p = 0.25 * sim.M2DU
-    rho_p = 1500.0 * sim.KG2MU / sim.M2DU**3
-    sim.add_ring(
-        r_p=r_p,
-        m_p=4.0 / 3.0 * np.pi * r_p**3 * rho_p,
-        mass_distribution={
-            "type": "powerlaw",
-            "sigma0": (1.05e5 * 2 / 115.7181) * sim.KG2MU / sim.M2DU**2,
-            "alpha": -8.0,
-            "nbins": 32,
-            "r_outer": 8.0,
-        },
+    sim.ringmoons.set_parameter(
+        nbins=32,
+        r_outer=8.0,
+        particle_radius=0.25 * sim.M2DU,
+        particle_density=1500.0 * sim.KG2MU / sim.M2DU**3,
         albedo=0.07,
         emissivity=0.9,
         gamma=1500.0 * sim.TU2S**2.5 / sim.MU2KG,
         rot_k=0.25,
+    )
+    sim.add_ring(
+        mass_distribution={
+            "type": "powerlaw",
+            "sigma0": (1.05e5 * 2 / 115.7181) * sim.KG2MU / sim.M2DU**2,
+            "alpha": -8.0,
+            "edge": 8.0,
+        },
         verbose=False,
         **kwargs,
     )
@@ -214,7 +216,7 @@ def test_luminosity_round_trip(tmp_path: Path) -> None:
 def test_add_ring_rejects_retired_geometry(tmp_path: Path, argument: str) -> None:
     # D1: the geometry now comes from the simulation, and the old torque was wrong, so results change anyway
     sim = _mars(tmp_path / "sim")
-    with pytest.raises(ValueError, match="no longer takes"):
+    with pytest.raises(TypeError, match="no longer takes"):
         _ring(sim, **{argument: 1.0})
 
 

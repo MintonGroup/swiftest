@@ -38,7 +38,7 @@ uranus_radius = u.def_unit("R_Uranus", uranus["radius"] * u.m)
 workdir = tempfile.TemporaryDirectory()
 sim = swiftest.Simulation(
     simdir=workdir.name,
-    ringmoons=True,
+    extensions=["ringmoons"],
     MU=uranus_mass,
     DU=uranus_radius,
     TU="y",
@@ -51,8 +51,9 @@ sim.modify_body(name="Uranus", k2=0.104, Q=3000.0)
 # %%
 # The rigid and fluid Roche limits depend on the density of Uranus relative to that of the ring particles. Synchronous
 # orbit is where a moon's orbital period equals Uranus's day.
-r_p = (100.0 * u.m).to_value(uranus_radius)  # ring particle radius
-rho_p = (1200.0 * u.kg / u.m**3).to_value(uranus_mass / uranus_radius**3)  # ring particle density
+# The ring's grid and particles are settings of the Ringmoons extension
+sim.ringmoons.set_parameter(nbins=256, particle_radius=100.0 * u.m, particle_density=1200.0 * u.kg / u.m**3)
+rho_p = sim.ringmoons.get_parameter("particle_density")["RINGMOONS_PARTICLE_DENSITY"]  # in Uranus units
 rho_uranus = 1.0 / (4.0 / 3.0 * np.pi)  # Uranus's density in these units
 rigid_roche = 1.44 * (rho_uranus / rho_p) ** (1 / 3)
 fluid_roche = 2.456 * (rho_uranus / rho_p) ** (1 / 3)
@@ -67,11 +68,7 @@ print(f"Rigid Roche limit {rigid_roche:.2f}, fluid Roche limit {fluid_roche:.2f}
 r_inner = 0.99
 ring_mass0 = (3.0e20 * u.kg).to_value(uranus_mass)
 sigma0 = ring_mass0 / (2 * np.pi * (1 / r_inner - 1 / fluid_roche))
-sim.add_ring(
-    r_p=r_p,
-    m_p=4.0 / 3.0 * np.pi * r_p**3 * rho_p,
-    mass_distribution={"type": "powerlaw", "sigma0": sigma0, "alpha": -3.0, "nbins": 256},
-)
+sim.add_ring(mass_distribution={"type": "powerlaw", "sigma0": sigma0, "alpha": -3.0})
 
 # %%
 # The age of the Solar System

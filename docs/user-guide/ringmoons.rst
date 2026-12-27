@@ -8,59 +8,85 @@ ring-moon cycle of Mars. The ring is a one-dimensional disk of circular, equator
 Its viscosity depends on its surface density, particle size and self-gravity. The satellites that form from it are
 called *seeds*.
 
-Ringmoons is an add-on to an integrator that resolves collisions between massive bodies: ``ringmoons=True`` puts the
-ring and its seeds on a SyMBA simulation (or one of an integrator built on SyMBA), or on an IAS15 simulation with
-``close_encounter_check=True``, and turns on tides. It runs in one of two ways, chosen with ``ringmoons_conversions``:
+Ringmoons is an extension of an integrator that resolves collisions between massive bodies:
+``extensions=["ringmoons"]`` (or ``sim.add_extension("ringmoons")``) puts the ring and its seeds on a SyMBA simulation,
+or on an IAS15 simulation with ``close_encounter_check=True``, and turns on tides. Its settings are made with
+``sim.ringmoons.set_parameter``. It runs in one of two ways, chosen with the setting ``conversions``:
 
-``ringmoons_conversions=False``
+``conversions=False``
     Every satellite is a seed. Seeds move only in semimajor axis and mass. This is the model of Hesselbrock & Minton
     (2017). It is cheap enough to follow a ring for billions of years.
 
-``ringmoons_conversions=True``
+``conversions=True``
     Seeds that grow past a cut-off mass become massive bodies of the integrator. These bodies interact fully with each other and
     with the central body, collisions included. They still feel the ring through the same accretion and resonant torques
     as seeds. The step has to resolve the orbits of the innermost bodies. With a step of 1/20 of the orbital period at
     the fluid Roche limit, the step for Mars is a few hours. So this mode follows the start of a ring-moon cycle, not
     the whole cycle.
 
-Left unset, ``ringmoons_conversions`` is on whenever ``minimum_fragment_gmass`` is positive. The integrator names
-``ringmoons`` and ``ringmoons-symba`` from earlier versions still work: each sets ``integrator="symba"`` with
-``ringmoons=True``, and ``ringmoons_conversions`` False or True. The parameter file keys are ``RINGMOONS`` and
-``RINGMOONS_CONVERSIONS``.
+Left unset, ``conversions`` is on whenever ``minimum_fragment_gmass`` is positive.
+
+In the parameter file, the extension and its settings are listed together under ``extensions``:
+
+.. code-block:: yaml
+
+    extensions:
+      ringmoons:
+        conversions: true
+        nbins: 256
+        particle_radius: 7.37571913261543e-08
+        particle_density: 0.09102472314372924
+        r_inner: 0.99
+        r_outer: 4.06
 
 Setting up a simulation
 =======================
 
-Both modes take a central body, a ring and, optionally, massive bodies. The ring needs the size and mass of its
-particles and a surface density profile. Bodies inside the rigid Roche limit are broken up into ring material at the end
-of the first step.
+Both modes take a central body, a ring and, optionally, massive bodies. The ring's domain and particles are settings of
+the extension, which hold for the whole run:
+
+``nbins``
+    The number of radial bins, evenly spaced in :math:`\sqrt{r}`.
+``r_inner``, ``r_outer``
+    The edges of the grid at the start of the run. Left unset, they are 0.99 times the central body's radius and 1.2
+    times the fluid Roche limit, set when the ring is added. During the run the edges follow the central body as it
+    takes up ring material.
+``particle_radius``, ``particle_density``
+    The size and bulk density of the ring particles.
+``albedo``, ``emissivity``, ``rot_k``, ``gamma``
+    The thermal properties of the particles, for the Yarkovsky–Schach torque.
+
+:meth:`~swiftest.Simulation.add_ring` then fills the grid with the ring's initial surface density. The solver checks that
+the ring it reads matches the settings: after changing the grid or the particles, add the ring again. Bodies inside the
+rigid Roche limit are broken up into ring material at the end of the first step.
 
 .. code-block:: python
 
     import astropy.units as u
-    import numpy as np
     import swiftest
 
     cb = swiftest.get_solar_system_body("Mars")
     mars_mass = u.def_unit("M_Mars", cb["mass"] * u.kg)
     mars_radius = u.def_unit("R_Mars", cb["radius"] * u.m)
     sim = swiftest.Simulation(
-        ringmoons=True, ringmoons_conversions=True, MU=mars_mass, DU=mars_radius, TU="yr", tide_model="CONSTANT_Q",
+        integrator="symba", extensions={"ringmoons": {"conversions": True}},
+        MU=mars_mass, DU=mars_radius, TU="yr", tide_model="CONSTANT_Q",
     )
     sim.add_solar_system_body("Mars", align_to_central_body_rotation=True)
     sim.modify_body(name="Mars", k2=0.164, Q=99.5)
 
-    r_p = (0.25 * u.m).to_value(mars_radius)                                # Ring particle radius
-    rho_p = (1500.0 * u.kg / u.m**3).to_value(mars_mass / mars_radius**3)   # Ring particle density
+    sim.ringmoons.set_parameter(
+        nbins=256,
+        r_outer=8,                                       # Outer edge of the grid (DU, here the radius of Mars)
+        particle_radius=0.25 * u.m,
+        particle_density=1500.0 * u.kg / u.m**3,
+    )
     sim.add_ring(
-        r_p=r_p,
-        m_p=4.0 / 3.0 * np.pi * r_p**3 * rho_p,
         mass_distribution={
             "type": "powerlaw",
-            "sigma0": (1.05e7 * u.kg / u.m**2).to_value(mars_mass / mars_radius**2),  # At the surface of Mars
+            "sigma0": 1.05e7 * u.kg / u.m**2,            # At the surface of Mars
             "alpha": -8.0,
-            "nbins": 256,
-            "r_outer": 8,                                # Outer edge (DU, here the radius of Mars)
+            "edge": 8,                                   # The power law reaches the outer edge of the grid
         },
     )
 
@@ -123,15 +149,15 @@ The Yarkovsky–Schach torque
 
 A ring particle that passes through the planet's shadow cools on one side of its orbit and not the other. Its thermal
 emission then gives it a net torque, the Yarkovsky–Schach effect. Switch it on with ``yarkovsky_schach=True``, and give
-the ring its thermal properties (``albedo``, ``emissivity``, ``gamma``, ``rot_k``) in
-:meth:`~swiftest.Simulation.add_ring`.
+the ring particles their thermal properties with ``sim.ringmoons.set_parameter(albedo=..., emissivity=..., gamma=...,
+rot_k=...)``.
 
 The light comes from the bodies in the simulation that have a ``luminosity``. The central body does not count. For a
 planet's ring, put the Sun in an external perturber simulation and give it the solar luminosity:
 
 .. code-block:: python
 
-    sim = swiftest.Simulation(ringmoons=True, ..., yarkovsky_schach=True)
+    sim = swiftest.Simulation(integrator="symba", extensions=["ringmoons"], ..., yarkovsky_schach=True)
     # ... the planet and its ring, as above ...
     import astropy.units as u
 
@@ -174,7 +200,7 @@ rotate synchronously, so the tide raised on a seed is left out, and the tide it 
 Seeds and massive bodies with conversions
 =========================================
 
-With ``ringmoons_conversions=True``, seeds and SyMBA bodies turn into each other at the end of each step. At that point the ring,
+With ``conversions=True``, seeds and SyMBA bodies turn into each other at the end of each step. At that point the ring,
 seeds and bodies are all at the same time.
 
 * **Seed to body.** A seed becomes a SyMBA body when :math:`Gm` is at least ``minimum_fragment_gmass`` and it is outside
@@ -213,7 +239,7 @@ constant:
     of seeds into bodies, and the transfer of energy by accretion and Lindblad torques also go here.
 
 ``ringmoons_conversions``
-    The energy changed when seeds and bodies turn into each other (with ``ringmoons_conversions`` only). It comes mostly from the
+    The energy changed when seeds and bodies turn into each other (only with ``conversions=True``). It comes mostly from the
     eccentricity a new body is given.
 
 ``tides``

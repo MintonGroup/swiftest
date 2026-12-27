@@ -792,8 +792,7 @@ class SwiftestArrowStore:
 
         Add-ons write streams of their own next to the core ones (the Fortran hooks ``swiftest_addon%output_streams``
         and ``dump_output``). Those with a row per frame, or several, carry a ``frame_id`` column that matches
-        ``frames.arrows``; registered integrators list theirs in :func:`swiftest.extensions.register_integrator`
-        (``output_streams``).
+        ``frames.arrows``; extensions list theirs in ``swiftest.extensions.Extension.output_streams``.
 
         Parameters
         ----------

@@ -430,9 +430,11 @@ def write_yaml_param(param: dict, param_file_name: os.PathLike | str) -> None:
     """
     Write a parameter dictionary as a Swiftest YAML parameter file (``param.yaml``).
 
-    The keys are grouped in the sections of the parameter schema, in lower case. The keys of a registered integrator
-    extension go in a block named for it, and any other key the schema does not know goes in an ``extra`` block, which
-    the Fortran reader passes on to the extensions like the classic parameter file does.
+    The keys are grouped in the sections of the parameter schema, in lower case. The extensions that are switched on
+    are listed in an ``extensions`` block, each with its settings under it without its prefix (``RINGMOONS_NBINS`` is
+    ``nbins`` under ``ringmoons``), as in the ``extensions`` argument of :class:`swiftest.Simulation`. Any other key the
+    schema does not know goes in an ``extra`` block, which the Fortran reader passes on like the classic parameter file
+    does.
 
     Parameters
     ----------
@@ -443,16 +445,23 @@ def write_yaml_param(param: dict, param_file_name: os.PathLike | str) -> None:
     """
     from . import extensions
 
-    ext_of_key = {key: ext.name for ext in extensions.registered_integrators() for key in ext.param_keys}
     blocks: dict[str, list[tuple[str, Any]]] = {section: [] for section in _SCHEMA.sections}
+    # The extensions that are switched on, each with its settings without its prefix; those that are off, and their
+    # settings, are left out
+    ext_on = {name: [] for name in extensions.Extension.available() if extensions._truthy(param.get(name.upper(), False))}
     for key, value in param.items():
         if key == "! VERSION" or value is None or (isinstance(value, str) and value == ""):
+            continue
+        ext = extensions.extension_block_of(key)
+        if ext is not None:
+            if ext in ext_on and key != ext.upper():
+                ext_on[ext].append((key, value))
             continue
         p = _SCHEMA.by_key.get(key)
         if p is not None:
             blocks[p.section].append((key, value))
         else:
-            blocks.setdefault(ext_of_key.get(key, "extra"), []).append((key, value))
+            blocks.setdefault("extra", []).append((key, value))
     order = {p.key: i for i, p in enumerate(_SCHEMA.parameters)}
     with atomic_open(param_file_name) as outfile:
         print(f"# Swiftest parameters (schema {_SCHEMA.version})", file=outfile)
@@ -462,6 +471,15 @@ def write_yaml_param(param: dict, param_file_name: os.PathLike | str) -> None:
             print(f"{section}:", file=outfile)
             for key, value in sorted(entries, key=lambda kv: order.get(kv[0], len(order))):
                 print(f"  {key.lower()}: {_yaml_value(key, value)}", file=outfile)
+        if ext_on:
+            print("extensions:", file=outfile)
+            for name, settings in ext_on.items():
+                if not settings:
+                    print(f"  {name}: {{}}", file=outfile)
+                    continue
+                print(f"  {name}:", file=outfile)
+                for key, value in sorted(settings, key=lambda kv: order.get(kv[0], len(order))):
+                    print(f"    {key[len(name) + 1 :].lower()}: {_yaml_value(key, value)}", file=outfile)
     return
 
 
@@ -498,7 +516,26 @@ def read_yaml_param(param_file_name: os.PathLike | str, param: dict, verbose: bo
     if not isinstance(raw, dict):
         raise ValueError(f"{param_file_name}: a parameter file is a mapping of sections and keys")  # noqa: TRY004 (a malformed file)
     flat: dict[str, Any] = {}
+    switches = set()
     for name, value in raw.items():
+        if str(name).lower() == "extensions":
+            # Each entry switches an extension on (unless it is false), with its settings under it without the prefix
+            if not isinstance(value, dict):
+                raise ValueError(f"{param_file_name}: extensions is a mapping of extension names to their settings")  # noqa: TRY004 (a malformed file)
+            for ext, settings in value.items():
+                ext_key = str(ext).upper()
+                switches.add(ext_key)
+                if isinstance(settings, bool):
+                    flat[ext_key] = settings
+                    continue
+                if settings is not None and not isinstance(settings, dict):
+                    raise ValueError(f"{param_file_name}: the extension {ext} takes its settings as a mapping, or true or false")  # noqa: TRY004 (a malformed file)
+                flat[ext_key] = True
+                for key, val in (settings or {}).items():
+                    if isinstance(val, dict):
+                        raise ValueError(f"{param_file_name}: the settings of an extension do not nest ({ext}.{key})")  # noqa: TRY004 (a malformed file)
+                    flat[f"{ext_key}_{str(key).upper()}"] = val
+            continue
         if isinstance(value, dict):
             for key, val in value.items():
                 if isinstance(val, dict):
@@ -513,6 +550,8 @@ def read_yaml_param(param_file_name: os.PathLike | str, param: dict, verbose: bo
             continue
         p = _SCHEMA.by_key.get(key)
         kind = p.type if p is not None else None
+        if key in switches:
+            kind = "bool"
         if kind == "int_list":
             param[key] = np.array([int(v) for v in np.atleast_1d(value)], np.int64)
         elif kind == "float_pair":

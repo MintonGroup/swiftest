@@ -103,42 +103,57 @@ documentation shows the entries under "Unreleased" at the top of :doc:`whats-new
 ``uvx towncrier build --version X.Y.Z`` moves them into ``docs/whats-new.rst`` and deletes the fragments.
 
 
-Integrators built on SyMBA outside this repository
-==================================================
+Writing an extension
+====================
 
-An integrator built on SyMBA in a fork or a separate package (its Fortran side compiled into the Swiftest library)
-should not edit ``swiftest/simulation.py``, ``swiftest/constants.py`` or ``swiftest/arrow_data.py`` to make the Python
-side accept it, since every such edit conflicts with later changes upstream. Register it instead, once, when its
-module is imported:
+An extension is an add-on that rides on a compatible integrator, such as Ringmoons on SyMBA, so that several
+can be stacked in one run. Users enable it by name, ``Simulation(integrator="symba", extensions=["mine"])`` or
+``sim.add_extension("mine")``, and reach it as an attribute of the simulation, ``sim.mine.set_parameter(...)``. An
+extension in a fork or a separate package should not edit ``swiftest/simulation.py``, ``swiftest/constants.py`` or
+``swiftest/arrow_data.py``, since every such edit conflicts with later changes upstream. It registers a subclass of
+``swiftest.extensions.Extension`` instead, when its module is imported:
 
 .. code-block:: python
 
-   from swiftest.extensions import register_integrator
+   from swiftest.extensions import Extension
 
-   register_integrator(
-       "mysymba",              # Simulation(integrator="mysymba"), and the name passed to the Fortran driver
-       "symba-mine",           # the name the Fortran side writes to metadata.json
-       family="symba",         # treated as SyMBA: GMTINY, Fraggle, ENERGY and rotation always on
-       param_prefix="MINE",
-       param_keys={"MINE_DENSITY": "mine_density"},  # read from and written to the parameter file
-       setter=set_mine,        # set_mine(sim, verbose=..., density=...) -> {"MINE_DENSITY": ...}
-       getter=get_mine,        # get_mine(sim, arg_list, verbose=...) -> {"MINE_DENSITY": ...}
-       extra_kwargs=("mine_mass_ref",),  # passed to the setter, but not a parameter file key
-       pl_state_columns=("mass_ps",),    # extra per-body columns of pl_states.arrows
-       output_streams=("mine_state.arrows",),  # Arrow streams of its own the add-on writes (see below)
-   )
+   @Extension.register("mine")          # switched on by MINE = T; its settings are the keys MINE_*
+   class MineExtension(Extension):
+       integrators = ("symba",)         # the integrators it can ride on
+       pl_state_columns = ("mass_ps",)  # extra per-body columns of pl_states.arrows
+       output_streams = ("mine_state.arrows",)  # Arrow streams of its own the add-on writes (see below)
 
-Keyword arguments that start with ``mine_`` and are named in ``param_keys`` or ``extra_kwargs`` then go, without the
-prefix, from ``set_parameter`` and the ``Simulation`` constructor to the setter, and the values read from the parameter file
-reach it as strings. In ``param.yaml`` the integrator's keys go in a block named for it (``mine-symba:``), in lower
-case. The built-in integrators are listed once, in ``swiftest.constants.IntegratorName``; the ones
-built on SyMBA are ``swiftest.constants.SYMBA_FAMILY``, and ``swiftest.extensions.symba_family()`` adds the registered
-ones. See the docstring of ``register_integrator`` for the details, and ``tests/test_extensions.py`` for an example.
+       def set_parameter(self, **kwargs): ...   # sets MINE_* keys in self.sim.param; returns those it set
+       def get_parameter(self, *names, **kwargs): ...
+       def load_parameters(self): ...           # gives the MINE_* values read from a file (as strings) their types
+
+The name sets the parameter-file keys: ``MINE = T`` switches the add-on on in the solver, and its settings are the
+keys ``MINE_*``. In ``param.yaml`` an extension that is on is an entry of the ``extensions`` block, with its settings
+under it without the prefix, just as in ``Simulation(extensions={"mine": {"density": 3000.0}})``:
+
+.. code-block:: yaml
+
+   extensions:
+     mine:
+       density: 3000.0
+
+The Fortran reader turns entry ``mine`` into the line ``MINE YES`` and setting ``density`` into ``MINE_DENSITY``, so
+the solver sees the same keys as in a classic parameter file. Choose the name with care: it becomes an attribute of every ``Simulation`` that enables the extension, so it must be a
+Python identifier that is not already the name of a method or property of ``Simulation``, and not that of another
+extension. ``Extension.register`` refuses such a name, and ``tests/test_extensions.py`` checks that no registered name
+shadows a ``Simulation`` attribute, so a new ``Simulation`` attribute that takes an extension's name fails the tests
+too. Keep ``set_parameter`` for the configuration of the extension (its switches, its domain and its constants), and
+give anything that sets up the initial state of a run (bodies, a ring) its own ``add_*`` method. See
+``tests/test_extensions.py`` for a minimal extension, and ``swiftest/ringmoons.py`` for a real
+one.
+
+On the Fortran side the extension owns its switch and its keys through ``swiftest_extension_owns_param`` and builds its
+system in ``swiftest_extension_construct_system`` (``src/swiftest/swiftest_extension.f90``) when the switch is on.
 
 Output of an add-on
 ~~~~~~~~~~~~~~~~~~~
 
-The Fortran side of such an integrator is an add-on (``swiftest_addon``, attached to the system in
+The Fortran side of an extension is an add-on (``swiftest_addon``, attached to the system in
 ``nbody_system%addons``). Its factory attaches it with ``call nbody_system%append_addon(mold)``, after any add-on the
 system already has, never by allocating ``addons`` itself, so that it stacks with others: Ringmoons (``RINGMOONS``) is
 appended after the extension's factory has run. Add-ons are called in order before the orbits and in reverse order after

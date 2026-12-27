@@ -101,7 +101,8 @@ def _make_ring_simulation(simdir: str, r_outer: float, tstop: float = 2000.0) ->
     """A Mars ring with uniform surface density out to r_outer (in Mars radii)."""
     sim = swiftest.Simulation(
         simdir=simdir,
-        integrator="ringmoons",
+        integrator="symba",
+        extensions={"ringmoons": {"conversions": False}},
         MU2KG=6.4171e23,
         DU2M=3.3895e6,
         TU="yr",
@@ -125,21 +126,23 @@ def _make_ring_simulation(simdir: str, r_outer: float, tstop: float = 2000.0) ->
         j4rp4=-1.5e-5,
     )
     r_p = 0.25 * sim.M2DU
-    m_p = 4.0 / 3.0 * np.pi * r_p**3 * 1500.0 * sim.KG2MU / sim.M2DU**3
+    sim.ringmoons.set_parameter(
+        nbins=64,
+        r_outer=r_outer,
+        particle_radius=r_p,
+        particle_density=1500.0 * sim.KG2MU / sim.M2DU**3,
+        albedo=0.07,
+        emissivity=0.9,
+        rot_k=0.25,
+        gamma=1500.0 * (sim.TU2S**2.5) / sim.MU2KG,
+    )
     sim.add_ring(
-        r_p=r_p,
-        m_p=m_p,
         mass_distribution={
             "type": "powerlaw",
             "sigma0": (1.05e5 * 2 / 115.7181) * sim.KG2MU / sim.M2DU**2,
             "alpha": 0.0,
-            "nbins": 64,
-            "r_outer": r_outer,
-        },
-        albedo=0.07,
-        emissivity=0.9,
-        gamma=1500.0 * (sim.TU2S**2.5) / sim.MU2KG,
-        rot_k=0.25,
+            "edge": r_outer,
+        }
     )
     return sim
 

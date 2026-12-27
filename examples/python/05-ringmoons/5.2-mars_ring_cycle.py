@@ -8,7 +8,7 @@ fluid Roche limit gathers into moons, which the ring pushes outward. Mars's tide
 orbit back toward the planet, and a moon that crosses the rigid Roche limit is torn apart into a new, less massive ring.
 Each cycle loses mass to Mars, so each generation of moons is smaller than the last.
 
-This example follows the start of that cycle with the ``ringmoons`` add-on, using the initial ring of Hesselbrock &
+This example follows the start of that cycle with the Ringmoons extension, using the initial ring of Hesselbrock &
 Minton: 0.25 m particles of density 1500 kg/m³, with a surface density falling as :math:`r^{-8}` from
 :math:`1.05 \times 10^7` kg/m² at Mars's surface. The ring extends to the fluid Roche limit, the default of
 :meth:`~swiftest.Simulation.add_ring`, rather than to the orbit of Deimos. Satellites are tracked as *seeds*, which
@@ -39,7 +39,7 @@ mars_radius = u.def_unit("R_Mars", mars["radius"] * u.m)
 workdir = tempfile.TemporaryDirectory()
 sim = swiftest.Simulation(
     simdir=workdir.name,
-    ringmoons=True,
+    extensions=["ringmoons"],
     MU=mars_mass,
     DU=mars_radius,
     TU="y",
@@ -49,18 +49,17 @@ sim = swiftest.Simulation(
 sim.add_solar_system_body("Mars", align_to_central_body_rotation=True)
 sim.modify_body(name="Mars", k2=0.164, Q=99.5)
 
-r_p = (0.25 * u.m).to_value(mars_radius)  # ring particle radius
-rho_p = (1500.0 * u.kg / u.m**3).to_value(mars_mass / mars_radius**3)  # ring particle density
+# The ring's grid and particles are settings of the Ringmoons extension; add_ring fills the grid with the ring's initial
+# surface density. Left unset, the grid runs from just inside Mars's surface to 1.2 times the fluid Roche limit.
+sim.ringmoons.set_parameter(nbins=256, particle_radius=0.25 * u.m, particle_density=1500.0 * u.kg / u.m**3)
 sim.add_ring(
-    r_p=r_p,
-    m_p=4.0 / 3.0 * np.pi * r_p**3 * rho_p,
     mass_distribution={
         "type": "powerlaw",
-        "sigma0": (1.05e7 * u.kg / u.m**2).to_value(mars_mass / mars_radius**2),  # surface density at Mars's surface
+        "sigma0": 1.05e7 * u.kg / u.m**2,  # surface density at Mars's surface
         "alpha": -8.0,
-        "nbins": 256,
     },
 )
+rho_p = sim.ringmoons.get_parameter("particle_density")["RINGMOONS_PARTICLE_DENSITY"]  # in Mars masses / Mars radii^3
 
 # %%
 # The three radii that govern the cycle: the rigid and fluid Roche limits, which depend on the density of Mars
