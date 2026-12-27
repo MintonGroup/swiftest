@@ -13,6 +13,7 @@ If not, see: https://www.gnu.org/licenses.
 from __future__ import annotations
 
 import contextlib
+import dataclasses
 import datetime
 import difflib
 import fnmatch
@@ -2003,6 +2004,14 @@ class Simulation:
             What stands in for a body when collisions are found: its radius, its ellipsoid or its shape model. A body
             without the one asked for falls back to its ellipsoid, then to its radius.
             Parameter input file equivalent is "COLLISION_GEOMETRY"
+        shape_gravity_inner : float, default 1.5
+            For a central body whose shape gives its gravity (``shape_gravity`` in ``add_body``): inside this many times
+            the radius of the sphere about its centre of mass that holds its mesh, its field is that of a uniform body
+            filling the mesh. Must be above 1. Parameter input file equivalent is `SHAPE_GRAVITY_INNER`
+        shape_gravity_outer : float, default 2.0
+            Beyond this many times that radius the field is the central body's spherical harmonics; the two are blended
+            in between, conserving energy. Must be above ``shape_gravity_inner``. Parameter input file equivalent is
+            `SHAPE_GRAVITY_OUTER`
         minimum_fragment_gmass : float, optional
             If fragmentation is turned on, this sets the mimimum G*mass of a collisional fragment that can be generated if a
             fragmentation model is enabled. Ignored otherwise.
@@ -2635,6 +2644,8 @@ class Simulation:
         general_relativity: bool | None = None,
         collision_model: Literal["MERGE", "BOUNCE", "FRAGGLE"] | None = None,
         collision_geometry: Literal["SPHERE", "ELLIPSOID", "SHAPE"] | None = None,
+        shape_gravity_inner: float | None = None,
+        shape_gravity_outer: float | None = None,
         minimum_fragment_gmass: float | None = None,
         minimum_fragment_mass: float | None = None,
         nfrag_reduction: float | None = None,
@@ -2702,6 +2713,14 @@ class Simulation:
             uses the body's ellipsoid (``semi_axes`` in ``add_body``) and ``"SHAPE"`` its shape model (``shape`` in
             ``add_body``); a body without the one asked for falls back to its ellipsoid, then to its radius.
             Parameter input file equivalent is `COLLISION_GEOMETRY`
+        shape_gravity_inner : float, default 1.5
+            For a central body whose shape gives its gravity (``shape_gravity`` in ``add_body``): inside this many times
+            the radius of the sphere about its centre of mass that holds its mesh, its field is that of a uniform body
+            filling the mesh. Must be above 1. Parameter input file equivalent is `SHAPE_GRAVITY_INNER`
+        shape_gravity_outer : float, default 2.0
+            Beyond this many times that radius the field is the central body's spherical harmonics; the two are blended
+            in between, conserving energy. Must be above ``shape_gravity_inner``. Parameter input file equivalent is
+            `SHAPE_GRAVITY_OUTER`
         minimum_fragment_gmass : float, optional
             If fragmentation is turned on, this sets the mimimum G*mass of a collisional fragment that can be generated if a
             fragmentation model is enabled. Ignored otherwise.
@@ -2918,10 +2937,26 @@ class Simulation:
                 update_list.append("collision_model")
 
             if collision_geometry is not None:
-                self.param["COLLISION_GEOMETRY"] = self._choice(
-                    "collision_geometry", collision_geometry, _COLLISION_GEOMETRIES
-                )
+                self.param["COLLISION_GEOMETRY"] = self._choice("collision_geometry", collision_geometry, _COLLISION_GEOMETRIES)
                 update_list.append("collision_geometry")
+
+            if shape_gravity_inner is not None or shape_gravity_outer is not None:
+                inner = float(
+                    shape_gravity_inner if shape_gravity_inner is not None else self.param.get("SHAPE_GRAVITY_INNER", 1.5)
+                )
+                outer = float(
+                    shape_gravity_outer if shape_gravity_outer is not None else self.param.get("SHAPE_GRAVITY_OUTER", 2.0)
+                )
+                if not (inner > 1.0 and outer > inner):
+                    raise ValueError(
+                        f"shape_gravity_inner must be above 1 and shape_gravity_outer above it, not {inner} and {outer}"
+                    )
+                if shape_gravity_inner is not None:
+                    self.param["SHAPE_GRAVITY_INNER"] = inner
+                    update_list.append("shape_gravity_inner")
+                if shape_gravity_outer is not None:
+                    self.param["SHAPE_GRAVITY_OUTER"] = outer
+                    update_list.append("shape_gravity_outer")
 
             if minimum_fragment_gmass is not None and minimum_fragment_mass is not None:
                 raise ValueError("Give either minimum_fragment_mass or minimum_fragment_gmass, not both")
@@ -3140,6 +3175,8 @@ class Simulation:
             "plpl_encounter_check",
             "collision_model",
             "collision_geometry",
+            "shape_gravity_inner",
+            "shape_gravity_outer",
             "encounter_save",
             "minimum_fragment_gmass",
             "nfrag_reduction",
@@ -4736,9 +4773,7 @@ class Simulation:
             if frozen_inertia.ndim != 3 or frozen_inertia.shape[1:] != (3, 3):
                 raise ValueError(f"frozen_inertia must be a (3, 3) or (n, 3, 3) array, not {frozen_inertia.shape}")
             if nbodies is not None and frozen_inertia.shape[0] != nbodies:
-                raise ValueError(
-                    f"Mismatched array lengths. Got {frozen_inertia.shape[0]} frozen_inertia when expecting {nbodies}"
-                )
+                raise ValueError(f"Mismatched array lengths. Got {frozen_inertia.shape[0]} frozen_inertia when expecting {nbodies}")
             nbodies = frozen_inertia.shape[0]
             if not np.allclose(frozen_inertia, np.swapaxes(frozen_inertia, 1, 2), equal_nan=True):
                 raise ValueError("frozen_inertia must be symmetric")
@@ -4890,6 +4925,7 @@ class Simulation:
         semi_axes: list[float] | npt.NDArray[np.float64] | None = None,
         ellipsoid_fit: Literal["inertia", "bounding"] = "inertia",
         shape_lmax: int = 0,
+        shape_gravity: bool = False,
         **kwargs: Any,
     ) -> None:
         """
@@ -5088,6 +5124,15 @@ class Simulation:
         shape_lmax : int, default 0
             Largest degree of the spherical harmonic gravity field worked out from ``shape`` for a uniform density (0:
             none). A field changes the body's gravity, which then acts while it has an attitude.
+        shape_gravity : bool, default False
+            The central body's ``shape`` gives its gravity near it: inside ``shape_gravity_inner`` times the radius of
+            the sphere about its centre of mass that holds the mesh, the field of a uniform body filling the mesh (exact
+            on and near the surface, where spherical harmonics diverge); beyond ``shape_gravity_outer`` times that
+            radius, its spherical harmonics (``c_lm``, from ``shape_lmax``, which defaults to 16 here); blended in
+            between, conserving energy. Only the central body, with ``rotation`` on. With a figure that responds
+            (``k2_fluid``), the mesh is its observed shape and the near field adds the degree-2 field of the change of
+            its figure. It costs about 20 ns per face for each body inside the outer radius at each evaluation (bodies
+            are taken eight at a time), so a mesh of a few thousand faces is best.
 
         Returns
         -------
@@ -5261,9 +5306,12 @@ class Simulation:
         ids_before = set(np.ravel(self.init_cond["id"].values).tolist()) if "id" in self.init_cond else set()
         dsnew, _, GMcb = self._place_new_bodies(dsnew, default_named=default_named)
         new_ids = [int(i) for i in np.ravel(dsnew["id"].values)]
+        if body_shape is not None and body_shape.gravity and new_ids[0] != 0:
+            raise ValueError("shape_gravity is only for the central body")
         if 0 in new_ids and 0 in ids_before and 0 in self.shapes:
-            # A new central body displaces the old one, which takes the id after the largest in use, with its shape
-            self.shapes[max(ids_before) + 1] = self.shapes.pop(0)
+            # A new central body displaces the old one, which takes the id after the largest in use, with its shape,
+            # whose mesh no longer gives its gravity
+            self.shapes[max(ids_before) + 1] = dataclasses.replace(self.shapes.pop(0), gravity=False)
         if body_shape is not None:
             # Known before the central body fixes rmin from it (_combine_and_fix_dsnew)
             self.shapes[new_ids[0]] = body_shape
@@ -8277,7 +8325,8 @@ class Simulation:
             if cbid in self.shapes:
                 self.shapes[0] = self.shapes.pop(cbid)
             if old_cb_shape is not None:
-                self.shapes[int(cbid)] = old_cb_shape
+                # Only the central body's mesh can give its gravity
+                self.shapes[int(cbid)] = dataclasses.replace(old_cb_shape, gravity=False)
             if "name" in self.init_cond.dims:
                 if 0 in self.init_cond.id.values:
                     name_0 = str(self.init_cond.name.isel(name=self.init_cond.id == 0).values[0])
@@ -8350,9 +8399,14 @@ class Simulation:
         semi_axes = arguments.pop("semi_axes", None)
         fit = str(arguments.pop("ellipsoid_fit", "inertia")).lower()
         lmax = arguments.pop("shape_lmax", 0)
+        gravity = bool(arguments.pop("shape_gravity", False))
+        if gravity and not lmax:
+            lmax = 16
         for key in ("CB_TYPE_NAME", "verbose", "kwargs"):
             arguments.pop(key, None)
         if shape is None and semi_axes is None:
+            if gravity:
+                raise ValueError("shape_gravity needs a shape model (shape)")
             return None
         if fit not in ELLIPSOID_FITS:
             raise ValueError(f"ellipsoid_fit must be one of {ELLIPSOID_FITS}, not {fit!r}")
@@ -8385,12 +8439,15 @@ class Simulation:
             if not isinstance(shape, (ShapeModel, str, _Path)):
                 raise TypeError("shape must be a ShapeModel or the path of a shape model file")
         rotating = bool(self.param.get("ROTATION", False))
+        if gravity and not rotating:
+            raise ValueError("shape_gravity needs rotation=True: the central body's field turns with its attitude")
         body, props = body_shape_properties(
             shape,
             semi_axes,
             du_unit=self._distance_unit(),
             ellipsoid_fit=fit,
             shape_lmax=int(lmax),
+            shape_gravity=gravity,
             radius=single("radius"),
             attitude=single("attitude", 4),
             rotating=rotating,

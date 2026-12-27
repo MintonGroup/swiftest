@@ -2818,8 +2818,8 @@ def write_shape_streams(out_path: os.PathLike | str, shapes: dict[int, Any]) -> 
     """
     Write the shapes of the bodies (:class:`swiftest.shape.BodyShape`, by id) to a dataset directory, as the solver
     reads them for collision detection: ``shapes.arrows`` (one row per body: id, the semi-axes a, b, c of its ellipsoid
-    or NaN, the quaternion q0..q3 of the ellipsoid's axes in the body frame, and the numbers of vertices and faces of
-    its mesh), ``shape_vertices.arrows`` (id, x, y, z in DU, body frame) and ``shape_faces.arrows`` (id, v1, v2, v3,
+    or NaN, the quaternion q0..q3 of the ellipsoid's axes in the body frame, the numbers of vertices and faces of its
+    mesh, and whether its mesh gives its gravity), ``shape_vertices.arrows`` (id, x, y, z in DU, body frame) and ``shape_faces.arrows`` (id, v1, v2, v3,
     counted from 0). Nothing is written when there are none.
     """
     if not shapes:
@@ -2830,12 +2830,14 @@ def write_shape_streams(out_path: os.PathLike | str, shapes: dict[int, Any]) -> 
     quat = np.zeros((len(ids), 4))
     nvert = np.zeros(len(ids), dtype=np.int32)
     nface = np.zeros(len(ids), dtype=np.int32)
+    grav = np.zeros(len(ids), dtype=np.int32)
     vid, verts, fid, faces = [], [], [], []
     for k, body_id in enumerate(ids):
         shp = shapes[body_id]
         if shp.semi_axes is not None:
             semi[k] = shp.semi_axes
         quat[k] = shp.ellipsoid_frame
+        grav[k] = int(getattr(shp, "gravity", False))
         if shp.mesh is not None:
             nvert[k] = shp.mesh.nvert
             nface[k] = shp.mesh.nface
@@ -2850,6 +2852,7 @@ def write_shape_streams(out_path: os.PathLike | str, shapes: dict[int, Any]) -> 
         columns[f"q{j}"] = pa.array(quat[:, j], type=pa.float64())
     columns["nvert"] = pa.array(nvert, type=pa.int32())
     columns["nface"] = pa.array(nface, type=pa.int32())
+    columns["gravity"] = pa.array(grav, type=pa.int32())
     _write_arrow_stream(out_path / "shapes.arrows", pa.table(columns))
     if verts:
         v = np.concatenate(verts)
@@ -2919,6 +2922,7 @@ def read_shape_streams(dataset_dir: os.PathLike | str, du_unit: Any = None) -> d
             mesh=mesh,
             semi_axes=None if np.any(np.isnan(semi)) else semi,
             ellipsoid_frame=np.array([tbl[f"q{j}"][k] for j in range(4)], dtype=np.float64),
+            gravity=bool(tbl["gravity"][k]) if "gravity" in tbl else False,
         )
     return shapes
 
@@ -3288,9 +3292,7 @@ def _body_deformation(frame: xr.Dataset) -> np.ndarray:
     return np.asarray(deform.transpose("name", "deformation_component").values, dtype=np.float64)
 
 
-def _write_figures_init_arrow(
-    out_path: Path, frame: xr.Dataset, ids: np.ndarray, indices: Any, att_all: np.ndarray | None
-) -> None:
+def _write_figures_init_arrow(out_path: Path, frame: xr.Dataset, ids: np.ndarray, indices: Any, att_all: np.ndarray | None) -> None:
     """
     Write ``figures.arrows``: the response (#291) of each body with an attitude and relaxation modes (``k2_mode``,
     ``relaxation_time`` and ``friction_yield``), the central body (id 0) included, padded with NaN to the most modes of

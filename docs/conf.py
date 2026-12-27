@@ -6,8 +6,15 @@ from contextlib import suppress
 from pathlib import Path
 
 import matplotlib
+import pyvista
+from pyvista.plotting.utilities.sphinx_gallery import DynamicScraper
 
 matplotlib.use("Agg")
+
+# The gallery's PyVista scenes are rendered off screen, and kept as interactive scenes (vtksz) in the pages
+pyvista.BUILDING_GALLERY = True
+pyvista.OFF_SCREEN = True
+os.environ["PYVISTA_BUILDING_GALLERY"] = "true"
 
 # Disable import of swiftest.core so that we don't have to build the Fortran code when building the docs
 import swiftest
@@ -78,6 +85,8 @@ extensions = [
     "sphinx_inline_tabs",
     "sphinx_gallery.gen_gallery",
     "sphinxcontrib.video",  # the mp4 animations of the gallery
+    "pyvista.ext.plot_directive",
+    "pyvista.ext.viewer_directive",
     "gallery_prerender",
 ]
 
@@ -149,7 +158,7 @@ sphinx_gallery_conf = {
     "examples_dirs": "../examples/python",
     "gallery_dirs": "auto_examples",
     "filename_pattern": r"\.py",
-    "image_scrapers": ("matplotlib",),
+    "image_scrapers": (DynamicScraper(), "matplotlib"),
     # Animations (a matplotlib Animation alive at the end of a code block) are embedded as MP4 video. Rendering them
     # needs ffmpeg, which only the local pre-render build does: Read the Docs reuses the cached videos.
     "matplotlib_animations": (True, "mp4"),

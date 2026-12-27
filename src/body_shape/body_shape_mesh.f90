@@ -110,7 +110,7 @@ contains
             side_k(i) = k
          end do
       end do
-      call sort_index(key, order)
+      call body_shape_sort_index(key, order)
       if (mod(3 * nf, 2) /= 0) then
          ierr = 1
          errmsg = "the mesh is not closed"
@@ -758,7 +758,7 @@ contains
    end subroutine select_nth
 
 
-   subroutine sort_index(key, order)
+   module subroutine body_shape_sort_index(key, order)
       !! The order that sorts the keys (heap sort, which needs no work space)
       implicit none
       integer(I8B), dimension(:), intent(in)  :: key   !! The keys
@@ -809,7 +809,7 @@ contains
          return
       end subroutine sift
 
-   end subroutine sort_index
+   end subroutine body_shape_sort_index
 
 
    pure function cross(u, v) result(w)

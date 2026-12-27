@@ -108,7 +108,7 @@ contains
          ! not of the last outer substep that rmvs_step_out left behind.
          allocate(rend, source=pl%outer(NTENC)%x)
          call pl%set_beg_end(rbeg = rbeg, rend = rend, tbeg = t, tend = t + dt)
-         if (param%lnon_spherical_cb) call rmvs_set_cb_reflex(cb, pl, pl%rbeg, pl%rend, t, t + dt)
+         if (param%lnon_spherical_cb) call rmvs_set_cb_reflex(self, cb, pl, pl%rbeg, pl%rend, t, t + dt)
          if (lnonenc) then
             tp%lfirst = lfirsttp
             call tp%step(self, param, t, dt)
@@ -135,7 +135,7 @@ contains
    end subroutine rmvs_step_orbits
 
 
-   subroutine rmvs_set_cb_reflex(cb, pl, rbeg, rend, tbeg, tend)
+   subroutine rmvs_set_cb_reflex(nbody_system, cb, pl, rbeg, rend, tbeg, tend)
       !! author: David A. Minton
       !!
       !! Set the central body's reflex accelerations due to its non-spherical gravity field, cb%aoblbeg and cb%aoblend,
@@ -143,6 +143,8 @@ contains
       !! oriented as at those times (swiftest_obl_cb_field_frame).
       implicit none
       ! Arguments
+      class(swiftest_nbody_system), intent(in) :: nbody_system
+         !! Swiftest nbody system object, for the central body's shape gravity
       class(rmvs_cb),           intent(inout) :: cb
          !! RMVS central body object
       class(rmvs_pl),           intent(in)    :: pl
@@ -167,7 +169,20 @@ contains
       if (npl == 0) return
       call cb%field_frame(tbeg, cb%rot, cb%rotphase, axis0, phase0)
       call cb%field_frame(tend, cb%rot, cb%rotphase_end, axis1, phase1)
-      if (allocated(cb%c_lm)) then
+      if (nbody_system%ishape_gravity > 0) then
+         ! The central body's shape gives its gravity near it
+         allocate(aobl(NDIM, npl))
+         aobl(:,:) = 0.0_DP
+         call swiftest_shape_cb_field(nbody_system, phase0, axis0, rbeg(:, 1:npl), aobl, pl%lmask(1:npl))
+         do i = 1, npl
+            if (pl%lmask(i)) cb%aoblbeg(:) = cb%aoblbeg(:) - pl%Gmass(i) * aobl(:, i) / cb%Gmass
+         end do
+         aobl(:,:) = 0.0_DP
+         call swiftest_shape_cb_field(nbody_system, phase1, axis1, rend(:, 1:npl), aobl, pl%lmask(1:npl))
+         do i = 1, npl
+            if (pl%lmask(i)) cb%aoblend(:) = cb%aoblend(:) - pl%Gmass(i) * aobl(:, i) / cb%Gmass
+         end do
+      else if (allocated(cb%c_lm)) then
          do i = 1, npl
             if (.not. pl%lmask(i)) cycle
             call shgrav_g_acc_one(cb%Gmass, cb%radius, phase0 * DEG2RAD, rbeg(:, i), cb%c_lm, g_sph, &
@@ -365,7 +380,7 @@ contains
             ! test particle that steps over the substep needs it, whether or not some other particle is in an
             ! encounter, so it is set after the inner-region step (Swift's rmvs3 getacch_tp and Swifter's
             ! whm_getacch_tp recompute it from the substep positions each time).
-            if (param%lnon_spherical_cb) call rmvs_set_cb_reflex(cb, pl, pl%rbeg, pl%rend, outer_time, outer_time + dto)
+            if (param%lnon_spherical_cb) call rmvs_set_cb_reflex(nbody_system, cb, pl, pl%rbeg, pl%rend, outer_time, outer_time + dto)
             if (lencounter) then
                lfirsttp = tp%lfirst
                tp%lfirst = .true.

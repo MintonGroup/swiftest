@@ -50,7 +50,15 @@ except ImportError:  # pragma: no cover - standalone CLI mode without Sphinx loa
     logger = std_logging.getLogger(__name__)
 
 _PRERENDER_COMMENT_RE = re.compile(r"^\s*#\s*swiftest:\s*prerender\s*=\s*(true|false)\s*$", re.IGNORECASE | re.MULTILINE)
+# PyVista's DynamicScraper writes the scene of an interactive plot as an absolute path, which is rewritten to the
+# portable path relative to the example's rst
+_OFFLINEVIEWER_RE = re.compile(r"^([ \t]*\.\.[ \t]+offlineviewer::[ \t]+)\S*?images/(sphx_glr_\S+\.vtksz)[ \t]*$", re.MULTILINE)
 _GALLERY_HEADERS = ("GALLERY_HEADER.rst", "README.rst", "README.txt")
+
+
+def normalize_rst_paths(rst_text: str) -> str:
+    """Rewrite machine-specific absolute ``offlineviewer`` paths to portable relative ``images/...`` paths."""
+    return _OFFLINEVIEWER_RE.sub(r"\1images/\2", rst_text)
 
 
 def compute_text_md5(source: str | bytes) -> str:
@@ -188,7 +196,8 @@ def _restore_one_example(src_file: Path, cache_dir: Path, target_dir: Path) -> N
 
     target_py = target_dir / fname
     shutil.copy2(src_file, target_py)
-    shutil.copy2(cache_dir / f"{stem}.rst", target_dir / f"{stem}.rst")
+    rst_text = normalize_rst_paths((cache_dir / f"{stem}.rst").read_text(encoding="utf-8"))
+    (target_dir / f"{stem}.rst").write_text(rst_text, encoding="utf-8")
 
     for suffix in (f"{fname}.md5", f"{stem}.codeobj.json", f"{stem}.cost.json", f"{stem}.ipynb"):
         cached_item = cache_dir / suffix
@@ -327,7 +336,9 @@ def save_prerendered_examples(app: Sphinx) -> None:
             cache_dir = prerender_root / rel_subdir
             (cache_dir / "images" / "thumb").mkdir(parents=True, exist_ok=True)
 
-            shutil.copy2(target_rst, cache_dir / f"{stem}.rst")
+            normalized_rst = normalize_rst_paths(target_rst.read_text(encoding="utf-8"))
+            target_rst.write_text(normalized_rst, encoding="utf-8")
+            (cache_dir / f"{stem}.rst").write_text(normalized_rst, encoding="utf-8")
             for suffix in (f"{fname}.md5", f"{stem}.codeobj.json", f"{stem}.cost.json", f"{stem}.ipynb"):
                 src_item = target_dir / suffix
                 if src_item.is_file():
