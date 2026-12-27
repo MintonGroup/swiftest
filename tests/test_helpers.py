@@ -183,6 +183,39 @@ def test_orbit_and_conservation_plots(planets, plt):
         swiftest.visualize.element_scatter(planets, "a", "b")
 
 
+def test_element_scatter_color_by(planets, plt):
+    """color_by takes any per-body column of the frames: numbers get a colormap and a colorbar, names a legend."""
+    from matplotlib.animation import FuncAnimation
+    from matplotlib.colors import LogNorm
+
+    ax = swiftest.visualize.element_scatter(planets, "a", "e", color_by="radius", frame=0)
+    (points,) = ax.collections
+    assert len(points.get_offsets()) == 2
+    radius = np.sort(np.asarray(planets.frames.pl[0].radius))
+    np.testing.assert_allclose(np.sort(points.get_array()), radius)
+    assert len(ax.figure.axes) == 2  # the colorbar
+    assert "Radius (AU)" in ax.figure.axes[1].get_ylabel()
+
+    # The color scale is fixed over the frames drawn, and "log" gives a logarithmic one
+    animation = swiftest.visualize.element_scatter(
+        planets, "a", "mass", color_by="density", norm="log", animate=True, frames=[0, 10]
+    )
+    assert isinstance(animation, FuncAnimation)
+    (points,) = animation._fig.axes[0].collections
+    assert isinstance(points.norm, LogNorm)
+    animation._func(1)
+    assert "Mass" in animation._fig.axes[0].get_ylabel()
+
+    # Given colors, a column of numbers is drawn as categories
+    ax = swiftest.visualize.element_scatter(planets, color_by="status", colors={0: "k"}, frame=0)
+    assert [t.get_text() for t in ax.get_legend().get_texts()] == ["0"]
+
+    with pytest.raises(ValueError, match="Unknown color_by"):
+        swiftest.visualize.element_scatter(planets, color_by="rh")  # a vector, not one number per body
+    with pytest.raises(ValueError, match="Unknown element or column"):
+        swiftest.visualize.element_scatter(planets, "a", "vh")
+
+
 def test_collision_movie(tmp_path, plt):
     sim = swiftest.Simulation(simdir=tmp_path, integrator="symba", rotation=True, collision_model="fraggle",
                               encounter_save="both", verbose=False)  # fmt: skip
