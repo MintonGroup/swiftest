@@ -128,7 +128,7 @@ ORIGIN_COLORS = {
     "Supercatastrophic": "#e0247d",
     "Hit and run fragmentation": "#2ca02c",
 }
-"""The colour of each ``origin_type`` in :func:`element_scatter`."""
+"""The color of each ``origin_type`` in :func:`element_scatter`."""
 
 _SPACE = {"x": 0, "y": 1, "z": 2}
 _ELEMENT_LABELS = {
@@ -142,6 +142,45 @@ _ELEMENT_LABELS = {
     "Q": "Apocentre distance",
 }
 _ELEMENT_KINDS = {"a": "distance", "q": "distance", "Q": "distance", "inc": "deg", "capom": "deg", "omega": "deg", "capm": "deg"}
+# Labels and unit kinds of the per-body columns of the frames that element_scatter knows by name; any other scalar
+# column is labeled with its own name
+_COLUMN_LABELS = {"mass": "Mass", "Gmass": "G mass", "radius": "Radius", "density": "Density"}
+
+
+def _column_kind(name: str) -> str:
+    """
+    What a per-body column measures, from its name: a mass, radius or density (also for the columns an extension adds,
+    such as ``mass_ps`` and ``radius_ps``), or nothing known.
+    """
+    for kind in ("mass", "radius", "density"):
+        if name == kind or name.startswith(kind + "_"):
+            return kind
+    return ""
+
+
+def _plot_unit(sim: Any, name: str, units: dict[str, Any]) -> tuple[float, Any]:
+    """
+    The factor from the simulation's unit of an element or column to the unit it is plotted in, and that unit (None if
+    it has none). Radii are plotted in km and densities in g/cm^3 unless ``units`` says otherwise; distances and masses
+    in the simulation's units; angles in degrees.
+    """
+    import astropy.units as u
+
+    kind = _ELEMENT_KINDS.get(name, _column_kind(name))
+    if kind == "deg":
+        return 1.0, u.deg
+    native = {
+        "distance": sim_unit(sim, "distance"),
+        "radius": sim_unit(sim, "distance"),
+        "mass": sim_unit(sim, "mass"),
+        "density": sim_unit(sim, "mass") / sim_unit(sim, "distance") ** 3,
+    }.get(kind)
+    if native is None:
+        if name in units:
+            raise ValueError(f"The unit of {name!r} is not known, so it cannot be plotted in {units[name]}")
+        return 1.0, None
+    unit = u.Unit(units[name]) if name in units else {"radius": u.km, "density": u.g / u.cm**3}.get(kind, native)
+    return float(native.to(unit)), unit
 
 
 def _axes(ax: Any = None, figsize: tuple[float, float] = (6.4, 4.8)) -> Any:
@@ -191,7 +230,10 @@ def sim_unit(sim: Any, kind: str) -> Any:
 
 def _unit_label(unit: Any) -> str:
     text = unit.to_string()
-    return {"AU": "AU", "yr": "yr", "M_sun": r"$M_\odot$", "deg": "deg"}.get(text, text)
+    named = {"AU": "AU", "yr": "yr", "M_sun": r"$M_\odot$", "solMass": r"$M_\odot$", "deg": "deg"}
+    if text in named:
+        return named[text]
+    return unit.to_string("latex_inline") if len(getattr(unit, "bases", ())) > 1 else text
 
 
 def _factor(sim: Any, kind: str, unit: Any) -> tuple[float, Any]:
@@ -228,8 +270,8 @@ def orbits(
         The plane of the projection.
     distance_unit : astropy unit, optional
         The unit of the axes. Defaults to the simulation's distance unit.
-    colors : sequence of colours, optional
-        One colour per body. Defaults to Matplotlib's colour cycle.
+    colors : sequence of colors, optional
+        One color per body. Defaults to Matplotlib's color cycle.
     legend : bool, default True
         Label the bodies in a legend.
     ax : matplotlib.axes.Axes, optional
@@ -245,7 +287,7 @@ def orbits(
         names = [names]
     names = list(names)
     if colors is not None and len(colors) != len(names):
-        raise ValueError(f"Got {len(colors)} colours for {len(names)} bodies")
+        raise ValueError(f"Got {len(colors)} colors for {len(names)} bodies")
     scale, unit = _factor(sim, "distance", distance_unit)
     ax = _axes(ax, figsize=(5.5, 5.0))
     ax.scatter([0.0], [0.0], color="gold", edgecolor="darkorange", s=80, zorder=5)
@@ -317,8 +359,11 @@ def conservation(
     return ax
 
 
-def _frame_elements(sim: Any, frame_index: Any) -> list[dict[str, np.ndarray]]:
-    """The osculating elements, mass, id and origin of the orbiting massive bodies at the given frames."""
+def _frame_elements(sim: Any, frame_index: Any, columns: Any = ()) -> list[dict[str, np.ndarray]]:
+    """
+    The osculating elements, mass, id and origin of the orbiting massive bodies at the given frames, with the per-body
+    columns of the frames named in ``columns``.
+    """
     origin = dict(zip(ak.to_list(sim.bodies.id), ak.to_list(sim.bodies.origin_type), strict=True))
     pl = sim.frames.pl
     out = []
@@ -331,9 +376,18 @@ def _frame_elements(sim: Any, frame_index: Any) -> list[dict[str, np.ndarray]]:
         d["mass"] = ak.to_numpy(pl[k].mass)
         d["id"] = ak.to_numpy(pl[k].id)
         d["origin_type"] = np.array([origin.get(int(i), "Initial conditions") for i in d["id"]], dtype=object)
+        for name in columns:
+            if name not in d:
+                d[name] = np.asarray(ak.to_numpy(pl[k][name]))
         orbiting = np.isfinite(d["a"]) & (d["a"] > 0) if "a" in d else np.ones(len(d["id"]), bool)
         out.append({key: value[orbiting] for key, value in d.items()})
     return out
+
+
+def _scalar_columns(sim: Any) -> list[str]:
+    """The per-body columns of the frames' massive bodies that hold one value per body (not a vector such as ``rh``)."""
+    pl = sim.frames.pl
+    return [name for name in ak.fields(pl) if name != "id" and not ak.fields(pl[name])]
 
 
 def element_scatter(
@@ -341,32 +395,45 @@ def element_scatter(
     x: str = "a",
     y: str = "e",
     *,
+    color_by: str = "origin_type",
     frame: int = -1,
     animate: bool = False,
     frames: Any = None,
-    colors: dict[str, Any] | None = None,
+    colors: dict[Any, Any] | None = None,
+    cmap: Any = "viridis",
+    norm: Any = None,
+    color_label: str | None = None,
     max_size: float = 60.0,
     xlim: Any = None,
     ylim: Any = None,
     legend: bool = True,
     time_unit: Any = None,
     interval: float = 80.0,
+    units: dict[str, Any] | None = None,
     ax: Any = None,
 ) -> Any:
     """
-    A scatter plot of two orbital elements of the massive bodies, coloured by how each body came to be.
+    A scatter plot of two orbital elements of the massive bodies, colored by a property of each body.
 
-    The colour of a body is its ``origin_type`` in :attr:`~swiftest.Simulation.bodies`: initial conditions, or the
-    regime of the collision that made it. A marker's area is proportional to the body's mass; the most massive body at
-    the first frame within the axis limits has area ``max_size``.
+    By default the color of a body is its ``origin_type`` in :attr:`~swiftest.Simulation.bodies`: initial conditions,
+    or the regime of the collision that made it. ``color_by`` names any other per-body column of the frames instead
+    (``radius``, ``density``, or a column an extension adds, such as LIPAD's ``radius_ps``), or an orbital element. A
+    column of numbers is drawn with the colormap ``cmap`` and a colorbar, with the same color scale in every frame; a
+    column of names (or of whole numbers given ``colors``) gets a color for each value and a legend. A marker's area is
+    proportional to the body's mass; the most massive body at the first frame within the axis limits has area
+    ``max_size``.
 
     Parameters
     ----------
     sim : Simulation
         A simulation that has been run.
     x, y : str, default "a" and "e"
-        The elements: ``a``, ``e``, ``inc``, ``capom``, ``omega``, ``capm``, or the pericentre and apocentre distances
-        ``q`` and ``Q``. Distances are in the simulation's unit, angles in degrees.
+        What to plot: an element (``a``, ``e``, ``inc``, ``capom``, ``omega``, ``capm``, or the pericenter and apocenter
+        distances ``q`` and ``Q``), or a per-body column of the frames that holds one number per body, such as
+        ``mass`` or ``radius``. Values are converted to the units they are plotted in (see ``units``).
+    color_by : str, default "origin_type"
+        What sets the color of a body: ``origin_type``, an element, or a per-body column of the frames, as for ``x``
+        and ``y``.
     frame : int, default -1
         The frame to draw, when not animated.
     animate : bool, default False
@@ -374,17 +441,30 @@ def element_scatter(
     frames : sequence of int, optional
         The frames of the animation. Defaults to all of them.
     colors : dict, optional
-        The colour of each origin type. Defaults to :data:`ORIGIN_COLORS`.
+        The color of each value of ``color_by``, which is then drawn as categories with a legend. Defaults to
+        :data:`ORIGIN_COLORS` for ``origin_type``; values without a color get one from the default color cycle.
+    cmap : str or matplotlib.colors.Colormap, default "viridis"
+        The colormap of a numeric ``color_by``.
+    norm : matplotlib.colors.Normalize or "log", optional
+        The color scale of a numeric ``color_by``: a Normalize, or ``"log"`` for a logarithmic scale. Defaults to a
+        linear scale from the smallest to the largest value in the frames drawn.
+    color_label : str, optional
+        The label of the colorbar. Defaults to the name of ``color_by`` and its unit.
     max_size : float, default 60
         The marker area, in points squared, of the most massive body at the first frame within the axis limits.
     xlim, ylim : (float, float), optional
         The axis limits. The title of an animation counts the bodies within them.
     legend : bool, default True
-        Show the origin types that occur in the frames drawn in a legend.
+        Show the categories of ``color_by`` that occur in the frames drawn in a legend, or the colorbar of a numeric
+        ``color_by``.
     time_unit : astropy unit, optional
         The unit of the time in an animation's title. Defaults to the simulation's.
     interval : float, default 80
         The time between frames of an animation, in milliseconds.
+    units : dict, optional
+        The astropy unit to plot a quantity in, keyed by its name, as in ``{"a": "km", "radius_ps": "m"}``, whatever the
+        units of the simulation. By default radii (``radius``, and columns such as ``radius_ps``) are in km and
+        densities in g/cm³, while distances and masses are in the simulation's units and angles in degrees.
     ax : matplotlib.axes.Axes, optional
         The Axes to draw into.
 
@@ -392,52 +472,86 @@ def element_scatter(
     -------
     matplotlib.axes.Axes or matplotlib.animation.FuncAnimation
     """
+    units = dict(units or {})
+    columns = _scalar_columns(sim)
     for name in (x, y):
-        if name not in _ELEMENT_LABELS:
-            raise ValueError(f"Unknown element {name!r}: choose from {list(_ELEMENT_LABELS)}")
-    colors = dict(ORIGIN_COLORS if colors is None else colors)
+        if name not in _ELEMENT_LABELS and name not in columns:
+            raise ValueError(f"Unknown element or column {name!r}: choose from {[*_ELEMENT_LABELS, *columns]}")
+    if color_by != "origin_type" and color_by not in _ELEMENT_LABELS and color_by not in columns:
+        raise ValueError(f"Unknown color_by {color_by!r}: choose from {['origin_type', *_ELEMENT_LABELS, *columns]}")
     nframe = len(sim.frames)
     if animate:
         index = list(range(nframe)) if frames is None else [int(k) % nframe for k in frames]
     else:
         index = [int(frame) % nframe]
-    data = _frame_elements(sim, [0, *index])
+    extra = [name for name in dict.fromkeys((x, y, color_by)) if name in columns]
+    data = _frame_elements(sim, [0, *index], extra)
     first, data = data[0], data[1:]
+    plot_units = {name: _plot_unit(sim, name, units) for name in dict.fromkeys((x, y, color_by)) if name != "origin_type"}
+    for name, (factor, _) in plot_units.items():
+        if factor != 1.0:
+            for d in (first, *data):
+                d[name] = d[name] * factor
     shown = np.ones(len(first["mass"]), dtype=bool)
     for name, lim in ((x, xlim), (y, ylim)):
         if lim is not None:
             shown &= (first[name] >= min(lim)) & (first[name] <= max(lim))
     m_ref = first["mass"][shown].max() if np.any(shown) else 0.0
     m_scale = max_size / m_ref if m_ref > 0 else 1.0
-    for d in data:
-        for kind in set(d["origin_type"]) - set(colors):
-            colors[kind] = f"C{len(colors) % 10}"
 
+    values = np.concatenate([d[color_by] for d in data])
+    categorical = color_by == "origin_type" or colors is not None or not np.issubdtype(values.dtype, np.number)
     ax = _axes(ax, figsize=(8.0, 4.5))
-    artists = {kind: ax.scatter([], [], s=[], color=color, alpha=0.8) for kind, color in colors.items()}
-    distance = _unit_label(sim_unit(sim, "distance"))
 
     def label(name):
-        unit = {"distance": distance, "deg": "deg"}.get(_ELEMENT_KINDS.get(name, ""), "")
-        return _ELEMENT_LABELS[name] + (f" ({unit})" if unit else "")
+        unit = plot_units[name][1]
+        text = _ELEMENT_LABELS.get(name, _COLUMN_LABELS.get(name, name))
+        return text + (f" ({_unit_label(unit)})" if unit is not None else "")
+
+    palette: dict[Any, Any] = {}
+    if categorical:
+        palette = dict(ORIGIN_COLORS if colors is None and color_by == "origin_type" else (colors or {}))
+        for value in dict.fromkeys(values.tolist()):
+            if value not in palette:
+                palette[value] = f"C{len(palette) % 10}"
+        artists = {value: ax.scatter([], [], s=[], color=color, alpha=0.8) for value, color in palette.items()}
+    else:
+        from matplotlib.colors import LogNorm, Normalize
+
+        finite = values[np.isfinite(values)]
+        lo, hi = (finite.min(), finite.max()) if finite.size else (0.0, 1.0)
+        if norm == "log":
+            positive = finite[finite > 0]
+            norm = LogNorm(positive.min(), positive.max()) if positive.size else LogNorm()
+        elif norm is None:
+            norm = Normalize(lo, hi)
+        scatter = ax.scatter([], [], s=[], c=[], cmap=cmap, norm=norm, alpha=0.8)
+        if legend:
+            ax.figure.colorbar(scatter, ax=ax, label=label(color_by) if color_label is None else color_label)
 
     ax.set(xlabel=label(x), ylabel=label(y))
     if xlim is not None:
         ax.set_xlim(xlim)
     if ylim is not None:
         ax.set_ylim(ylim)
-    if legend:
+    if legend and categorical:
         from matplotlib.lines import Line2D
 
-        present = set().union(*(set(d["origin_type"]) for d in data))
-        handles = [Line2D([], [], ls="none", marker="o", ms=6, color=c, label=k) for k, c in colors.items() if k in present]
+        present = set(values.tolist())
+        handles = [Line2D([], [], ls="none", marker="o", ms=6, color=c, label=str(k)) for k, c in palette.items() if k in present]
         ax.legend(handles=handles, fontsize="small", loc="upper right")
 
     def draw(d):
-        for kind, scatter in artists.items():
-            sel = d["origin_type"] == kind
-            scatter.set_offsets(np.column_stack([d[x][sel], d[y][sel]]))
-            scatter.set_sizes(np.maximum(m_scale * d["mass"][sel], 2.0))
+        sizes = np.maximum(m_scale * d["mass"], 2.0)
+        if not categorical:
+            scatter.set_offsets(np.column_stack([d[x], d[y]]))
+            scatter.set_sizes(sizes)
+            scatter.set_array(d[color_by])
+            return (scatter,)
+        for value, artist in artists.items():
+            sel = d[color_by] == value
+            artist.set_offsets(np.column_stack([d[x][sel], d[y][sel]]))
+            artist.set_sizes(sizes[sel])
         return tuple(artists.values())
 
     if not animate:
@@ -720,9 +834,9 @@ def ring(
     time_unit : astropy unit, optional
         The unit of time. Defaults to the simulation's.
     gamma : float, default 0.4
-        For the map: the exponent of the colour scale's power law, below one to show the faint wings of the ring.
+        For the map: the exponent of the color scale's power law, below one to show the faint wings of the ring.
     cmap : str, optional
-        The colour map: by default ``viridis`` for the profiles' times and ``inferno`` for the map.
+        The color map: by default ``viridis`` for the profiles' times and ``inferno`` for the map.
     ax : matplotlib.axes.Axes, optional
         The Axes to draw into.
 
@@ -739,9 +853,9 @@ def ring(
     slabel = rf"Surface density $\Sigma$ ({sunit.to_string('latex_inline')})"
     if kind == "profile":
         index = np.linspace(0, len(t) - 1, int(times), dtype=int) if np.isscalar(times) else np.asarray(times, int)
-        colours = plt.get_cmap(cmap or "viridis")(np.linspace(0, 1, len(index)))
-        for colour, k in zip(colours, index, strict=True):
-            ax.plot(r[k], sigma[k], color=colour, lw=1.6, label=f"{t[k]:.4g} {_unit_label(tunit)}")
+        colors = plt.get_cmap(cmap or "viridis")(np.linspace(0, 1, len(index)))
+        for color, k in zip(colors, index, strict=True):
+            ax.plot(r[k], sigma[k], color=color, lw=1.6, label=f"{t[k]:.4g} {_unit_label(tunit)}")
         ax.set(xlabel=f"{rlabel} ({_unit_label(runit)})", ylabel=slabel)
         ax.legend(fontsize="small", frameon=False)
     elif kind == "spacetime":
