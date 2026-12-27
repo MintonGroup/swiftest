@@ -191,10 +191,10 @@ def test_element_scatter_color_by(planets, plt):
     ax = swiftest.visualize.element_scatter(planets, "a", "e", color_by="radius", frame=0)
     (points,) = ax.collections
     assert len(points.get_offsets()) == 2
-    radius = np.sort(np.asarray(planets.frames.pl[0].radius))
-    np.testing.assert_allclose(np.sort(points.get_array()), radius)
+    radius_km = np.sort(np.asarray(planets.frames.pl[0].radius)) * planets.DU2M / 1000
+    np.testing.assert_allclose(np.sort(points.get_array()), radius_km)  # radii are plotted in km by default
     assert len(ax.figure.axes) == 2  # the colorbar
-    assert "Radius (AU)" in ax.figure.axes[1].get_ylabel()
+    assert "Radius (km)" in ax.figure.axes[1].get_ylabel()
 
     # The color scale is fixed over the frames drawn, and "log" gives a logarithmic one
     animation = swiftest.visualize.element_scatter(
@@ -210,8 +210,18 @@ def test_element_scatter_color_by(planets, plt):
     ax = swiftest.visualize.element_scatter(planets, "a", "density", frame=0)
     density = np.sort(np.asarray(planets.frames.pl[0].density)) * planets.MU2KG / planets.DU2M**3 / 1000
     np.testing.assert_allclose(np.sort(np.concatenate([c.get_offsets()[:, 1] for c in ax.collections])), density)
-    assert "g/cm" in ax.get_ylabel()
+    assert "g\\,cm^{-3}" in ax.get_ylabel()
     assert np.all((density > 0.5) & (density < 6.0))  # planets, in g/cm^3
+
+    # Any quantity with a unit can be plotted in another one
+    ax = swiftest.visualize.element_scatter(planets, "a", "radius", units={"a": "km", "radius": "m"}, frame=0)
+    offsets = np.concatenate([c.get_offsets() for c in ax.collections])
+    a_km = np.sort(np.asarray(planets.frames.pl[0].xv2el().a)) * planets.DU2M / 1000
+    np.testing.assert_allclose(np.sort(offsets[:, 0]), a_km)
+    np.testing.assert_allclose(np.sort(offsets[:, 1]), radius_km * 1000)
+    assert "(km)" in ax.get_xlabel() and "(m)" in ax.get_ylabel()
+    with pytest.raises(ValueError, match="not known"):
+        swiftest.visualize.element_scatter(planets, color_by="status", units={"status": "km"})
 
     # Given colors, a column of numbers is drawn as categories
     ax = swiftest.visualize.element_scatter(planets, color_by="status", colors={0: "k"}, frame=0)

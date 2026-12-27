@@ -145,7 +145,42 @@ _ELEMENT_KINDS = {"a": "distance", "q": "distance", "Q": "distance", "inc": "deg
 # Labels and unit kinds of the per-body columns of the frames that element_scatter knows by name; any other scalar
 # column is labeled with its own name
 _COLUMN_LABELS = {"mass": "Mass", "Gmass": "G mass", "radius": "Radius", "density": "Density"}
-_COLUMN_KINDS = {"mass": "mass", "radius": "distance", "density": "density"}
+
+
+def _column_kind(name: str) -> str:
+    """
+    What a per-body column measures, from its name: a mass, radius or density (also for the columns an extension adds,
+    such as ``mass_ps`` and ``radius_ps``), or nothing known.
+    """
+    for kind in ("mass", "radius", "density"):
+        if name == kind or name.startswith(kind + "_"):
+            return kind
+    return ""
+
+
+def _plot_unit(sim: Any, name: str, units: dict[str, Any]) -> tuple[float, Any]:
+    """
+    The factor from the simulation's unit of an element or column to the unit it is plotted in, and that unit (None if
+    it has none). Radii are plotted in km and densities in g/cm^3 unless ``units`` says otherwise; distances and masses
+    in the simulation's units; angles in degrees.
+    """
+    import astropy.units as u
+
+    kind = _ELEMENT_KINDS.get(name, _column_kind(name))
+    if kind == "deg":
+        return 1.0, u.deg
+    native = {
+        "distance": sim_unit(sim, "distance"),
+        "radius": sim_unit(sim, "distance"),
+        "mass": sim_unit(sim, "mass"),
+        "density": sim_unit(sim, "mass") / sim_unit(sim, "distance") ** 3,
+    }.get(kind)
+    if native is None:
+        if name in units:
+            raise ValueError(f"The unit of {name!r} is not known, so it cannot be plotted in {units[name]}")
+        return 1.0, None
+    unit = u.Unit(units[name]) if name in units else {"radius": u.km, "density": u.g / u.cm**3}.get(kind, native)
+    return float(native.to(unit)), unit
 
 
 def _axes(ax: Any = None, figsize: tuple[float, float] = (6.4, 4.8)) -> Any:
@@ -195,7 +230,10 @@ def sim_unit(sim: Any, kind: str) -> Any:
 
 def _unit_label(unit: Any) -> str:
     text = unit.to_string()
-    return {"AU": "AU", "yr": "yr", "M_sun": r"$M_\odot$", "solMass": r"$M_\odot$", "deg": "deg"}.get(text, text)
+    named = {"AU": "AU", "yr": "yr", "M_sun": r"$M_\odot$", "solMass": r"$M_\odot$", "deg": "deg"}
+    if text in named:
+        return named[text]
+    return unit.to_string("latex_inline") if len(getattr(unit, "bases", ())) > 1 else text
 
 
 def _factor(sim: Any, kind: str, unit: Any) -> tuple[float, Any]:
@@ -371,6 +409,7 @@ def element_scatter(
     legend: bool = True,
     time_unit: Any = None,
     interval: float = 80.0,
+    units: dict[str, Any] | None = None,
     ax: Any = None,
 ) -> Any:
     """
@@ -391,8 +430,7 @@ def element_scatter(
     x, y : str, default "a" and "e"
         What to plot: an element (``a``, ``e``, ``inc``, ``capom``, ``omega``, ``capm``, or the pericenter and apocenter
         distances ``q`` and ``Q``), or a per-body column of the frames that holds one number per body, such as
-        ``mass`` or ``radius``. Distances and masses are in the simulation's units, densities in g/cm³, angles
-        in degrees.
+        ``mass`` or ``radius``. Values are converted to the units they are plotted in (see ``units``).
     color_by : str, default "origin_type"
         What sets the color of a body: ``origin_type``, an element, or a per-body column of the frames, as for ``x``
         and ``y``.
@@ -423,6 +461,10 @@ def element_scatter(
         The unit of the time in an animation's title. Defaults to the simulation's.
     interval : float, default 80
         The time between frames of an animation, in milliseconds.
+    units : dict, optional
+        The astropy unit to plot a quantity in, keyed by its name, as in ``{"a": "km", "radius_ps": "m"}``, whatever the
+        units of the simulation. By default radii (``radius``, and columns such as ``radius_ps``) are in km and
+        densities in g/cm³, while distances and masses are in the simulation's units and angles in degrees.
     ax : matplotlib.axes.Axes, optional
         The Axes to draw into.
 
@@ -430,6 +472,7 @@ def element_scatter(
     -------
     matplotlib.axes.Axes or matplotlib.animation.FuncAnimation
     """
+    units = dict(units or {})
     columns = _scalar_columns(sim)
     for name in (x, y):
         if name not in _ELEMENT_LABELS and name not in columns:
@@ -444,10 +487,11 @@ def element_scatter(
     extra = [name for name in dict.fromkeys((x, y, color_by)) if name in columns]
     data = _frame_elements(sim, [0, *index], extra)
     first, data = data[0], data[1:]
-    if "density" in extra:  # shown in g/cm^3, not in the simulation's mass per distance cubed
-        to_cgs = sim.MU2KG / sim.DU2M**3 * 1e-3
-        for d in (first, *data):
-            d["density"] = d["density"] * to_cgs
+    plot_units = {name: _plot_unit(sim, name, units) for name in dict.fromkeys((x, y, color_by)) if name != "origin_type"}
+    for name, (factor, _) in plot_units.items():
+        if factor != 1.0:
+            for d in (first, *data):
+                d[name] = d[name] * factor
     shown = np.ones(len(first["mass"]), dtype=bool)
     for name, lim in ((x, xlim), (y, ylim)):
         if lim is not None:
@@ -458,14 +502,11 @@ def element_scatter(
     values = np.concatenate([d[color_by] for d in data])
     categorical = color_by == "origin_type" or colors is not None or not np.issubdtype(values.dtype, np.number)
     ax = _axes(ax, figsize=(8.0, 4.5))
-    distance = _unit_label(sim_unit(sim, "distance"))
-    mass = _unit_label(sim_unit(sim, "mass"))
 
     def label(name):
-        kind = _ELEMENT_KINDS.get(name, _COLUMN_KINDS.get(name, ""))
-        unit = {"distance": distance, "mass": mass, "density": "g/cm$^3$", "deg": "deg"}.get(kind, "")
+        unit = plot_units[name][1]
         text = _ELEMENT_LABELS.get(name, _COLUMN_LABELS.get(name, name))
-        return text + (f" ({unit})" if unit else "")
+        return text + (f" ({_unit_label(unit)})" if unit is not None else "")
 
     palette: dict[Any, Any] = {}
     if categorical:
