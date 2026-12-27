@@ -84,7 +84,7 @@ swiftest/_version.py
 !src/arrow_io/vendor/*.txt
 !src/user/
 !src/dust/
-src/globals/globals_module.f90
+!src/globals/*.f90.in
 !environments/
 !environments/*.yml
 !buildscripts/

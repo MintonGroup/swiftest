@@ -73,6 +73,16 @@ of file, or a file in a new folder, add a ``!`` pattern for it (and, for a folde
 tracked before you commit.
 
 
+Generated files stay out of the source tree
+===========================================
+
+Every file under ``src/`` is a source you can edit. A file that the build generates from a template is written into
+the build directory, never next to its template, and is not committed. The template ends in ``.in``: for example,
+``src/globals/build_info_module.f90.in`` holds the version number, which CMake fills in at build time. Edit the
+template, not the generated copy. Keep templates to what only the build knows: ordinary constants belong in
+``src/globals/globals_module.f90``.
+
+
 Recording changes for the changelog
 ===================================
 

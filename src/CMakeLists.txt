@@ -7,10 +7,11 @@
 # You should have received a copy of the GNU General Public License along with Swiftest. 
 # If not, see: https://www.gnu.org/licenses. 
 
-# Communicate version number and other CMake build variables to the source code
-set(GLOBAL_MODULE_IN ${SRC}/globals/globals_module.f90.in)
-set(GLOBAL_MODULE_OUT ${SRC}/globals/globals_module.f90)
-CONFIGURE_FILE(${GLOBAL_MODULE_IN} ${GLOBAL_MODULE_OUT})
+# Communicate the version number and other build values to the source code. The template is the only file to edit: the
+# module is generated into the build directory, so no generated file sits in src/ next to the sources.
+set(BUILD_INFO_MODULE_IN ${SRC}/globals/build_info_module.f90.in)
+set(BUILD_INFO_MODULE_OUT ${CMAKE_CURRENT_BINARY_DIR}/generated/build_info_module.f90)
+CONFIGURE_FILE(${BUILD_INFO_MODULE_IN} ${BUILD_INFO_MODULE_OUT})
 
 # Add the source files
 SET(STRICT_MATH_FILES
@@ -80,6 +81,7 @@ SET(STRICT_MATH_FILES
 )
 
 SET(FAST_MATH_FILES
+            ${BUILD_INFO_MODULE_OUT}
             ${SRC}/globals/globals_module.f90
             ${SRC}/base/base_module.f90
             ${SRC}/misc/io_progress_bar_module.f90
