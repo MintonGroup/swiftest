@@ -181,6 +181,14 @@ def test_spiceypy_is_optional(monkeypatch):
     with pytest.raises(ImportError, match=r"swiftest\[spice\]"):
         spice._spiceypy()
 
+    # Asking for a SPICE source without spiceypy says so before any kernel is looked up or downloaded.
+    monkeypatch.setattr(spice, "kernel_path", lambda kernel: pytest.fail("looked up a kernel without spiceypy"))
+    sim = swiftest.Simulation(read_param=False, verbose=False)
+    with pytest.raises(ImportError, match="needs spiceypy"):
+        sim.add_solar_system_body("Earth", source="spice", kernels=["de440s.bsp"])
+    with pytest.raises(ImportError, match="needs spiceypy"):
+        swiftest.init_cond.get_solar_system_body("Earth", source="spice", kernels=["de440s.bsp"])
+
 
 # -- states and orientations -------------------------------------------------------------------------------------------
 

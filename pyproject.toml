@@ -144,7 +144,6 @@ test-requires = [
     "pytest-rerunfailures",
     "astroquery",
     "requests",
-    "spiceypy",
     "matplotlib",
 ]
 # Many tests fetch ephemerides from JPL/Horizons. Swiftest retries transient Horizons errors itself; if a network error
@@ -152,9 +151,12 @@ test-requires = [
 test-environment = { OMP_NUM_THREADS = "1", PYTEST_ADDOPTS = "--reruns 2 --reruns-delay 15 --only-rerun ConnectionError --only-rerun Timeout --only-rerun HTTPError" }
 
 # Full test suite, in parallel. Individual tests peak at up to ~3 GB of memory, so cap the workers at 4 on the 16 GB Linux
-# runners and use 2 on the 7 GB macOS runners.
+# runners and use 2 on the 7 GB macOS runners. spiceypy is needed only by the full suite, and it has no free-threaded
+# wheels, so it is added here rather than for every build.
 [[tool.cibuildwheel.overrides]]
 select = "cp313-*"
+inherit.test-requires = "append"
+test-requires = ["spiceypy"]
 test-command = "pytest -v -n auto --maxprocesses 4 --dist worksteal {package}/tests"
 
 [[tool.cibuildwheel.overrides]]
