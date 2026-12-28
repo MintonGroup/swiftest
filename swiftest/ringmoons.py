@@ -25,22 +25,7 @@ from __future__ import annotations
 import warnings
 from typing import Any
 
-from . import units
 from .extensions import Extension
-
-#: The settings of set_parameter, with their parameter keys and units in the simulation
-SETTINGS: dict[str, tuple[str, str | None]] = {
-    "conversions": ("RINGMOONS_CONVERSIONS", None),
-    "nbins": ("RINGMOONS_NBINS", None),
-    "r_inner": ("RINGMOONS_R_INNER", "DU"),
-    "r_outer": ("RINGMOONS_R_OUTER", "DU"),
-    "particle_radius": ("RINGMOONS_PARTICLE_RADIUS", "DU"),
-    "particle_density": ("RINGMOONS_PARTICLE_DENSITY", "MU / DU**3"),
-    "albedo": ("RINGMOONS_ALBEDO", "1"),
-    "emissivity": ("RINGMOONS_EMISSIVITY", "1"),
-    "rot_k": ("RINGMOONS_ROT_K", "1"),
-    "gamma": ("RINGMOONS_GAMMA", "MU / TU**(5/2)"),
-}
 
 #: The settings that shape the grid and the particles: the ring must be built again when they change
 GRID_SETTINGS = ("nbins", "r_inner", "r_outer", "particle_radius", "particle_density")
@@ -124,8 +109,6 @@ class RingmoonsExtension(Extension):
         dict
             The parameters that were set.
         """
-        if kwargs:
-            raise TypeError(f"Unknown Ringmoons setting(s): {', '.join(kwargs)}. Known: {', '.join(SETTINGS)}")
         given = {
             "conversions": conversions,
             "nbins": nbins,
@@ -137,24 +120,18 @@ class RingmoonsExtension(Extension):
             "emissivity": emissivity,
             "rot_k": rot_k,
             "gamma": gamma,
+            **kwargs,
         }
         given = {k: v for k, v in given.items() if v is not None}
-        system = self.sim._unit_system()
-        out: dict[str, Any] = {}
-        for name, value in given.items():
-            key, expression = SETTINGS[name]
-            if name == "conversions":
-                value = bool(value)
-            elif name == "nbins":
-                value = int(value)
-                if value < 1:
-                    raise ValueError("nbins must be at least 1")
-            else:
-                value = float(units.from_quantity(value, expression or "1", system, name))
-                if value < 0.0 or (value == 0.0 and name in GRID_SETTINGS):
-                    raise ValueError(f"{name} must be positive")
-            self.sim.param[key] = value
-            out[key] = value
+        out = self.convert_settings(given)
+        known = self.settings()
+        for name in given:
+            value = out[known[name].key]
+            if name == "nbins" and value < 1:
+                raise ValueError("nbins must be at least 1")
+            if known[name].type == "float" and (value < 0.0 or (value == 0.0 and name in GRID_SETTINGS)):
+                raise ValueError(f"{name} must be positive")
+        self.sim.param.update(out)
         changed = self._ring_mismatches() if any(k in given for k in GRID_SETTINGS) else []
         if changed:
             warnings.warn(
@@ -162,10 +139,7 @@ class RingmoonsExtension(Extension):
                 "stop because the ring does not match the settings",
                 stacklevel=2,
             )
-        verbose = self.sim.verbose if verbose is None else verbose
-        if verbose and out:
-            for key, value in out.items():
-                print(f"{key:<32} {value}")
+        self._print_settings(out, verbose)
         return out
 
     def _ring_mismatches(self) -> list[str]:
@@ -184,19 +158,9 @@ class RingmoonsExtension(Extension):
             "particle_density": float(np.asarray(ring["m_p"]).ravel()[0]) / (4.0 / 3.0 * np.pi * r_p**3),
         }
         param = self.sim.param
+        keys = {name: p.key for name, p in self.settings().items()}
         return [
             name
             for name in GRID_SETTINGS
-            if SETTINGS[name][0] in param and not np.isclose(param[SETTINGS[name][0]], built[name], rtol=1e-6, atol=0.0)
+            if keys[name] in param and not np.isclose(param[keys[name]], built[name], rtol=1e-6, atol=0.0)
         ]
-
-    def get_parameter(self, *names: str, **kwargs: Any) -> dict[str, Any]:
-        """
-        The Ringmoons settings named (by their names in :meth:`set_parameter`), or all that are set, keyed by parameter
-        name as :meth:`swiftest.Simulation.get_parameter` keys them (``{"RINGMOONS_NBINS": 500}``).
-        """
-        unknown = [n for n in names if n not in SETTINGS]
-        if unknown:
-            raise ValueError(f"Unknown Ringmoons setting(s): {', '.join(unknown)}. Known: {', '.join(SETTINGS)}")
-        keys = [SETTINGS[n][0] for n in names or SETTINGS]
-        return {key: self.sim.param[key] for key in keys if key in self.sim.param}

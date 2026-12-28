@@ -687,30 +687,34 @@ parameters:
     argument: null
     type: float
     default: null
+    units: DU
     section: ringmoons
     integrators: [symba, ias15]
-    description: Inner edge of the ring grid at the start of the run (DU); add_ring sets 0.99 times the central body's radius if it is not given; set with sim.ringmoons.set_parameter
+    description: Inner edge of the ring grid at the start of the run; add_ring sets 0.99 times the central body's radius if it is not given; set with sim.ringmoons.set_parameter
   - key: RINGMOONS_R_OUTER
     argument: null
     type: float
     default: null
+    units: DU
     section: ringmoons
     integrators: [symba, ias15]
-    description: Outer edge of the ring grid at the start of the run (DU); add_ring sets 1.2 times the fluid Roche limit if it is not given; set with sim.ringmoons.set_parameter
+    description: Outer edge of the ring grid at the start of the run; add_ring sets 1.2 times the fluid Roche limit if it is not given; set with sim.ringmoons.set_parameter
   - key: RINGMOONS_PARTICLE_RADIUS
     argument: null
     type: float
     default: null
+    units: DU
     section: ringmoons
     integrators: [symba, ias15]
-    description: Radius of the ring particles (DU); set with sim.ringmoons.set_parameter
+    description: Radius of the ring particles; set with sim.ringmoons.set_parameter
   - key: RINGMOONS_PARTICLE_DENSITY
     argument: null
     type: float
     default: null
+    units: MU / DU**3
     section: ringmoons
     integrators: [symba, ias15]
-    description: Bulk density of the ring particles (MU / DU^3); set with sim.ringmoons.set_parameter
+    description: Bulk density of the ring particles; set with sim.ringmoons.set_parameter
   - key: RINGMOONS_ALBEDO
     argument: null
     type: float
@@ -736,9 +740,10 @@ parameters:
     argument: null
     type: float
     default: null
+    units: MU / TU**(5/2)
     section: ringmoons
     integrators: [symba, ias15]
-    description: Thermal inertia of the ring particles, for the Yarkovsky-Schach torque (system units); set with sim.ringmoons.set_parameter
+    description: Thermal inertia of the ring particles, for the Yarkovsky-Schach torque (without the kelvin); set with sim.ringmoons.set_parameter
   - key: RING_FILE
     argument: null
     type: str

@@ -72,22 +72,44 @@ _COLLISION_MODELS = ("MERGE", "BOUNCE", "FRAGGLE")
 _COLLISION_GEOMETRIES = ("SPHERE", "ELLIPSOID", "SHAPE")
 
 
-def _parse_ephemeris_date(value: str) -> str:
+def _parse_ephemeris_date(value: Any) -> str:
     """
-    The ISO date (YYYY-MM-DD) for "MBCL", "TODAY", or a date in that format; ``ValueError`` for anything else.
+    The epoch of the ephemerides as an ISO string in TDB: ``YYYY-MM-DD`` for a date (at 00:00 TDB, as JPL Horizons takes
+    it), or ``YYYY-MM-DDTHH:MM:SS.ffffff`` with a time of day. ``value`` is "MBCL", "TODAY", a date, a date and time
+    (``YYYY-MM-DD HH:MM[:SS[.fff]]``, with a space or a "T", in TDB), or an astropy ``Time`` in any time scale.
+    ``ValueError`` for anything else.
     """
-    if not isinstance(value, str):
-        raise TypeError("ephemeris_date must be a string")
-    if value.strip().upper() == "MBCL":
+    from astropy.time import Time
+
+    if isinstance(value, Time):
+        if not value.isscalar:
+            raise ValueError("ephemeris_date must be a single epoch, not an array of times")
+        tdb = value.tdb
+    elif not isinstance(value, str):
+        raise TypeError("ephemeris_date must be a string or an astropy Time")
+    elif value.strip().upper() == "MBCL":
         return constants.MINTON_BCL
-    if value.strip().upper() == "TODAY":
+    elif value.strip().upper() == "TODAY":
         return datetime.date.today().isoformat()
-    try:
-        return datetime.date.fromisoformat(value.strip()).isoformat()
-    except ValueError:
-        raise ValueError(
-            f"{value!r} is not a valid ephemeris date. Valid options are 'MBCL', 'TODAY', or a date 'YYYY-MM-DD'"
-        ) from None
+    else:
+        text = value.strip()
+        try:
+            return datetime.date.fromisoformat(text).isoformat()
+        except ValueError:
+            pass
+        invalid = ValueError(
+            f"{value!r} is not a valid ephemeris date. Valid options are 'MBCL', 'TODAY', a date 'YYYY-MM-DD', a date and "
+            "time 'YYYY-MM-DDTHH:MM:SS' (TDB), or an astropy Time"
+        )
+        if len(text) <= 10:
+            raise invalid
+        try:
+            tdb = Time(text.replace(" ", "T", 1), format="isot", scale="tdb")
+        except ValueError:
+            raise invalid from None
+    tdb.precision = 6
+    iso = tdb.isot
+    return iso[:10] if iso.endswith("T00:00:00.000000") else iso
 
 
 def _as_list(value: Any) -> list:
@@ -1244,7 +1266,7 @@ class Simulation:
         interpolation: Literal["hermite", "linear"] = "hermite",
         tstep_out: float | None = None,
         simdir: str = "external_perturbers",
-        date: str | None = None,
+        date: Any = None,
         direct: str | Sequence[str] | None = None,
         **kwargs: Any,
     ) -> Simulation:
@@ -1263,8 +1285,8 @@ class Simulation:
         immediately preceding level. Each level passes its direct perturbers inward. Run the innermost simulation once.
 
         The host is added to the child at the barycenter of this system, with its total mass. Its body-center state is
-        taken from JPL Horizons (``host_name``, by default the name of this simulation's central body) unless
-        ``host_rh`` and ``host_vh`` are given. Both simulations must use the same coordinate axes (both ecliptic when the
+        taken from JPL Horizons, or the ``source`` passed to :meth:`add_solar_system_body` (``host_name``, by default the
+        name of this simulation's central body), unless ``host_rh`` and ``host_vh`` are given. Both simulations must use the same coordinate axes (both ecliptic when the
         states come from Horizons, so this simulation must not be aligned to its central body's rotation).
 
         Parameters
@@ -1289,8 +1311,8 @@ class Simulation:
             steps of the child.
         simdir : str, default "external_perturbers"
             Directory of the child, inside this simulation's directory.
-        date : str, optional
-            Ephemeris date for the Horizons queries. Defaults to this simulation's ephemeris date.
+        date : str or astropy.time.Time, optional
+            Epoch of the ephemerides (see :meth:`add_solar_system_body`). Defaults to this simulation's ephemeris date.
         direct : str or list of str, optional
             Names of the child's bodies that act on this system directly. The child integrates all its bodies, so the
             others still move the host (and with it this system), but they exert no tidal field here and turn no spins.
@@ -4283,21 +4305,26 @@ class Simulation:
         self,
         name: str | list[str] | None = None,
         ephemeris_id: str | int | list[str | int] | None = None,
-        date: str | None = None,
+        date: Any = None,
         align_to_central_body_rotation: bool = False,
         *,
         include_moons: bool = True,
         gravity_model: Literal["j2j4", "shtools"] = "j2j4",
         horizons_physical_fallback: bool | None = None,
+        source: Literal["horizons", "spice"] = "horizons",
+        kernels: str | os.PathLike | Sequence[str | os.PathLike] | None = None,
+        body_frame: str | Mapping[str, str] | None = None,
         **kwargs: Any,
     ) -> None:
         """
-        Add Solar System bodies, with their states and physical properties from Swiftest's catalogue or JPL Horizons.
+        Add Solar System bodies, with their states and physical properties from Swiftest's catalogue, JPL Horizons, or
+        SPICE kernels.
 
         At the default date (MBCL) the bodies in the catalogue need no network: their states are stored with it. Any other
         date, or a body outside the catalogue, gets its state from JPL Horizons, which needs ``swiftest[horizons]``.
-        Physical properties come only from the catalogue; a body outside it is added as a test particle unless its mass
-        is set afterwards.
+        With ``source="spice"`` the states come instead from SPICE kernels, such as a particular JPL Development
+        Ephemeris, which needs ``swiftest[spice]``. Physical properties come only from the catalogue; a body outside it
+        is added as a test particle unless its mass is set afterwards.
 
         Parameters
         ----------
@@ -4309,8 +4336,10 @@ class Simulation:
             With ``name`` omitted, Swiftest uses the resolved target's name.
             For a cataloged planet and its system barycenter, ``include_moons``
             selects the state and GM even when a numeric ID is supplied.
-        date : str, optional
-            Horizons epoch: "MBCL", "TODAY", or YYYY-MM-DD. Defaults to ``ephemeris_date``.
+        date : str or astropy.time.Time, optional
+            Epoch of the ephemerides: "MBCL", "TODAY", a date (YYYY-MM-DD, at 00:00 TDB), a date and time
+            (YYYY-MM-DDTHH:MM:SS, in TDB), or an astropy ``Time`` in any time scale, such as
+            ``Time("2025-01-01", scale="utc")``. Defaults to ``ephemeris_date``.
         align_to_central_body_rotation : bool, default False
             Align the Cartesian coordinates to the central body's spin pole when
             rotation is enabled.
@@ -4325,6 +4354,19 @@ class Simulation:
             Store catalog zonals as J2 R² and J4 R⁴ or as equivalent normalized spherical harmonics.
         horizons_physical_fallback : bool, optional
             Retired and ignored, with a warning: physical properties come only from the catalogue.
+        source : {"horizons", "spice"}, default "horizons"
+            Where the states come from. "horizons" uses the catalogue at its epoch (MBCL) and JPL Horizons otherwise,
+            in the current JPL Development Ephemeris that Horizons serves. "spice" reads them from ``kernels``, where a
+            body is found by its catalogue NAIF ID, or else by its name or ``ephemeris_id`` as SPICE knows it.
+        kernels : str, path-like, or sequence of them, optional
+            The SPICE kernels for ``source="spice"``. Each is a local path, a URL, or the bare file name of one of
+            NAIF's generic kernels (such as ``"de421.bsp"``), downloaded once into astropy's cache (see
+            :func:`swiftest.spice.kernel_path`).
+        body_frame : str or dict of str, optional
+            With ``source="spice"``, the SPICE frame fixed to a body, from which its attitude and instantaneous spin
+            are taken (librations included): one frame name when one body is added, or a mapping from body names to
+            frames, such as ``{"Moon": "MOON_PA"}``. Bodies not in the mapping keep the catalogue's mean spin and no
+            attitude. The kernels must include the frame's definition and orientation data.
         **kwargs : Any
             Additional keyword arguments to pass to the query method (i.e. astroquery.Horizons)
 
@@ -4341,7 +4383,9 @@ class Simulation:
             added primary or moon, or if body-center initialization requires an
             individual GM and ephemeris that the catalog does not provide.
             Bodies that are already present or not found are skipped with a
-            warning.
+            warning. Also if ``kernels`` or ``body_frame`` are given without
+            ``source="spice"``, or ``body_frame`` with
+            ``align_to_central_body_rotation``.
 
         Notes
         -----
@@ -4375,6 +4419,16 @@ class Simulation:
 
         date = self.ephemeris_date if date is None else _parse_ephemeris_date(date)
 
+        if source != "spice" and (kernels is not None or body_frame is not None):
+            raise ValueError("kernels and body_frame are for source='spice'")
+        if body_frame is not None and align_to_central_body_rotation:
+            raise ValueError("body_frame gives attitudes in ecliptic axes; it cannot be combined with align_to_central_body_rotation")
+        if isinstance(body_frame, str):
+            if len(name) != 1:
+                raise ValueError("Give body_frame as a mapping from body names to SPICE frames when adding several bodies")
+            body_frame = {str(name[0] if name[0] is not None else ephemeris_id[0]): body_frame}
+        frames: Mapping[str, str] = body_frame or {}
+
         # Sun is the default central body
         cbname = _central_body_name(self.init_cond) or "Sun"
 
@@ -4401,19 +4455,27 @@ class Simulation:
                 verbose=verbose,
                 gravity_model=gravity_model,
                 include_moons=use_system,
+                source=source,
+                kernels=kernels,
+                body_frame=frames.get(str(label if label is not None else target)),
                 **kwargs,
             )
 
         body_list = []
-        for n, target in requested:
-            body = fetch(n, target, include_moons)
-            if body is None:
-                _warn.warn(f"{n if n is not None else target} was not found in the ephemerides and is not added")
-                continue
-            if "name" in self.init_cond and body["name"] in self.init_cond.name.values:
-                _warn.warn(f"A body named {body['name']} is already in the simulation and is not added again")
-                continue
-            body_list.append(body)
+        with contextlib.ExitStack() as stack:
+            if source == "spice":
+                from . import spice
+
+                stack.enter_context(spice.loaded(kernels))  # once for all the bodies
+            for n, target in requested:
+                body = fetch(n, target, include_moons)
+                if body is None:
+                    _warn.warn(f"{n if n is not None else target} was not found in the ephemerides and is not added")
+                    continue
+                if "name" in self.init_cond and body["name"] in self.init_cond.name.values:
+                    _warn.warn(f"A body named {body['name']} is already in the simulation and is not added again")
+                    continue
+                body_list.append(body)
 
         if not body_list:
             _warn.warn("No solar system bodies were added")
@@ -4469,9 +4531,11 @@ class Simulation:
         if "c_lm" in vec2xr_kwargs:
             missing = np.full_like(vec2xr_kwargs["c_lm"][0], np.nan)
             vec2xr_kwargs["c_lm"] = np.stack([body.get("c_lm", missing) for body in body_list])
+        if "attitude" in vec2xr_kwargs:  # given only for bodies with a body_frame
+            vec2xr_kwargs["attitude"] = [body.get("attitude", np.full(4, np.nan)) for body in body_list]
 
         scalar_floats = ["Gmass", "mass", "radius", "rhill", "j2rp2", "j4rp4", "luminosity"]
-        vector_floats = ["rh", "vh", "Ip", "rot"]
+        vector_floats = ["rh", "vh", "Ip", "rot", "attitude"]
 
         si = units.UnitSystem(1.0, 1.0, 1.0)
         sim_units = units.UnitSystem(self.MU2KG, self.DU2M, self.TU2S)
@@ -6739,8 +6803,11 @@ class Simulation:
         if "Gmass" in dsnew and arguments["Gmass"] is None and arguments["mass"] is None:
             dsmod["Gmass"] = dsnew["Gmass"]
             dsmod["mass"] = dsnew["mass"]
-        if set_spin and "rot" in dsnew:
-            dsmod["rot"] = dsnew["rot"]
+        # _vec2xr gives a massive body a default spin, moments and rotational phase when rotation is on: keep the
+        # body's own where they were not given (a change of mass alone would otherwise stop its spin)
+        for var in ("rot", "Ip", "rotphase"):
+            if arguments.get(var) is None and var in dsmod and var in dsnew:
+                dsmod = dsmod.drop_vars(var)
         if "c_lm" in dsmod and "c_lm" in dsnew:
             coords = {dim: np.union1d(dsnew[dim], dsmod[dim]) for dim in ("l", "m")}
             dsnew = dsnew.reindex(coords)
@@ -9378,15 +9445,15 @@ class Simulation:
     @property
     def ephemeris_date(self) -> str:
         """
-        ISO-formatted date sto use when obtaining the ephemerides in the format YYYY-MM-DD.
+        The epoch of the ephemerides in TDB: an ISO date (YYYY-MM-DD) or date and time (YYYY-MM-DDTHH:MM:SS.ffffff).
         """
         return self._ephemeris_date
 
     @ephemeris_date.setter
-    def ephemeris_date(self, value: str) -> None:
+    def ephemeris_date(self, value: Any) -> None:
         """
-        Sets the date to use when obtaining the ephemerides: "MBCL", "TODAY", or a date in the format YYYY-MM-DD.
-        Raises ``ValueError`` for anything else.
+        Sets the epoch of the ephemerides: "MBCL", "TODAY", a date (YYYY-MM-DD), a date and time (YYYY-MM-DDTHH:MM:SS,
+        in TDB), or an astropy ``Time``. Raises ``ValueError`` for anything else.
         """
         self._ephemeris_date = _parse_ephemeris_date(value)
 

@@ -77,7 +77,9 @@ def test_one_argument_per_key() -> None:
 
 def test_python_tables_come_from_the_schema() -> None:
     schema = _params.schema()
-    assert dict(units.PARAM_UNITS) == schema.units()
+    # The core's parameter units are the schema's; the extensions add theirs (their keys carry their prefixes)
+    core = {key: expression for key, expression in units.PARAM_UNITS.items() if key in schema.by_key}
+    assert core == schema.units()
     assert set(io.bool_param) == {p.key for p in schema.parameters if p.type == "bool"}
     assert set(io.upper_str_param) == {p.key for p in schema.parameters if p.type == "choice"}
     assert "COEFFICIENT_OF_RESTITUTION" in io.newfeaturelist and "TSTOP" not in io.newfeaturelist

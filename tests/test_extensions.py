@@ -153,3 +153,139 @@ def test_pl_state_columns(dummy, tmp_path):
 
 def test_output_streams_are_listed_once(dummy):
     assert extensions.output_streams().count("dummy_state.arrows") == 1
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# Units: an extension's settings and body columns go into the one set of unit tables (swiftest.units)
+# ---------------------------------------------------------------------------------------------------------------------
+
+UNITFUL = "unitful"
+
+
+class UnitfulExtension(Extension):
+    """
+    An extension whose settings are declared in Python (not in parameters.yaml), with units, and handled by the base
+    class's set_parameter, get_parameter and load_parameters.
+    """
+
+    integrators = ("symba",)
+    parameters = (
+        extensions.setting("rmax", "float", "Outer edge of the domain", units="DU"),
+        extensions.setting("density", "float", "Bulk density of the members", units="MU / DU**3"),
+        extensions.setting("gmref", "float", "Reference G*mass", units="DU**3 / TU**2"),
+        extensions.setting("nbins", "int", "Number of bins"),
+        extensions.setting("enabled", "bool", "A switch"),
+        extensions.setting("mode", "choice", "A choice", choices=("FAST", "SLOW")),
+    )
+    pl_state_columns = {"unitful_radius": "DU", "unitful_count": None}
+
+
+@pytest.fixture
+def unitful():
+    Extension.register(UNITFUL)(UnitfulExtension)
+    try:
+        yield UnitfulExtension
+    finally:
+        Extension.unregister(UNITFUL)
+
+
+def test_extension_settings_take_quantities(unitful, tmp_path):
+    import astropy.units as u
+
+    sim = _sim(tmp_path, integrator="symba", extensions=[UNITFUL])  # AU, MSun, y
+    out = sim.unitful.set_parameter(rmax=1.5e8 * u.km, density=2 * u.g / u.cm**3, gmref=1e-9 * u.Msun, nbins="12",
+                                    enabled="T", mode="slow")  # fmt: skip
+    assert out["UNITFUL_RMAX"] == pytest.approx(1.5e11 / swiftest.AU2M, rel=1e-12)
+    assert out["UNITFUL_DENSITY"] == pytest.approx(2000.0 * swiftest.AU2M**3 / swiftest.MSun, rel=1e-12)
+    # A mass stands for its G*mass
+    assert out["UNITFUL_GMREF"] == pytest.approx(1e-9 * sim.GU, rel=1e-12)
+    assert (out["UNITFUL_NBINS"], out["UNITFUL_ENABLED"], out["UNITFUL_MODE"]) == (12, True, "SLOW")
+    assert sim.unitful.get_parameter("nbins", "mode") == {"UNITFUL_NBINS": 12, "UNITFUL_MODE": "SLOW"}
+    with pytest.raises(ValueError, match="rmax is given in s"):
+        sim.unitful.set_parameter(rmax=3 * u.s)
+    with pytest.raises(ValueError, match="mode must be one of"):
+        sim.unitful.set_parameter(mode="medium")
+    with pytest.raises(TypeError, match="Unknown unitful setting"):
+        sim.unitful.set_parameter(rmin=1.0)
+
+
+def test_extension_settings_follow_the_unit_system(unitful, tmp_path):
+    import astropy.units as u
+
+    sim = _sim(tmp_path, integrator="symba", extensions=[UNITFUL, "ringmoons"])
+    sim.unitful.set_parameter(rmax=2.0, density=1e6)
+    sim.ringmoons.set_parameter(r_outer=3.0, particle_radius=1e-9)
+    sim.set_unit_system(MU="kg", DU="km", TU="d")
+    assert sim.param["UNITFUL_RMAX"] == pytest.approx(2.0 * swiftest.AU2M / 1000.0, rel=1e-12)
+    assert sim.param["UNITFUL_DENSITY"] == pytest.approx(1e6 * swiftest.MSun / (swiftest.AU2M / 1000.0) ** 3, rel=1e-12)
+    assert sim.param["RINGMOONS_R_OUTER"] == pytest.approx(3.0 * swiftest.AU2M / 1000.0, rel=1e-12)
+    assert sim.param["RINGMOONS_PARTICLE_RADIUS"] == pytest.approx(1e-9 * swiftest.AU2M / 1000.0, rel=1e-12)
+    assert (1.0 * u.km).value == 1.0
+
+
+def test_extension_settings_are_typed_when_read(unitful, tmp_path):
+    sim = _sim(tmp_path, integrator="symba", extensions=[UNITFUL])
+    sim.unitful.set_parameter(rmax=2.0, nbins=7, enabled=False, mode="FAST")
+    _add_bodies(sim)
+    sim.save(verbose=False)
+    sim2 = _sim(tmp_path, read_param=True)
+    assert sim2.unitful.get_parameter() == {"UNITFUL_RMAX": 2.0, "UNITFUL_NBINS": 7, "UNITFUL_ENABLED": False, "UNITFUL_MODE": "FAST"}
+
+
+def test_extension_columns_carry_units(unitful, tmp_path):
+    sim = _sim(tmp_path, integrator="symba", extensions=[UNITFUL])
+    _add_bodies(sim)
+    ds = sim.init_cond.copy()
+    ds["unitful_radius"] = xr.full_like(ds["radius"], 1.0)
+    ds["unitful_count"] = xr.full_like(ds["radius"], 5.0)
+    old = swiftest.units.UnitSystem(sim.MU2KG, sim.DU2M, sim.TU2S)
+    new = swiftest.units.UnitSystem(sim.MU2KG, 1000.0, sim.TU2S)
+    km = swiftest.units.convert_dataset(ds, old, new)
+    np.testing.assert_allclose(km["unitful_radius"].values, swiftest.AU2M / 1000.0)
+    np.testing.assert_array_equal(km["unitful_count"].values, 5.0)
+    swiftest.units.annotate(ds, old, ("MSun", "AU", "y"))
+    assert ds["unitful_radius"].attrs["units"] == "AU"
+    assert swiftest.units.BODY_ARGUMENT_UNITS["unitful_radius"] == "DU"
+
+
+def test_mass_for_a_gmass(tmp_path):
+    import astropy.units as u
+
+    sim = _sim(tmp_path, integrator="symba")
+    sim.set_parameter(gmtiny=1e-9 * u.Msun, minimum_fragment_gmass=3e-10 * u.Msun)
+    assert sim.param["GMTINY"] == pytest.approx(1e-9 * sim.GU, rel=1e-12)
+    assert sim.param["MIN_GMFRAG"] == pytest.approx(3e-10 * sim.GU, rel=1e-12)
+
+
+def test_unit_registration_guards():
+    from swiftest import units
+
+    with pytest.raises(ValueError, match="already in"):
+        units.register_units(data={"radius": "MU"}, owner="A test")
+    with pytest.raises(ValueError, match="not an expression"):
+        units.register_units(parameters={"X_Y": "furlongs"}, owner="A test")
+    with pytest.raises(ValueError, match="both with units and without"):
+        units.register_units(dimensionless=["radius"], owner="A test")
+
+    class Repeats(Extension):
+        parameters = (extensions.setting("count", "int", "A count"), extensions.setting("count", "int", "The same count"))
+
+    with pytest.raises(ValueError, match="declares a setting twice"):
+        Extension.register("repeats")(Repeats)
+
+    class Switch(Extension):
+        parameters = (extensions.setting("on", "bool", "A switch"),)
+
+    with pytest.raises(ValueError, match="read as a boolean"):
+        Extension.register("switch")(Switch)
+
+    # A setting in parameters.yaml is not declared again in Python
+    class Twice(Extension):
+        parameters = (extensions.setting("nbins", "int", "Number of radial bins"),)
+
+    held = Extension._registry.pop("ringmoons")
+    try:
+        with pytest.raises(ValueError, match="already has"):
+            Extension.register("ringmoons")(Twice)
+    finally:
+        Extension._registry["ringmoons"] = held

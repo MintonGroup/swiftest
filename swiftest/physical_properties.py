@@ -32,6 +32,22 @@ _EARTH_OBLIQUITY_J2000_DEG = 23.4393
 _EARTH_ECCENTRICITY_J2000 = 0.01671
 
 
+J2000_JD = 2451545.0
+"""Julian date (TDB) of the J2000.0 epoch, 2000 January 1 12:00 TDB."""
+
+
+def epoch_jd_tdb(epoch: str) -> float:
+    """
+    The TDB Julian date of an ephemeris epoch: an ISO date (``YYYY-MM-DD``, at 00:00) or date and time
+    (``YYYY-MM-DDTHH:MM:SS.ffffff``), in TDB.
+    """
+    if len(epoch) == 10:
+        return date.fromisoformat(epoch).toordinal() + 1721424.5
+    from astropy.time import Time
+
+    return float(Time(epoch, scale="tdb").jd)
+
+
 @dataclass(frozen=True)
 class PhysicalProperties:
     """A catalog entry in SI units, with citations keyed by property.
@@ -75,11 +91,11 @@ class PhysicalProperties:
         return self.gm / float(GC) if self.gm is not None else None
 
     def rotation_vector(self, epoch: str) -> np.ndarray:
-        """Mean spin in deg/s in the J2000 ecliptic frame for an ISO date."""
+        """Mean spin in deg/s in the J2000 ecliptic frame at an epoch (an ISO date, or date and time, in TDB)."""
         period = self.rotation_period
         if period is None or not self.pole_ra or not self.pole_dec:
             return np.zeros(3)
-        centuries = ((date.fromisoformat(epoch) - date(2000, 1, 1)).days - 0.5) / 36525.0
+        centuries = (epoch_jd_tdb(epoch) - J2000_JD) / 36525.0
         ra = np.polynomial.polynomial.polyval(centuries, self.pole_ra)
         dec = np.polynomial.polynomial.polyval(centuries, self.pole_dec)
         if self.nutation_angles:
