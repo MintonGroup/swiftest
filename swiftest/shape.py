@@ -332,7 +332,8 @@ class ShapeModel:
             total += (tz, sp * tx + cp * ty, fy, -cp * fz)
         if angle in (0, 90, 180):
             total[1::2] = 0.0
-        return tuple(float(x) for x in total / (np.pi * nphase))
+        axial, obliquity, transverse, tilt = total / (np.pi * nphase)
+        return float(axial), float(obliquity), float(transverse), float(tilt)
 
     # Ellipsoids
 
