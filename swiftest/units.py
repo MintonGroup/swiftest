@@ -6,6 +6,13 @@ Fortran engine reads). Unit names are parsed with :mod:`astropy.units`, so any a
 define them. Every quantity that carries units declares them as an expression in the simulation's mass, distance and
 time units, ``MU``, ``DU`` and ``TU``, such as ``"DU**3 / TU**2"`` for a G-mass. Angles are stored in degrees and are
 dimensionless here.
+
+The units of every quantity are kept in one set of tables, which the whole package converts through: the run parameters
+(:data:`PARAM_UNITS`), the variables of the datasets (:data:`DATA_UNITS` and :data:`DIMENSIONLESS_DATA`), and the
+arguments of :meth:`~swiftest.Simulation.add_body` (:data:`BODY_ARGUMENT_UNITS`). The core's entries come from the
+parameter schema and the tables below; an extension adds its own with :func:`register_units` (which
+:meth:`swiftest.extensions.Extension.register` calls for it), so that its settings and body columns take astropy
+Quantities, are converted when the unit system changes, and carry their units in the output, as the core's do.
 """
 
 from __future__ import annotations
@@ -13,7 +20,7 @@ from __future__ import annotations
 import ast
 import difflib
 import functools
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
@@ -25,13 +32,16 @@ if TYPE_CHECKING:
     import astropy.units as u
 
 __all__ = [
+    "BODY_ARGUMENT_UNITS",
     "DATA_UNITS",
     "DIMENSIONLESS_DATA",
     "PARAM_UNITS",
     "UnitSystem",
     "convert_dataset",
+    "from_quantity",
     "name_for_factor",
     "parse_unit",
+    "register_units",
 ]
 
 # astropy is imported only when it is needed (a unit outside the table below, a Quantity, or a conversion), so that
@@ -230,8 +240,8 @@ def _exponents(expression: str) -> tuple[float, float, float]:
     return walk(ast.parse(expression, mode="eval").body)
 
 
-# Units of the body variables of a Simulation dataset
-DATA_UNITS: Mapping[str, str] = {
+# Units of the body variables of a Simulation dataset. Extensions add theirs with register_units.
+DATA_UNITS: dict[str, str] = {
     "time": "TU",
     "a": "DU",
     "q": "DU",
@@ -281,8 +291,9 @@ DATA_UNITS: Mapping[str, str] = {
     **dict.fromkeys(["GMescape", "GMbodies", "GM_spin_precession"], "DU**3 / TU**2"),
 }
 
-# Body variables without units: angles (degrees), ratios, counts, identifiers and normalized coefficients
-DIMENSIONLESS_DATA: frozenset[str] = frozenset(
+# Body variables without units: angles (degrees), ratios, counts, identifiers and normalized coefficients. Extensions
+# add theirs with register_units.
+DIMENSIONLESS_DATA: set[str] = set(
     {
         "e",
         "inc",
@@ -319,8 +330,8 @@ DIMENSIONLESS_DATA: frozenset[str] = frozenset(
 )
 
 # Units of the body arguments of add_body and modify_body that an astropy Quantity can be given for. Angles are in
-# degrees, and so is the angle in a rotation rate.
-BODY_ARGUMENT_UNITS: Mapping[str, str] = {
+# degrees, and so is the angle in a rotation rate. Extensions add their body columns with register_units.
+BODY_ARGUMENT_UNITS: dict[str, str] = {
     **{name: expression for name, expression in DATA_UNITS.items() if name not in ("time", "q", "rb", "vb")},
     **dict.fromkeys(["inc", "capom", "omega", "capm", "f", "rotphase", "obliquity", "precession_angle"], "deg"),
     "rot": "deg / TU",
@@ -347,6 +358,7 @@ def from_quantity(value: Any, expression: str, system: UnitSystem, name: str = "
         A Quantity (or a list of them), or a plain value, which is returned as it is.
     expression : str
         The units of the quantity in the simulation, as in :data:`DATA_UNITS` (``"DU / TU"``); ``deg`` marks an angle.
+        Where it is a G*mass (``"DU**3 / TU**2"``), a mass may be given instead and is multiplied by G.
     system : UnitSystem
         The simulation's units.
     name : str
@@ -369,6 +381,9 @@ def from_quantity(value: Any, expression: str, system: UnitSystem, name: str = "
     # but are usually quoted in J m^-2 K^-1 s^-1/2 and J kg^-1 K^-1
     if name in ("gamma", "heat_capacity") and quantity.unit.is_equivalent(target / au.K):
         quantity = quantity * au.K
+    # A mass stands for its G*mass wherever a G*mass is asked for (gmtiny, Gmass): the two cannot be mistaken
+    if (m, length, t) == (0.0, 3.0, -2.0) and quantity.unit.is_equivalent(au.kg):
+        quantity = quantity * (constants.GC * au.m**3 / au.kg / au.s**2)
     try:
         si = quantity.to_value(target)
     except au.UnitConversionError as exc:
@@ -405,9 +420,71 @@ def system_of(ds) -> UnitSystem:
         ) from None
 
 
-# Units of the unit-bearing entries of the parameter dictionary
-# The units of the dimensional parameters, from the parameter schema (swiftest/parameters.yaml)
-PARAM_UNITS: Mapping[str, str] = _params.schema().units()
+# Units of the unit-bearing entries of the parameter dictionary: the dimensional parameters of the parameter schema
+# (swiftest/parameters.yaml), and those of the extensions, which they add with register_units
+PARAM_UNITS: dict[str, str] = _params.schema().units()
+
+
+def _check_expression(expression: str, name: str) -> None:
+    """Raise ValueError if ``expression`` is not a unit expression in MU, DU, TU (and deg) that this module can read."""
+    try:
+        _exponents(expression.replace("deg", "1"))
+    except (SyntaxError, ValueError) as exc:
+        raise ValueError(f"The units {expression!r} of {name} are not an expression in MU, DU and TU") from exc
+
+
+def _add_entries(table: dict[str, str], entries: Mapping[str, str], what: str, owner: str) -> None:
+    for name, expression in entries.items():
+        _check_expression(expression, name)
+        held = table.get(name)
+        if held is not None and held != expression:
+            raise ValueError(f"{owner} declares the {what} {name} in {expression!r}, but it is already in {held!r}")
+    table.update(entries)
+
+
+def register_units(
+    *,
+    parameters: Mapping[str, str] | None = None,
+    data: Mapping[str, str] | None = None,
+    dimensionless: Iterable[str] = (),
+    owner: str = "An extension",
+) -> None:
+    """
+    Add quantities to the unit tables, so that they are converted like the core's: astropy Quantities given for them
+    are converted to the simulation's units, they are converted when the unit system changes, and dataset variables
+    carry their units in the output and are converted by :func:`convert_dataset`.
+
+    :meth:`swiftest.extensions.Extension.register` calls this for an extension's settings and body columns. Registering
+    a quantity again with the same units does nothing.
+
+    Parameters
+    ----------
+    parameters : Mapping[str, str], optional
+        Parameter-file keys and their units (``{"RINGMOONS_R_OUTER": "DU"}``).
+    data : Mapping[str, str], optional
+        Dataset variables, which are also arguments of add_body and modify_body, and their units
+        (``{"radius_ps": "DU"}``).
+    dimensionless : Iterable[str], optional
+        Dataset variables without units.
+    owner : str, optional
+        Who declares them, for the error message.
+
+    Raises
+    ------
+    ValueError
+        If a units expression cannot be read, a quantity is already registered with other units, or a variable is
+        declared both with units and without.
+    """
+    parameters = dict(parameters or {})
+    data = dict(data or {})
+    dimensionless = set(dimensionless)
+    both = sorted((set(data) | set(DATA_UNITS)) & dimensionless) + sorted(set(data) & DIMENSIONLESS_DATA)
+    if both:
+        raise ValueError(f"{owner} declares {', '.join(both)} both with units and without")
+    _add_entries(PARAM_UNITS, parameters, "parameter", owner)
+    _add_entries(DATA_UNITS, data, "variable", owner)
+    BODY_ARGUMENT_UNITS.update(data)
+    DIMENSIONLESS_DATA.update(dimensionless)
 
 
 def convert_dataset(ds, old: UnitSystem, new: UnitSystem):

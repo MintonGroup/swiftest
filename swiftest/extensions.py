@@ -24,20 +24,29 @@ name::
         integrators = ("symba",)
         param_prefix = "MINE"
 
-        def set_parameter(self, **kwargs): ...
-        def get_parameter(self, *names, **kwargs): ...
+        parameters = (
+            setting("rmax", "float", "Outer edge of the domain", units="DU"),
+            setting("nbins", "int", "Number of radial bins"),
+        )
+        pl_state_columns = {"radius_member": "DU", "nmember": None}
 
 after which ``Simulation(integrator="symba", extensions=["mine"])`` or ``sim.add_extension("mine")`` enables it, and
-``sim.mine.set_parameter(...)`` sets its parameters. The name becomes an attribute of the simulation, so it may not be
+``sim.mine.set_parameter(rmax=4 * u.R_jup, nbins=100)`` sets its parameters (``MINE_RMAX`` and ``MINE_NBINS``). The
+settings are declared like the core's parameters, as entries of the parameter schema, and their units and those of the
+body columns go into the one set of unit tables of :mod:`swiftest.units`, so that an extension takes astropy Quantities,
+follows a change of unit system and writes its units into the output exactly as the core does. The name becomes an attribute of the simulation, so it may not be
 the name of anything :class:`swiftest.Simulation` already has; :meth:`Extension.register` refuses such a name, and a
 name another extension holds.
 """
 
 from __future__ import annotations
 
-from collections.abc import Callable
+import dataclasses
+from collections.abc import Callable, Mapping
 from typing import Any
 
+from . import _params, units
+from ._params import TYPES, Parameter
 from .constants import INTEGRATOR_FORTRAN_NAMES
 
 __all__ = [
@@ -50,6 +59,7 @@ __all__ = [
     "output_streams",
     "pl_state_columns",
     "python_integrator_name",
+    "setting",
 ]
 
 
@@ -91,9 +101,57 @@ def output_streams() -> tuple[str, ...]:
     return tuple(dict.fromkeys(f for ext in Extension._registry.values() for f in ext.output_streams))
 
 
+def setting(
+    argument: str,
+    type: str,
+    description: str,
+    *,
+    units: str | None = None,
+    default: Any = None,
+    choices: tuple[str, ...] = (),
+    key: str | None = None,
+) -> Parameter:
+    """
+    One setting of an extension, declared as an entry of the parameter schema (:class:`swiftest._params.Parameter`),
+    for its ``parameters``.
+
+    Parameters
+    ----------
+    argument : str
+        Its name as an argument of the extension's ``set_parameter``.
+    type : str
+        One of the schema's types: ``"int"``, ``"float"``, ``"bool"``, ``"str"`` or ``"choice"``.
+    description : str
+        What it sets.
+    units : str, optional
+        Its units, as an expression in MU, DU and TU (``"MU / DU**3"``); None for a dimensionless setting.
+    default : Any, optional
+        The solver's default, for the documentation.
+    choices : tuple of str, optional
+        The values of a ``"choice"``, in upper case.
+    key : str, optional
+        Its parameter-file key. Left out, it is the extension's prefix and the argument in upper case
+        (``MINE_NBINS``).
+    """
+    return Parameter(
+        key=key or "",
+        argument=argument,
+        type=type,
+        section="",
+        description=description,
+        default=default,
+        choices=tuple(choices),
+        units=units,
+    )
+
+
+def _column_names(columns: tuple[str, ...] | Mapping[str, str | None]) -> tuple[str, ...]:
+    return tuple(columns)
+
+
 def pl_state_columns() -> tuple[str, ...]:
     """Return the extra per-body columns of ``pl_states.arrows`` of every registered extension, without repeats."""
-    return tuple(dict.fromkeys(col for ext in Extension._registry.values() for col in ext.pl_state_columns))
+    return tuple(dict.fromkeys(col for ext in Extension._registry.values() for col in _column_names(ext.pl_state_columns)))
 
 
 def _simulation_attributes() -> set[str]:
@@ -126,8 +184,17 @@ class Extension:
     Class attributes a subclass sets:
 
     - ``integrators``: the integrators it can ride on.
-    - ``pl_state_columns``: extra per-body columns it adds to ``pl_states.arrows`` (and to the initial conditions).
+    - ``parameters``: its settings, made with :func:`setting`, for an extension whose keys are not in
+      ``parameters.yaml``. A built-in extension's settings are the entries of ``parameters.yaml`` in the section named
+      for it, which :meth:`register` adds. The base class's :meth:`set_parameter`,
+      :meth:`get_parameter` and :meth:`load_parameters` work from them, converting types and astropy Quantities; a
+      subclass that needs more (checks, aliases) overrides them and calls :meth:`convert_settings`.
+    - ``pl_state_columns``: extra per-body columns it adds to ``pl_states.arrows`` (and to the initial conditions), as a
+      mapping of each column to its units (None for a dimensionless one). A tuple of names declares them all
+      dimensionless.
     - ``output_streams``: Arrow streams of its own it writes next to the core ones.
+
+    :meth:`register` adds the units of the settings and the columns to the unit tables of :mod:`swiftest.units`.
     """
 
     _registry: dict[str, type[Extension]] = {}
@@ -135,7 +202,8 @@ class Extension:
     switch_param: str = ""
     integrators: tuple[str, ...] = ("symba",)
     param_prefix: str | None = None
-    pl_state_columns: tuple[str, ...] = ()
+    parameters: tuple[Parameter, ...] = ()
+    pl_state_columns: tuple[str, ...] | Mapping[str, str | None] = ()
     output_streams: tuple[str, ...] = ()
 
     def __init__(self, sim: Any) -> None:
@@ -163,6 +231,19 @@ class Extension:
             subcls.name = key
             subcls.switch_param = key.upper()
             subcls.param_prefix = key.upper()
+            subcls.parameters = _schema_parameters(key) + _complete_parameters(subcls.parameters, key)
+            keys = [p.key for p in subcls.parameters]
+            if len(set(keys)) != len(keys):
+                raise ValueError(f"The {key} extension declares settings that parameters.yaml already has: "
+                                 f"{sorted({k for k in keys if keys.count(k) > 1})}")
+            columns = subcls.pl_state_columns
+            column_units = dict(columns) if isinstance(columns, Mapping) else dict.fromkeys(columns)
+            units.register_units(
+                parameters={p.key: p.units for p in subcls.parameters if p.units is not None},
+                data={c: u for c, u in column_units.items() if u is not None},
+                dimensionless=[c for c, u in column_units.items() if u is None],
+                owner=f"The {key} extension",
+            )
             Extension._registry[key] = subcls
             return subcls
 
@@ -222,10 +303,13 @@ class Extension:
 
     def load_parameters(self) -> None:
         """
-        Give the extension's parameters, as read from a parameter file (as strings), their types. Called when the
-        simulation reads its parameter file. Does nothing here.
+        Give the extension's parameters, as read from a parameter file (as strings), the types of their settings.
+        Called when the simulation reads its parameter file.
         """
-        return
+        for p in self.parameters:
+            value = self._sim.param.get(p.key)
+            if value is not None:
+                self._sim.param[p.key] = _coerce(p, value)
 
     def prepare(self) -> None:
         """Called before the simulation is saved, for anything the extension has left to build. Does nothing here."""
@@ -233,13 +317,125 @@ class Extension:
 
     # -- parameters ----------------------------------------------------------------------------------------------------
 
-    def set_parameter(self, **kwargs: Any) -> dict[str, Any]:
-        """Set the extension's parameters. Returns the parameter-file entries that were set."""
-        raise NotImplementedError
+    @classmethod
+    def settings(cls) -> dict[str, Parameter]:
+        """The extension's settings, by their names as arguments of :meth:`set_parameter`."""
+        return {p.argument: p for p in cls.parameters if p.argument is not None}
 
-    def get_parameter(self, *names: str, **kwargs: Any) -> dict[str, Any]:
-        """Return the extension's parameter-file entries (all of them, or those of the arguments in ``names``)."""
-        raise NotImplementedError
+    def convert_settings(self, given: Mapping[str, Any]) -> dict[str, Any]:
+        """
+        The parameter-file entries of the settings ``given`` (by argument name; None values are skipped), with each
+        value of its schema type and each astropy Quantity converted to the simulation's units. Nothing is stored.
+
+        Raises
+        ------
+        TypeError
+            If a setting is unknown.
+        ValueError
+            If a Quantity has the wrong units, or a value is not one of a choice's values.
+        """
+        known = self.settings()
+        unknown = [name for name in given if name not in known]
+        if unknown:
+            raise TypeError(f"Unknown {self.name} setting(s): {', '.join(unknown)}. Known: {', '.join(known)}")
+        system = self._sim._unit_system()
+        out: dict[str, Any] = {}
+        for name, value in given.items():
+            if value is None:
+                continue
+            p = known[name]
+            if units.is_quantity(value):
+                value = units.from_quantity(value, p.units or "1", system, name)
+            out[p.key] = _coerce(p, value)
+        return out
+
+    def set_parameter(self, *, verbose: bool | None = None, **kwargs: Any) -> dict[str, Any]:
+        """
+        Set the extension's settings, given by their names (``sim.mine.set_parameter(nbins=100)``). Values may be
+        astropy Quantities; plain numbers are in the simulation's units. Returns the parameter-file entries set.
+        """
+        out = self.convert_settings(kwargs)
+        self._sim.param.update(out)
+        self._print_settings(out, verbose)
+        return out
+
+    def get_parameter(self, *names: str, verbose: bool | None = None, **kwargs: Any) -> dict[str, Any]:
+        """
+        The settings named (by their names in :meth:`set_parameter`), or all that are set, keyed by parameter-file key
+        (``{"MINE_NBINS": 100}``).
+        """
+        known = self.settings()
+        unknown = [n for n in names if n not in known]
+        if unknown:
+            raise ValueError(f"Unknown {self.name} setting(s): {', '.join(unknown)}. Known: {', '.join(known)}")
+        keys = [known[n].key for n in names or known]
+        out = {key: self._sim.param[key] for key in keys if key in self._sim.param}
+        self._print_settings(out, verbose)
+        return out
+
+    def _print_settings(self, entries: Mapping[str, Any], verbose: bool | None) -> None:
+        if self._sim.verbose if verbose is None else verbose:
+            for key, value in entries.items():
+                print(f"{key:<32} {value}")
+
+
+# Words that YAML 1.1 (PyYAML) reads as booleans, also as keys, so a setting may not be named one of them
+_YAML_BOOLEAN_WORDS = frozenset({"y", "n", "yes", "no", "on", "off", "true", "false"})
+
+
+def _schema_parameters(name: str) -> tuple[Parameter, ...]:
+    """
+    The settings of extension ``name`` that the parameter schema (``parameters.yaml``) holds: the keys with its prefix
+    in the section named for it, each with its argument, the key without the prefix in lower case
+    (``RINGMOONS_R_OUTER`` is ``r_outer``).
+    """
+    prefix = f"{name.upper()}_"
+    return tuple(
+        dataclasses.replace(p, argument=p.key[len(prefix) :].lower())
+        for p in _params.schema().parameters
+        if p.section == name and p.key.startswith(prefix)
+    )
+
+
+def _complete_parameters(parameters: tuple[Parameter, ...], name: str) -> tuple[Parameter, ...]:
+    """The settings of extension ``name`` with their keys (prefix and argument) and section (the name) filled in."""
+    prefix = name.upper()
+    out = []
+    for p in parameters:
+        if p.argument is None or not p.argument.isidentifier():
+            raise ValueError(f"A setting of the {name} extension needs an argument name that is an identifier, not {p.argument!r}")
+        if p.argument.lower() in _YAML_BOOLEAN_WORDS:
+            raise ValueError(f"The {name} setting {p.argument!r} would be read as a boolean when it is a key of param.yaml")
+        if p.type not in TYPES:
+            raise ValueError(f"The {name} setting {p.argument} has unknown type {p.type!r}")
+        if p.type == "choice" and not p.choices:
+            raise ValueError(f"The {name} setting {p.argument} is a choice without choices")
+        key = p.key or f"{prefix}_{p.argument.upper()}"
+        if not key.startswith(f"{prefix}_"):
+            raise ValueError(f"The key {key} of the {name} setting {p.argument} must start with {prefix}_")
+        out.append(dataclasses.replace(p, key=key, section=name))
+    arguments = [p.argument for p in out]
+    if len(set(arguments)) != len(arguments):
+        raise ValueError(f"The {name} extension declares a setting twice")
+    return tuple(out)
+
+
+def _coerce(p: Parameter, value: Any) -> Any:
+    """``value`` as the schema type of setting ``p``; a choice is upper case and must be one of its values."""
+    if p.type == "int":
+        return int(float(value)) if isinstance(value, str) else int(value)
+    if p.type in ("float", "quad"):
+        return float(value)
+    if p.type == "bool":
+        return _truthy(value)
+    if p.type == "choice":
+        text = str(value).strip().upper()
+        if text not in p.choices:
+            raise ValueError(f"{p.argument} must be one of {', '.join(p.choices)}, not {value!r}")
+        return text
+    if p.type == "str":
+        return str(value)
+    return value
 
 
 def extension_param_blocks() -> dict[str, str]:
