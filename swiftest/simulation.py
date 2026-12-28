@@ -13,7 +13,6 @@ If not, see: https://www.gnu.org/licenses.
 from __future__ import annotations
 
 import contextlib
-import dataclasses
 import datetime
 import difflib
 import fnmatch
@@ -989,6 +988,11 @@ class Simulation:
                 if key == "emissivity" and np.any(values == 0):
                     raise ValueError("Facet radiation requires positive emissivity")
 
+        if self.param.get("TIDES") and self.param.get("TIDE_PAIRS_FILE"):
+            path = self.simdir / self.param["TIDE_PAIRS_FILE"]
+            with path.open(encoding="ascii") as stream:
+                if stream.readline().split()[:1] != [self.param["TIDE_MODEL"]]:
+                    raise ValueError("TIDE_MODEL changed. Set the tidal pairs again using the new model.")
         if self.param.get("BYORP_FILE"):
             if not self._has_light_source(include_central=False):
                 raise ValueError("Tabulated BYORP needs a light source other than the primary")
@@ -2054,11 +2058,11 @@ class Simulation:
             without the one asked for falls back to its ellipsoid, then to its radius.
             Parameter input file equivalent is "COLLISION_GEOMETRY"
         shape_gravity_inner : float, default 1.5
-            For a central body whose shape gives its gravity (``shape_gravity`` in ``add_body``): inside this many times
+            For a massive body whose shape gives its gravity (``shape_gravity`` in ``add_body``): inside this many times
             the radius of the sphere about its centre of mass that holds its mesh, its field is that of a uniform body
             filling the mesh. Must be above 1. Parameter input file equivalent is `SHAPE_GRAVITY_INNER`
         shape_gravity_outer : float, default 2.0
-            Beyond this many times that radius the field is the central body's spherical harmonics; the two are blended
+            Beyond this many times that radius the field is the body's spherical harmonics; the two are blended
             in between, conserving energy. Must be above ``shape_gravity_inner``. Parameter input file equivalent is
             `SHAPE_GRAVITY_OUTER`
         minimum_fragment_gmass : float, optional
@@ -2576,6 +2580,53 @@ class Simulation:
 
         return integrator_dict
 
+    def set_tidal_pairs(self, pairs: dict[tuple[str, str], float] | None) -> None:
+        """Select directed equilibrium tides by (responding body, tide raiser).
+
+        Values are positive time lags in simulation time units for CONSTANT_TIME_LAG or
+        positive Q for CONSTANT_Q. The first body supplies k2. Include both directions
+        for both bodies to dissipate. Unlisted equilibrium interactions are disabled.
+        Passing None restores the body-based defaults. A rheological figure always
+        responds to the full tidal field independently of this selection.
+        """
+        if pairs is None:
+            self.param["TIDE_PAIRS_FILE"] = ""
+            return
+        if not pairs:
+            raise ValueError("Provide at least one directed pair or None")
+        if not self.param.get("ROTATION") or not self.param.get("CHK_CLOSE"):
+            raise ValueError("Tidal pairs need rotation and close_encounter_check")
+        frame = self._first_frame()
+        model = self.param["TIDE_MODEL"]
+        lines = [f"{model} {len(pairs)}"]
+        for names, value in pairs.items():
+            if not isinstance(names, tuple) or len(names) != 2 or names[0] == names[1]:
+                raise ValueError("Give two distinct names as (responding body, tide raiser)")
+            ids = []
+            for name in names:
+                if name not in frame.name.values:
+                    raise ValueError(f"Unknown tidal body {name!r}")
+                body = frame.sel(name=name)
+                if not float(body.Gmass) > 0:
+                    raise ValueError(f"Tidal pairs require massive bodies, got {name}")
+                ids.append(int(body.id))
+            source = frame.sel(name=names[0])
+            if "k2_mode" in source and np.isfinite(source.k2_mode.values).any():
+                raise ValueError(f"{names[0]} already has a responding figure")
+            if "k2" not in source or not float(source.k2) > 0:
+                raise ValueError(f"{names[0]} needs a positive k2")
+            number = float(value)
+            if model == "CONSTANT_TIME_LAG":
+                number *= float(self.param["TU2S"])
+            if not np.isfinite(number) or number <= 0:
+                raise ValueError("Pair lag or Q must be positive and finite")
+            lines.append(f"{ids[0]} {ids[1]} {number:.17g}")
+        self.simdir.mkdir(parents=True, exist_ok=True)
+        path = self.simdir / "tide_pairs.python.in"
+        path.write_text("\n".join(lines) + "\n", encoding="ascii")
+        self.param["TIDE_PAIRS_FILE"] = path.name
+        self.set_parameter(tides=True)
+
     def set_yorp_tables(
         self,
         tables: Mapping[str, npt.ArrayLike],
@@ -2822,11 +2873,11 @@ class Simulation:
             ``add_body``); a body without the one asked for falls back to its ellipsoid, then to its radius.
             Parameter input file equivalent is `COLLISION_GEOMETRY`
         shape_gravity_inner : float, default 1.5
-            For a central body whose shape gives its gravity (``shape_gravity`` in ``add_body``): inside this many times
+            For a massive body whose shape gives its gravity (``shape_gravity`` in ``add_body``): inside this many times
             the radius of the sphere about its centre of mass that holds its mesh, its field is that of a uniform body
             filling the mesh. Must be above 1. Parameter input file equivalent is `SHAPE_GRAVITY_INNER`
         shape_gravity_outer : float, default 2.0
-            Beyond this many times that radius the field is the central body's spherical harmonics; the two are blended
+            Beyond this many times that radius the field is the body's spherical harmonics; the two are blended
             in between, conserving energy. Must be above ``shape_gravity_inner``. Parameter input file equivalent is
             `SHAPE_GRAVITY_OUTER`
         minimum_fragment_gmass : float, optional
@@ -2911,7 +2962,7 @@ class Simulation:
             ``close_encounter_check=True`` when using a dissipating body.
         tide_model : {"CONSTANT_TIME_LAG", "CONSTANT_Q"}, optional
             Select the constant-time-lag model (default) or the orbit-averaged
-            constant-Q model for the central body and its massive orbiters.
+            constant-Q model. Use set_tidal_pairs to select a bound binary anywhere in the system.
             Supply per-body ``tidal_time_lag`` or ``Q``, respectively, along with ``k2``.
         yarkovsky : bool, optional
             Enable thermal recoil on rotating massive bodies and on test particles that have a radius and density
@@ -5254,11 +5305,11 @@ class Simulation:
             Largest degree of the spherical harmonic gravity field worked out from ``shape`` for a uniform density (0:
             none). A field changes the body's gravity, which then acts while it has an attitude.
         shape_gravity : bool, default False
-            The central body's ``shape`` gives its gravity near it: inside ``shape_gravity_inner`` times the radius of
+            The massive body's ``shape`` gives its gravity near it: inside ``shape_gravity_inner`` times the radius of
             the sphere about its centre of mass that holds the mesh, the field of a uniform body filling the mesh (exact
             on and near the surface, where spherical harmonics diverge); beyond ``shape_gravity_outer`` times that
             radius, its spherical harmonics (``c_lm``, from ``shape_lmax``, which defaults to 16 here); blended in
-            between, conserving energy. Only the central body, with ``rotation`` on. With a figure that responds
+            between, conserving energy. Requires ``rotation``. With a figure that responds
             (``k2_fluid``), the mesh is its observed shape and the near field adds the degree-2 field of the change of
             its figure. It costs about 20 ns per face for each body inside the outer radius at each evaluation (bodies
             are taken eight at a time), so a mesh of a few thousand faces is best.
@@ -5442,12 +5493,9 @@ class Simulation:
         ids_before = set(np.ravel(self.init_cond["id"].values).tolist()) if "id" in self.init_cond else set()
         dsnew, _, GMcb = self._place_new_bodies(dsnew, default_named=default_named)
         new_ids = [int(i) for i in np.ravel(dsnew["id"].values)]
-        if body_shape is not None and body_shape.gravity and new_ids[0] != 0:
-            raise ValueError("shape_gravity is only for the central body")
         if 0 in new_ids and 0 in ids_before and 0 in self.shapes:
-            # A new central body displaces the old one, which takes the id after the largest in use, with its shape,
-            # whose mesh no longer gives its gravity
-            self.shapes[max(ids_before) + 1] = dataclasses.replace(self.shapes.pop(0), gravity=False)
+            # A new central body displaces the old one, which takes the id after the largest in use, with its shape.
+            self.shapes[max(ids_before) + 1] = self.shapes.pop(0)
         if body_shape is not None:
             # Known before the central body fixes rmin from it (_combine_and_fix_dsnew)
             self.shapes[new_ids[0]] = body_shape
@@ -8462,8 +8510,7 @@ class Simulation:
             if cbid in self.shapes:
                 self.shapes[0] = self.shapes.pop(cbid)
             if old_cb_shape is not None:
-                # Only the central body's mesh can give its gravity
-                self.shapes[int(cbid)] = dataclasses.replace(old_cb_shape, gravity=False)
+                self.shapes[int(cbid)] = old_cb_shape
             if "name" in self.init_cond.dims:
                 if 0 in self.init_cond.id.values:
                     name_0 = str(self.init_cond.name.isel(name=self.init_cond.id == 0).values[0])
@@ -8537,6 +8584,8 @@ class Simulation:
         fit = str(arguments.pop("ellipsoid_fit", "inertia")).lower()
         lmax = arguments.pop("shape_lmax", 0)
         gravity = bool(arguments.pop("shape_gravity", False))
+        if gravity and lmax and int(lmax) < 2:
+            raise ValueError("shape_gravity requires shape_lmax >= 2 or the default")
         if gravity and not lmax:
             lmax = 16
         for key in ("CB_TYPE_NAME", "verbose", "kwargs"):
@@ -8577,7 +8626,7 @@ class Simulation:
                 raise TypeError("shape must be a ShapeModel or the path of a shape model file")
         rotating = bool(self.param.get("ROTATION", False))
         if gravity and not rotating:
-            raise ValueError("shape_gravity needs rotation=True: the central body's field turns with its attitude")
+            raise ValueError("shape_gravity needs rotation=True: the body's field turns with its attitude")
         body, props = body_shape_properties(
             shape,
             semi_axes,

@@ -179,13 +179,12 @@ def test_restart_keeps_the_gravity(tmp_path: Path) -> None:
 
 
 def test_shape_gravity_errors(tmp_path: Path) -> None:
-    """Only the central body's mesh gives its gravity, with rotation on, and the shell must lie outside the mesh."""
+    """Rotating massive bodies may use mesh gravity. The shell must lie outside the mesh."""
     sim = _sim(tmp_path)
     with pytest.raises(ValueError, match="shape model"):
         sim.add_body(name="Rock", mass=M, radius=15.0, shape_gravity=True, rh=[0, 0, 0], vh=[0, 0, 0])
     sim.add_body(name="Rock", mass=M, shape=_mesh(2), shape_gravity=True, rh=[0, 0, 0], vh=[0, 0, 0], rot=[0, 0, 0])
-    with pytest.raises(ValueError, match="only for the central body"):
-        sim.add_body(name="Pebble", mass=1.0e9, shape=_mesh(2), shape_gravity=True, rh=[1e3, 0, 0], vh=[0, 0, 0])
+    sim.add_body(name="Pebble", mass=1.0e9, shape=_mesh(2), shape_gravity=True, rh=[1e3, 0, 0], vh=[0, 0, 0])
     with pytest.raises(ValueError, match="shape_gravity_inner"):
         sim.set_parameter(shape_gravity_inner=0.9)
     with pytest.raises(ValueError, match="shape_gravity_inner"):

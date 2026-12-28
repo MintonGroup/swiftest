@@ -456,7 +456,7 @@ the central body and each massive orbiter.
 
 The model follows the low-eccentricity expansion of
 `Cheng, Lee & Peale (2014) <https://doi.org/10.1016/j.icarus.2014.01.046>`_
-for bound orbits around the central body. The tidal operator updates
+for bound pairs (central body and orbiter by default). The tidal operator updates
 eccentricity and exchanges orbital and spin angular momentum along the orbital
 normal. It derives the new semimajor axis from angular momentum and
 eccentricity. The axial approximation uses the spin projected on the orbit
@@ -470,3 +470,28 @@ commensurabilities. Resolve this interval with the timestep when modeling
 passage through synchronization. The ``tides`` ledger records the change in
 Kepler orbital energy plus spin work from each pair update. The selected
 ``TIDE_MODEL`` and per-body ``Q`` values are saved for restarts.
+
+
+Selecting tidal pairs
+^^^^^^^^^^^^^^^^^^^^^
+
+After adding the bodies, select equilibrium tides by ordered pairs of names. The first body
+dissipates and supplies its own positive ``k2``. The second raises the tide. Both must be
+massive bodies in the same integration. For example, with a central star and two orbiters,
+
+.. code-block:: python
+
+    sim.set_feature(tides=True, tide_model="CONSTANT_Q", rotation=True, close_encounter_check=True)
+    sim.set_tidal_pairs({("Planet", "Moon"): 100, ("Moon", "Planet"): 20})
+
+The values are dimensionless quality factors for ``CONSTANT_Q`` or lags in simulation time units
+for ``CONSTANT_TIME_LAG``. Each companion can have a different value. For constant Q the
+relative orbit must be bound and satisfy the eccentricity and spin assumptions above.
+Only listed directions contribute equilibrium tides. Keep the ``TIDE_PAIRS_FILE`` input
+with the restart files. Call ``sim.set_tidal_pairs(None)`` to restore per-body defaults
+(all interacting pairs for constant lag, central pairs for constant Q).
+
+A rheological figure such as ``rheology="rubble_pile"`` already responds to the combined
+tidal field. It can raise equilibrium tides on another body, but cannot also be selected as
+an equilibrium dissipator. Gravitational perturbations from a nested parent simulation
+are independent of this selection.

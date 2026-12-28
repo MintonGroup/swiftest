@@ -510,7 +510,7 @@ class BodyShape:
     #: Quaternion (scalar first) of the ellipsoid's axes in the body frame: the columns of its rotation matrix are the
     #: directions of ``semi_axes``.
     ellipsoid_frame: np.ndarray = field(default_factory=lambda: np.array([1.0, 0.0, 0.0, 0.0]))
-    #: Whether the mesh gives the body's gravity near it (central body only). The field is that of a uniform
+    #: Whether the mesh gives the body's gravity near it. The field is that of a uniform
     #: body filling the mesh, exact on and near the surface, blended into the body's spherical harmonics (``c_lm``)
     #: farther out.
     gravity: bool = False

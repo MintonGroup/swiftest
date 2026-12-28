@@ -74,7 +74,7 @@ shape holds.
 Gravity from the shape
 ======================
 
-A central body's spherical harmonics (``c_lm``) describe its gravity only outside the smallest sphere about its centre
+A massive body's spherical harmonics (``c_lm``) describe its gravity only outside the smallest sphere about its centre
 of mass that holds the whole body, its Brillouin sphere. Inside it, near the surface of an elongated body, the series
 diverges: the more terms, the worse the field. Close to an asteroid like Ida, a field of degree 8 is wrong by more than a
 factor of ten near the surface, and even the point mass is wrong by a factor of two. To follow test particles or
@@ -87,7 +87,7 @@ moons close to such a body, its shape can give its gravity:
     sim.add_body(name="Ida", shape=ida, density=2.7 * u.g / u.cm**3, shape_gravity=True,
                  rh=[0, 0, 0], vh=[0, 0, 0], rot=[0, 0, -360 / 4.633] * u.deg / u.h)
 
-With ``shape_gravity=True`` the central body's field is
+With ``shape_gravity=True`` the body's field is
 
 * inside ``shape_gravity_inner`` (1.5 by default) times the radius :math:`r_\mathrm{out}` of the sphere about its centre
   of mass that holds its mesh, the exact field of a uniform body filling the mesh (Werner and Scheeres 1997), correct on
@@ -99,11 +99,12 @@ With ``shape_gravity=True`` the central body's field is
   its energy.
 
 Far from the body the two fields agree to the truncation of the harmonics, so the blend only removes the divergence.
-Only the central body's shape can give its gravity, and only with ``rotation`` on, since the field turns with the body's
-attitude. The reflex of the central body and the torque on its spin follow the same field. External perturbers are far
-outside the shell, and feel the harmonics.
+Enable ``rotation`` so the field follows the attitude. Any massive body can supply a mesh field, including
+both members of an orbiting binary. Each field acts at the companion's centre of mass with the corresponding
+reaction and spin torque. This approximation omits products of the two bodies' higher multipoles.
+Test particles sample the field without exerting a reaction.
 
-A central body whose shape gives its gravity can also have a figure that responds to its spin and the tides
+A massive body whose shape gives its gravity can also have a figure that responds to its spin and the tides
 (``k2_fluid``, ``k2_elastic``, ``relaxation_time``, ``rheology`` in :meth:`swiftest.Simulation.add_body`). The mesh is
 then the shape the body is observed to have, spinning as it does now: the frozen part of its figure is that shape less
 its response to the spin and tides it starts with (unless ``frozen_inertia`` is given), so the body keeps the mesh's

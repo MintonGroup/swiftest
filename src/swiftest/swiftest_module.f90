@@ -193,8 +193,8 @@ module swiftest
    type :: swiftest_shape
       !! The shape of a body for collision detection (COLLISION_GEOMETRY): an ellipsoid, a closed triangle mesh, or both, in
       !! the body's frame (that of its attitude) with its centre of mass at the origin. A body with one stands in for its
-      !! sphere when the collision geometry asks for it (swiftest_shape_pair_hit). The central body's mesh can also give
-      !! the gravity near it (swiftest_shape_cb_field).
+      !! sphere when the collision geometry asks for it (swiftest_shape_pair_hit). Each massive body's mesh can also give
+      !! the gravity near it (swiftest_shape_field).
       integer(I4B) :: id = 0
          !! Identifier of the body (0: the central body)
       logical :: lellipsoid = .false.
@@ -239,6 +239,11 @@ module swiftest
    ! modules, such as new integrators.
    type, extends(base_parameters) :: swiftest_parameters
       character(STRMAX) :: yorp_file = "", byorp_file = ""
+      character(STRMAX) :: tide_pairs_file = ""
+      integer(I4B), allocatable :: tide_ids(:,:)
+         !! Directed pairs (dissipating body, tide raiser), identified by persistent ids.
+      real(DP), allocatable :: tide_factor(:)
+         !! Multiplier of the source Love number, either lag or inverse Q.
       character(STRMAX) :: tide_model = "CONSTANT_TIME_LAG"
       integer(I4B) :: itide_model = TIDE_MODEL_CONSTANT_TIME_LAG
          !! Integer code of tide_model, set by the parameter reader
@@ -3166,7 +3171,7 @@ module swiftest
          implicit none
          class(swiftest_nbody_system), target, intent(in)    :: self
             !! Swiftest nbody system object
-         class(swiftest_parameters),   intent(in)    :: param
+         class(swiftest_parameters),   intent(inout) :: param
             !! Current run configuration parameters
       end subroutine swiftest_tides_validate
 
@@ -3553,6 +3558,15 @@ module swiftest
          real(DP), dimension(:),     optional, intent(inout) :: pot
             !! Potential energies per unit mass beyond the monopole's (n); left alone at masked points
       end subroutine swiftest_shape_cb_field
+
+      module subroutine swiftest_shape_field(shp, gm, radius, clm, responding, phase, axis, r, acc, lmask, pot)
+         type(swiftest_shape), intent(in) :: shp
+         real(DP), intent(in) :: gm, radius, clm(:,:,:), phase, axis(NDIM), r(:,:)
+         logical, intent(in) :: responding
+         real(DP), intent(inout) :: acc(:,:)
+         logical, optional, intent(in) :: lmask(:)
+         real(DP), optional, intent(inout) :: pot(:)
+      end subroutine swiftest_shape_field
 
       pure module subroutine swiftest_figure_frame(a, axis, phase)
          implicit none

@@ -309,13 +309,13 @@ parameters:
     type: float
     default: 1.5
     section: collisions
-    description: Inside this many times the radius of the sphere that holds the central body's mesh, a central body whose shape gives its gravity (shape_gravity) has the exact field of its mesh
+    description: Inside this many times the radius of the sphere that holds a massive body's mesh, a body whose shape gives its gravity (shape_gravity) has the exact field of its mesh
   - key: SHAPE_GRAVITY_OUTER
     argument: shape_gravity_outer
     type: float
     default: 2.0
     section: collisions
-    description: Beyond this many times the radius of the sphere that holds the central body's mesh, a central body whose shape gives its gravity has the field of its spherical harmonics; the two are blended in between
+    description: Beyond this many times the radius of the sphere that holds a massive body's mesh, a body whose shape gives its gravity has the field of its spherical harmonics; the two are blended in between
   - key: GMTINY
     swifter: true
     argument: gmtiny
@@ -430,6 +430,13 @@ parameters:
     default: false
     section: physics
     description: Apply tidal dissipation
+  - key: TIDE_PAIRS_FILE
+    argument: null
+    type: str
+    default: ""
+    section: physics
+    internal: true
+    description: Directed massive-body equilibrium tide pairs with individual lag or quality factor
   - key: TIDE_MODEL
     argument: tide_model
     type: choice

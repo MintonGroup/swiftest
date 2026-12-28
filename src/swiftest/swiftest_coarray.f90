@@ -153,6 +153,7 @@ contains
       call co_broadcast(param%lrigid_rotation, 1)
       call co_broadcast(param%ltides, 1)
       call co_broadcast(param%tide_model, 1)
+      call co_broadcast(param%tide_pairs_file, 1)
       call co_broadcast(param%itide_model, 1)
       call co_broadcast(param%E_orbit_orig, 1)
       call co_broadcast(param%GMtot_orig, 1)

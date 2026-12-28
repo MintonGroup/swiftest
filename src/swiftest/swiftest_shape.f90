@@ -439,47 +439,52 @@ contains
    contains
 
       subroutine gravity_setup()
-         !! Sets up the gravity of the central body's mesh, if its shape gives its gravity
+         !! Sets up the gravity of the mesh of each massive body, if its shape gives its gravity
          implicit none
-         integer(I4B) :: i
+         integer(I4B) :: i, b, ifig
+         real(DP) :: radius
          real(DP), dimension(NDIM, NDIM) :: inertia
 
          self%ishape_gravity = 0
          do k = 1, size(self%shapes)
             associate(shp => self%shapes(k))
                if (.not. shp%lgravity) cycle
-               if (shp%id /= 0) then
-                  write(ERROR_UNIT, '(A,I0,A)') "Error: the shape of body ", shp%id, " gives its gravity, but only the " &
-                                                // "central body's shape can"
-                  call base_util_exit(FAILURE, param%display_unit)
+               if (shp%id == 0) then
+                  self%ishape_gravity = k
+                  radius = self%cb%radius
+                  if (.not. allocated(self%cb%c_lm)) call base_util_exit(FAILURE, param%display_unit)
+               else
+                  ! A restart may retain the shape of a body no longer present.
+                  b = findloc(self%pl%id(:self%pl%nbody), shp%id, dim=1)
+                  if (b == 0) cycle
+                  ifig = self%figure_index(shp%id)
+                  if (ifig == 0) then
+                     write(ERROR_UNIT, '(A,I0)') "Missing spherical harmonics for mesh gravity on body ", shp%id
+                     call base_util_exit(FAILURE, param%display_unit)
+                  end if
+                  if (.not. allocated(self%figures(ifig)%c_lm)) call base_util_exit(FAILURE, param%display_unit)
+                  radius = self%pl%radius(b)
                end if
-               if (.not. shp%lmesh) then
-                  write(ERROR_UNIT, '(A)') "Error: the central body's shape gives its gravity, but it has no mesh"
-                  call base_util_exit(FAILURE, param%display_unit)
-               end if
-               ! Far from the body the field is its spherical harmonics
-               if (.not. allocated(self%cb%c_lm)) then
-                  write(ERROR_UNIT, '(A)') "Error: the central body's shape gives its gravity, which needs its spherical " &
-                                           // "harmonics (c_lm) for far from it, and ROTATION on"
+               if (.not. shp%lmesh .or. radius <= 0) then
+                  write(ERROR_UNIT, '(A,I0)') "Mesh gravity requires a mesh and positive radius on body ", shp%id
                   call base_util_exit(FAILURE, param%display_unit)
                end if
                call shp%field%setup(shp%vert, shp%face, ierr, errmsg)
                if (ierr /= 0) then
-                  write(ERROR_UNIT, '(A)') "Error in the mesh of the central body's gravity: " // trim(errmsg)
+                  write(ERROR_UNIT, '(A)') "Error in the mesh of the body's gravity: " // trim(errmsg)
                   call base_util_exit(FAILURE, param%display_unit)
                end if
                ! The degree-2 field of the uniform body of the mesh, from its inertia tensor per M R^2 (the mesh's, not the
-               ! central body's c_lm, which a figure that responds has changed by a restart)
+               ! body's c_lm, which a figure that responds has changed by a restart)
                associate(sm => shp%field%second_moment)
                   inertia(:,:) = -sm(:,:)
                   do i = 1, NDIM
                      inertia(i, i) = inertia(i, i) + (sm(1, 1) + sm(2, 2) + sm(3, 3))
                   end do
                end associate
-               shp%c2_mesh(:) = rigid_body_inertia_stokes(inertia / (shp%field%volume * self%cb%radius**2))
+               shp%c2_mesh(:) = rigid_body_inertia_stokes(inertia / (shp%field%volume * radius**2))
                shp%r_grav_in = param%shape_gravity_inner * shp%field%r_out
                shp%r_grav_out = param%shape_gravity_outer * shp%field%r_out
-               self%ishape_gravity = k
             end associate
          end do
 
@@ -816,6 +821,19 @@ contains
       real(DP), dimension(:,:),             intent(inout) :: acc
       logical,  dimension(:),     optional, intent(in)    :: lmask
       real(DP), dimension(:),     optional, intent(inout) :: pot
+      call swiftest_shape_field(self%shapes(self%ishape_gravity), self%cb%Gmass, self%cb%radius, self%cb%c_lm, &
+                                self%figure_cb > 0, phase, axis, r, acc, lmask, pot)
+   end subroutine swiftest_shape_cb_field
+
+   module subroutine swiftest_shape_field(shp, gm, radius, clm, responding, phase, axis, r, acc, lmask, pot)
+      !! One rotating polyhedron, its far field, and the change in its degree-two field due to deformation.
+      implicit none
+      type(swiftest_shape), intent(in) :: shp
+      real(DP), intent(in) :: gm, radius, clm(:,:,:), phase, axis(NDIM), r(:,:)
+      logical, intent(in) :: responding
+      real(DP), intent(inout) :: acc(:,:)
+      logical, optional, intent(in) :: lmask(:)
+      real(DP), optional, intent(inout) :: pot(:)
       ! Internals
       integer(I4B) :: n, np, i, j
       logical,  dimension(:),   allocatable :: lsel, lsh
@@ -832,7 +850,7 @@ contains
 
       n = size(r, 2)
       if (n == 0) return
-      associate(cb => self%cb, shp => self%shapes(self%ishape_gravity))
+
          r1 = shp%r_grav_in
          r2 = shp%r_grav_out
          allocate(lsel(n), lsh(n), rmag(n), psh(n))
@@ -845,7 +863,7 @@ contains
 
          ! The spherical harmonics, beyond the inner radius
          lsh(:) = lsel(:) .and. (rmag(:) > r1)
-         if (any(lsh)) call shgrav_acc_points(cb%Gmass, cb%radius, phase * DEG2RAD, axis, cb%c_lm, r, acc, lsh, pot=psh)
+         if (any(lsh)) call shgrav_acc_points(gm, radius, phase * DEG2RAD, axis, clm, r, acc, lsh, pot=psh)
          if (present(pot)) then
             do j = 1, n
                if (lsh(j)) pot(j) = psh(j)
@@ -868,15 +886,15 @@ contains
             rl(:) = E(:, 1) * r(1, j) + E(:, 2) * r(2, j) + E(:, 3) * r(3, j)
             xb(:, i) = [cp * rl(1) + sp * rl(2), -sp * rl(1) + cp * rl(2), rl(3)]
          end do
-         grho = cb%Gmass / shp%field%volume
+         grho = gm / shp%field%volume
          call shp%field%points(grho, xb, ab, up)
 
          ! The change of a figure that responds, of degree 2
          ldelta = .false.
-         if (self%figure_cb > 0) then
-            dc2(:) = [sqrt(5.0_DP) * cb%c_lm(1, 3, 1), sqrt(5.0_DP / 3) * cb%c_lm(2, 3, 1), &
-                      sqrt(5.0_DP / 3) * cb%c_lm(2, 3, 2), sqrt(5.0_DP / 12) * cb%c_lm(3, 3, 1), &
-                      sqrt(5.0_DP / 12) * cb%c_lm(3, 3, 2)] - shp%c2_mesh(:)
+         if (responding) then
+            dc2(:) = [sqrt(5.0_DP) * clm(1, 3, 1), sqrt(5.0_DP / 3) * clm(2, 3, 1), &
+                      sqrt(5.0_DP / 3) * clm(2, 3, 2), sqrt(5.0_DP / 12) * clm(3, 3, 1), &
+                      sqrt(5.0_DP / 12) * clm(3, 3, 2)] - shp%c2_mesh(:)
             ldelta = any(dc2(:) /= 0.0_DP)
          end if
          if (ldelta) then
@@ -891,7 +909,7 @@ contains
                rp(:, i) = r(:, idx(i))
             end do
             pd(:) = 0.0_DP
-            call shgrav_acc_points(cb%Gmass, cb%radius, phase * DEG2RAD, axis, dclm, rp, ad, pot=pd)
+            call shgrav_acc_points(gm, radius, phase * DEG2RAD, axis, dclm, rp, ad, pot=pd)
          end if
 
          h = r2 - r1
@@ -902,8 +920,8 @@ contains
             al(:) = [cp * ab(1, i) - sp * ab(2, i), sp * ab(1, i) + cp * ab(2, i), ab(3, i)]
             ap(:) = E(1, :) * al(1) + E(2, :) * al(2) + E(3, :) * al(3)
             ! Beyond the monopole
-            ap(:) = ap(:) + cb%Gmass * r(:, j) / rj**3
-            upp = up(i) - cb%Gmass / rj
+            ap(:) = ap(:) + gm * r(:, j) / rj**3
+            upp = up(i) - gm / rj
             if (ldelta) then
                ap(:) = ap(:) + ad(:, i)
                upp = upp - pd(i)
@@ -921,9 +939,8 @@ contains
                if (present(pot)) pot(j) = -(w * upp + (1.0_DP - w) * usp)
             end if
          end do
-      end associate
 
       return
-   end subroutine swiftest_shape_cb_field
+   end subroutine swiftest_shape_field
 
 end submodule s_swiftest_shape

@@ -29,7 +29,7 @@ contains
       implicit none
       ! Arguments
       class(swiftest_nbody_system), target, intent(in) :: self  !! Swiftest nbody system object
-      class(swiftest_parameters),   intent(in) :: param !! Current run configuration parameters
+      class(swiftest_parameters),   intent(inout) :: param !! Current run configuration parameters
       ! Internals
       integer(I4B)                             :: i
       logical                                  :: lenabled, lconstant_q
@@ -48,6 +48,7 @@ contains
             central_dissipation = cb%tlag
             if (pl%nbody > 0) dissipation(:) = pl%tlag(1:pl%nbody)
          end if
+         if (len_trim(param%tide_pairs_file) > 0) call read_pairs()
          if (.not. ieee_is_finite(central_dissipation) .or. .not. all(ieee_is_finite(dissipation))) then
             write(*, '(A)') trim(parameter_name) // " must be finite."
             call base_util_exit(FAILURE, param%display_unit)
@@ -72,6 +73,49 @@ contains
       return
 
    contains
+
+      subroutine read_pairs()
+         use, intrinsic :: iso_fortran_env, only: error_unit
+         !! Files use seconds for lags so a change of simulation units keeps their meaning.
+         integer(I4B) :: unit, ios, n, p, b, j
+         real(DP) :: value
+         character(STRMAX) :: model
+         open(newunit=unit, file=param%tide_pairs_file, status="old", action="read", iostat=ios)
+         if (ios /= 0) goto 900
+         read(unit,*,iostat=ios) model, n
+         if (ios /= 0) goto 900
+         if (model /= param%tide_model .or. n < 1) goto 900
+         if (allocated(param%tide_ids)) deallocate(param%tide_ids,param%tide_factor)
+         allocate(param%tide_ids(2,n),param%tide_factor(n))
+         central_dissipation = 0
+         dissipation = 0
+         do p = 1, n
+            read(unit,*,iostat=ios) param%tide_ids(:,p), value
+            if (ios /= 0) goto 900
+            if (value <= 0 .or. .not. ieee_is_finite(value)) goto 900
+            b = param%tide_ids(1,p)
+            if (b == param%tide_ids(2,p) .or. any(param%tide_ids(:,p)<0)) goto 900
+            do j = 1,p-1
+               if (all(param%tide_ids(:,p)==param%tide_ids(:,j))) goto 900
+            end do
+            if (lconstant_q) then
+               param%tide_factor(p) = 1.0_DP/value
+            else
+               param%tide_factor(p) = value/param%TU2S
+            end if
+            ! Missing ids can represent bodies removed before a restart.
+            if (b == 0) then
+               central_dissipation = value
+            else
+               j = findloc(self%pl%id(:self%pl%nbody),b,dim=1)
+               if (j > 0) dissipation(j) = value
+            end if
+         end do
+         close(unit)
+         return
+900      write(ERROR_UNIT,'(A)') "Invalid directed tide pairs or incompatible TIDE_MODEL in "//trim(param%tide_pairs_file)
+         call base_util_exit(FAILURE,param%display_unit)
+      end subroutine read_pairs
 
       subroutine validate_body(name, body_dissipation, love, mass, radius, inertia, spin)
          !! author: David A. Minton
@@ -115,9 +159,9 @@ contains
       real(DP),                     intent(in)    :: dt    !! Time over which the tides act
       logical,                      intent(in)    :: lbeg  !! True at the start of the orbital step, false at its end
       ! Internals
-      integer(I4B)                                    :: i, j, first, last, stride, npl
+      integer(I4B)                                    :: i, j, first, last, stride, npl, p, source_id, target_id
       real(DP), dimension(NDIM)                       :: spin, spin0, delta_spin_momentum
-      real(DP)                                        :: heat
+      real(DP)                                        :: heat, pair_response
       logical                                         :: lconstant_q
 
       associate(cb => self%cb, pl => self%pl, tp => self%tp)
@@ -135,7 +179,10 @@ contains
          end if
          associate(mass => tide_mass, radius => tide_radius, inertia => tide_inertia, response => tide_response, &
                    quality => tide_quality, position => tide_position, velocity => tide_velocity, linteract => tide_linteract)
-            if (lconstant_q) then
+            if (allocated(param%tide_ids)) then
+               response(0) = cb%k2
+               response(1:npl) = pl%k2(1:npl)
+            else if (lconstant_q) then
                if ((cb%Q == 0.0_DP) .and. all(pl%Q(1:npl) == 0.0_DP)) return
                quality(0) = cb%Q
                quality(1:npl) = pl%Q(1:npl)
@@ -189,9 +236,22 @@ contains
                delta_spin_momentum(:) = 0.0_DP
                do j = first, last, stride
                   if ((i == j) .or. (.not. linteract(j))) cycle
-                  ! The orbit-averaged constant-Q model uses the Kepler orbit about the central body
-                  if (lconstant_q .and. (i /= 0) .and. (j /= 0)) cycle
-                  call swiftest_tides_pair(param, mass(i), radius(i), inertia(i), response(i), mass(j), dt, &
+                  pair_response = response(i)
+                  if (allocated(param%tide_ids)) then
+                     source_id = 0
+                     target_id = 0
+                     if (i > 0) source_id = pl%id(i)
+                     if (j > 0) target_id = pl%id(j)
+                     do p = 1,size(param%tide_factor)
+                        if (param%tide_ids(1,p)==source_id .and. param%tide_ids(2,p)==target_id) exit
+                     end do
+                     if (p > size(param%tide_factor)) cycle
+                     pair_response = response(i)*param%tide_factor(p)
+                  else if (lconstant_q .and. (i /= 0) .and. (j /= 0)) then
+                     ! Orbit averaging requires an identified binary. Keep the central pairs as the default.
+                     cycle
+                  end if
+                  call swiftest_tides_pair(param, mass(i), radius(i), inertia(i), pair_response, mass(j), dt, &
                                            position(:, i), position(:, j), velocity(:, i), velocity(:, j), spin, &
                                            delta_spin_momentum, heat)
                end do

@@ -1313,6 +1313,8 @@ contains
                   call swiftest_io_toupper(param_value)
                   call set_flag(param%lyarkovsky)
                   if (lbad_flag) go to 667
+               case("TIDE_PAIRS_FILE")
+                  param%tide_pairs_file = param_value
                case("TIDE_MODEL")
                   call swiftest_io_toupper(param_value)
                   param%tide_model = trim(param_value)
@@ -2269,6 +2271,7 @@ contains
          if (lall .or. param%lbyorp) call io_param_writer_one("BYORP", param%lbyorp, unit)
          if (lall .or. param%lrigid_rotation) call io_param_writer_one("RIGID_ROTATION", param%lrigid_rotation, unit)
          call io_param_writer_one("TIDES", param%ltides, unit)
+         if (len_trim(param%tide_pairs_file) > 0) call io_param_writer_one("TIDE_PAIRS_FILE", param%tide_pairs_file, unit)
          if (lall .or. param%ltides) call io_param_writer_one("TIDE_MODEL", param%tide_model, unit)
          call io_param_writer_one("FACET_RADIATION", param%lfacet_radiation, unit)
          call io_param_writer_one("RADIATION", param%lradiation, unit)

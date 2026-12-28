@@ -70,3 +70,5 @@ The optional rubble-pile run reached the same cutoff at t = 1,867,568 with
 dt = 0.1. Across its last 500 outputs, the maximum absolute libration angle
 was 1.75° versus 13.97° for the empirical damping model. This comparison
 depends on the selected radius, tidal band and accelerated migration rate.
+
+For the radar-mesh comparison with McMahon & Scheeres (2010), see [1999 KW4](kw4/README.md).

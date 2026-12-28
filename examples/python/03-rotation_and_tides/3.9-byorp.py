@@ -1,6 +1,6 @@
 r"""
 Binary YORP and the Leading Hemisphere
-=====================================
+======================================
 
 A synchronous moon keeps the same hemisphere facing forward. If that side and the trailing side reradiate
 sunlight differently, the recoil can expand or contract the binary. Turn the moon through half a rotation
