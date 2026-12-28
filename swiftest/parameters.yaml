@@ -482,6 +482,25 @@ parameters:
     default: true
     section: physics
     description: Resolve photon forces and torques on illuminated rotating triangle meshes wherever they apply (rigid rotation, a body with a mesh, a light source, and no prescribed YORP or BYORP); off elsewhere
+  - key: FACET_SELF_INTERACTION
+    argument: facet_self_interaction
+    type: choice
+    choices: [NONE, SHADOW, RECAPTURE, HEATING]
+    default: HEATING
+    section: physics
+    description: What the facets of a mesh do to each other's light under facet_radiation, each choice adding to the one before; nothing, block sunlight, take back the momentum of the light they catch, or absorb, scatter and re-emit it
+  - key: FACET_VIEW_RAYS
+    argument: facet_view_rays
+    type: int
+    default: 256
+    section: physics
+    description: Rays traced from each facet to find which others it sees, for the RECAPTURE and HEATING choices of facet_self_interaction
+  - key: FACET_MUTUAL_HEATING
+    argument: facet_mutual_heating
+    type: bool
+    default: false
+    section: physics
+    description: Also light each mesh with what the other meshes scatter and radiate toward it, as distant sources
   - key: RADIATION
     argument: radiation
     type: bool

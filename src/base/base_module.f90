@@ -240,6 +240,15 @@ module base
          !! FACET_RADIATION: resolve photon forces and torques on the illuminated rotating meshes wherever they apply
       logical :: lfacet_radiation = .false.
          !! Whether the run resolves them: FACET_RADIATION, resolved against the run by swiftest_facet_radiation_resolve
+      character(NAMELEN) :: facet_self_interaction = "HEATING"
+         !! What the facets of a mesh do to each other's light: NONE, SHADOW (block sunlight), RECAPTURE (also take back the
+         !! momentum of the light they catch) or HEATING (also absorb, scatter and re-emit it)
+      integer(I4B) :: ifacet_self = FACET_SELF_HEATING
+         !! Integer code of facet_self_interaction, set by the parameter reader
+      integer(I4B) :: facet_view_rays = 256
+         !! Rays traced from each facet for the view factors
+      logical :: lfacet_mutual_heating = .false.
+         !! The meshes also receive the light that the other meshes scatter and radiate
       logical :: lradiation     = .false.
          !! Include radiation pressure and Poynting-Robertson drag from the luminous bodies, on the massive bodies and on the
          !! test particles that have a size

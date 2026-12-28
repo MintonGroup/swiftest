@@ -40,6 +40,8 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
+from ._compiled import core
+
 if TYPE_CHECKING:
     import astropy.units as u
     import numpy.typing as npt
@@ -273,14 +275,21 @@ class ShapeModel:
         rows = np.array([self._recoil_coefficients(angle, nphase) for angle in grid])
         return np.column_stack((grid, rows[:, :2])), np.column_stack((grid, rows[:, 2:]))
 
-    def radiation_recoil(self, direction: npt.ArrayLike) -> tuple[np.ndarray, np.ndarray]:
+    def radiation_recoil(
+        self, direction: npt.ArrayLike, *, self_interaction: str = "none", rays: int = 256
+    ) -> tuple[np.ndarray, np.ndarray]:
         """
         Instantaneous dimensionless force and spin torque from facet reradiation.
 
         Supply a vector from the body toward the light in mesh coordinates, or an array (..., 3) of
         such vectors. Each result has the same shape. Multiply by F R² / c for force and F R³ / c for
         torque about the center of mass, with R the volume-equivalent radius. Includes normal emission
-        with unit recoil, zero thermal inertia and no self-shadowing. Excludes incident photon momentum.
+        with unit recoil and zero thermal inertia. Excludes incident photon momentum. Lambertian emission
+        has 2/3 of this recoil.
+
+        ``self_interaction`` is what the facets do to each other's light, as for the simulation parameter
+        ``facet_self_interaction``: ``"none"``, ``"shadow"``, ``"recapture"`` or ``"heating"``. The last two
+        trace ``rays`` rays from each facet.
         """
         sun = np.asarray(direction, dtype=float)
         if sun.shape[-1:] != (3,) or not np.isfinite(sun).all():
@@ -288,8 +297,18 @@ class ShapeModel:
         length = np.linalg.norm(sun, axis=-1, keepdims=True)
         if np.any(length == 0):
             raise ValueError("Source directions must be nonzero")
-        normals, force, torque = self._recoil_facets()
+        choices = ("none", "shadow", "recapture", "heating")
+        if self_interaction.lower() not in choices:
+            raise ValueError(f"self_interaction must be one of {choices}, not {self_interaction!r}")
         directions = (sun / length).reshape(-1, 3)
+        choice = choices.index(self_interaction.lower())
+        if choice > 0:
+            if choice == 1:
+                rays = 1  # The view factors do not matter
+            vertices = (self.vertices - self.center_of_mass) / self.radius
+            force, torque, *_ = core.mesh_recoil(vertices, self.faces, directions, rays)
+            return 1.5 * force[:, choice].reshape(sun.shape), 1.5 * torque[:, choice].reshape(sun.shape)
+        normals, force, torque = self._recoil_facets()
         forces, torques = np.empty_like(directions), np.empty_like(directions)
         # Bound the directions-by-facets temporary for high-resolution meshes.
         batch = max(1, 1_000_000 // self.nface)

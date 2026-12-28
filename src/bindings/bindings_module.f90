@@ -1185,4 +1185,91 @@ module bindings_module
          end do
       end subroutine bindings_rigid_body_free_flow
 
+      subroutine bindings_mesh_recoil(nvert, nface, vert, face, nray, nsun, sun, force, torque, incident, view, ierr) &
+         bind(c, name="bindings_mesh_recoil")
+         !! author: David A. Minton
+         !!
+         !! C-callable access to the photon forces and torques on a mesh without thermal inertia that swiftest_facet_radiation
+         !! applies, under every choice of FACET_SELF_INTERACTION at once, so that they share their shadow rays. Forces are per
+         !! unit F / c, with F the flux of the source, and so have units of area, and torques of volume.
+         use body_shape
+         implicit none
+         integer(c_int), value,                 intent(in)  :: nvert    !! Number of vertices
+         integer(c_int), value,                 intent(in)  :: nface    !! Number of faces
+         real(c_double), dimension(3,nvert),    intent(in)  :: vert     !! Vertices about the centre of mass
+         integer(c_int), dimension(3,nface),    intent(in)  :: face     !! Vertices of each face, counted from 0
+         integer(c_int), value,                 intent(in)  :: nray     !! Rays traced from each face for the view factors
+         integer(c_int), value,                 intent(in)  :: nsun     !! Number of directions of the source
+         real(c_double), dimension(3,nsun),     intent(in)  :: sun      !! Unit vectors toward it
+         real(c_double), dimension(3,0:3,nsun), intent(out) :: force    !! Force of the light leaving, for each choice
+         real(c_double), dimension(3,0:3,nsun), intent(out) :: torque   !! Its torque
+         real(c_double), dimension(6,0:1,nsun), intent(out) :: incident !! Force and torque of the light landing, without
+                                                                        !! and with shadows
+         real(c_double), dimension(nface),      intent(out) :: view     !! Fraction of the light leaving each face that lands
+                                                                        !! on the others
+         integer(c_int),                        intent(out) :: ierr     !! 0 on success
+         ! Internals
+         type(body_shape_mesh)     :: mesh
+         type(body_shape_exchange) :: exchange
+         character(len=STRMAX)     :: errmsg
+         real(DP), dimension(:),   allocatable :: q, open
+         real(DP), dimension(:,:), allocatable :: x
+         real(DP), dimension(6)    :: bare
+         real(DP), dimension(NDIM) :: df
+         integer(I4B) :: f, s
+
+         force(:,:,:) = 0.0_DP
+         torque(:,:,:) = 0.0_DP
+         incident(:,:,:) = 0.0_DP
+         view(:) = 0.0_DP
+         call mesh%setup(vert, face + 1, 0_I4B, ierr, errmsg)
+         if (ierr /= 0) return
+         call exchange%setup(mesh, nray)
+         allocate(q(nface), open(nface), x(NDIM, nface))
+         do f = 1, nface
+            x(:, f) = (mesh%tri(1:3, f) + mesh%tri(4:6, f) + mesh%tri(7:9, f)) / 3.0_DP
+            view(mesh%fid(f)) = 1.0_DP - exchange%sky(f)
+         end do
+         do s = 1, nsun
+            !$omp parallel do schedule(dynamic, 256) default(none) private(f) shared(nface, mesh, q, open, sun, s, x)
+            do f = 1, nface
+               open(f) = max(0.0_DP, dot_product(mesh%pnorm(1:3, f), sun(:, s)))
+               q(f) = open(f)
+               if (q(f) <= 0.0_DP) cycle
+               if (mesh%shadowed(f, x(:, f), sun(:, s))) q(f) = 0.0_DP
+            end do
+            !$omp end parallel do
+            do f = 1, nface
+               if (open(f) <= 0.0_DP) cycle
+               df(:) = -exchange%area(f) * sun(:, s)
+               incident(1:3, 0, s) = incident(1:3, 0, s) + open(f) * df(:)
+               incident(4:6, 0, s) = incident(4:6, 0, s) + open(f) * (x(:, f) .cross. df(:))
+               incident(1:3, 1, s) = incident(1:3, 1, s) + q(f) * df(:)
+               incident(4:6, 1, s) = incident(4:6, 1, s) + q(f) * (x(:, f) .cross. df(:))
+               bare(1:3) = -2.0_DP / 3.0_DP * mesh%pnorm(1:3, f)
+               bare(4:6) = x(:, f) .cross. bare(1:3)
+               call add(0, open(f), bare)
+               call add(1, q(f), bare)
+               call add(2, q(f), exchange%recoil(:, f))
+               call add(3, q(f), exchange%recoil_all(:, f))
+            end do
+         end do
+
+         return
+
+      contains
+
+         subroutine add(m, flux, recoil)
+            !! Adds the recoil of a face
+            implicit none
+            integer(I4B),           intent(in) :: m      !! The choice
+            real(DP),               intent(in) :: flux   !! Flux landing on the face
+            real(DP), dimension(6), intent(in) :: recoil !! Recoil per unit area and flux
+
+            force(:, m, s) = force(:, m, s) + exchange%area(f) * flux * recoil(1:3)
+            torque(:, m, s) = torque(:, m, s) + exchange%area(f) * flux * recoil(4:6)
+         end subroutine add
+
+      end subroutine bindings_mesh_recoil
+
 end module bindings_module

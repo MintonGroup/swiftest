@@ -70,6 +70,7 @@ _UNIT_FACTOR_KEYS = ("MU2KG", "DU2M", "TU2S")
 _KEEP = object()  # marks a unit name that set_unit_system leaves unchanged
 _COLLISION_MODELS = ("MERGE", "BOUNCE", "FRAGGLE")
 _COLLISION_GEOMETRIES = ("SPHERE", "ELLIPSOID", "SHAPE")
+_FACET_SELF_INTERACTIONS = ("NONE", "SHADOW", "RECAPTURE", "HEATING")
 
 
 def _parse_ephemeris_date(value: Any) -> str:
@@ -2842,6 +2843,9 @@ class Simulation:
         yarkovsky: bool | None = None,
         yarkovsky_schach: bool | None = None,
         facet_radiation: bool | None = None,
+        facet_self_interaction: Literal["NONE", "SHADOW", "RECAPTURE", "HEATING"] | None = None,
+        facet_view_rays: int | None = None,
+        facet_mutual_heating: bool | None = None,
         radiation: bool | None = None,
         radiation_shadow_min_radius: float | None = None,
         tp_damping_tau_e: float | None = None,
@@ -3005,6 +3009,16 @@ class Simulation:
         facet_radiation : bool, optional
             Automatically resolve illumination and recoil on rotating triangle meshes with a light source (default True).
             Explicit YORP or BYORP prescriptions select the averaged models instead.
+        facet_self_interaction : {"NONE", "SHADOW", "RECAPTURE", "HEATING"}, optional
+            What the facets of one mesh do to each other's light, each choice adding to the one before: nothing, block
+            the sunlight, take back the momentum of the scattered and thermal light that they catch, or also absorb,
+            scatter and re-emit it (the default). The first three are for comparison: they leave out energy or momentum
+            that a concave body does exchange.
+        facet_view_rays : int, optional
+            Rays traced from each facet, once at the start of a run, to find which other facets it sees (default 256).
+        facet_mutual_heating : bool, optional
+            Also light each mesh with what every other mesh scatters and radiates toward it, taken as a distant source
+            (default False).
         radiation : bool, optional
             Apply radiation pressure and Poynting-Robertson drag from every body with a luminosity, dimmed by the shadows
             of the bodies in the way. It acts on the massive bodies and on test particles that have a radius and density.
@@ -3236,6 +3250,22 @@ class Simulation:
                 self.param["FACET_RADIATION"] = bool(facet_radiation)
                 update_list.append("facet_radiation")
 
+            if facet_self_interaction is not None:
+                self.param["FACET_SELF_INTERACTION"] = self._choice(
+                    "facet_self_interaction", facet_self_interaction, _FACET_SELF_INTERACTIONS
+                )
+                update_list.append("facet_self_interaction")
+
+            if facet_view_rays is not None:
+                if int(facet_view_rays) != facet_view_rays or facet_view_rays < 1:
+                    raise ValueError("facet_view_rays must be a whole number of at least 1")
+                self.param["FACET_VIEW_RAYS"] = int(facet_view_rays)
+                update_list.append("facet_view_rays")
+
+            if facet_mutual_heating is not None:
+                self.param["FACET_MUTUAL_HEATING"] = bool(facet_mutual_heating)
+                update_list.append("facet_mutual_heating")
+
             if radiation is not None:
                 self.param["RADIATION"] = bool(radiation)
                 update_list.append("radiation")
@@ -3392,6 +3422,9 @@ class Simulation:
             "yarkovsky_nlayer",
             "yarkovsky_schach",
             "facet_radiation",
+            "facet_self_interaction",
+            "facet_view_rays",
+            "facet_mutual_heating",
             "radiation",
             "radiation_shadow_min_radius",
             "tp_damping_tau_e",

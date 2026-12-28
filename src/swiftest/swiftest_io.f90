@@ -1306,6 +1306,15 @@ contains
                   call swiftest_io_toupper(param_value)
                   call set_flag(param%lfacet_radiation_request)
                   if (lbad_flag) go to 667
+               case("FACET_SELF_INTERACTION")
+                  call swiftest_io_toupper(param_value)
+                  param%facet_self_interaction = trim(param_value)
+               case("FACET_VIEW_RAYS")
+                  read(param_value, *, err = 667, iomsg = iomsg) param%facet_view_rays
+               case("FACET_MUTUAL_HEATING")
+                  call swiftest_io_toupper(param_value)
+                  call set_flag(param%lfacet_mutual_heating)
+                  if (lbad_flag) go to 667
                case("RADIATION")
                   call swiftest_io_toupper(param_value)
                   call set_flag(param%lradiation)
@@ -1941,6 +1950,27 @@ contains
             return
          end select
 
+         select case (trim(param%facet_self_interaction))
+         case ("NONE")
+            param%ifacet_self = FACET_SELF_NONE
+         case ("SHADOW")
+            param%ifacet_self = FACET_SELF_SHADOW
+         case ("RECAPTURE")
+            param%ifacet_self = FACET_SELF_RECAPTURE
+         case ("HEATING")
+            param%ifacet_self = FACET_SELF_HEATING
+         case default
+            iomsg = "FACET_SELF_INTERACTION must be NONE, SHADOW, RECAPTURE or HEATING, not " // &
+                    trim(param%facet_self_interaction)
+            iostat = -1
+            return
+         end select
+         if (param%facet_view_rays < 1) then
+            iomsg = "FACET_VIEW_RAYS must be at least 1"
+            iostat = -1
+            return
+         end if
+
          ! The spherical harmonics hold only outside the shape (its Brillouin sphere), and the blend needs a shell
          if ((param%shape_gravity_inner <= 1.0_DP) .or. (param%shape_gravity_outer <= param%shape_gravity_inner)) then
             write(iomsg, '(A,G0,A,G0)') "SHAPE_GRAVITY_INNER must be above 1 and SHAPE_GRAVITY_OUTER above it, not ", &
@@ -2275,6 +2305,11 @@ contains
          if (len_trim(param%tide_pairs_file) > 0) call io_param_writer_one("TIDE_PAIRS_FILE", param%tide_pairs_file, unit)
          if (lall .or. param%ltides) call io_param_writer_one("TIDE_MODEL", param%tide_model, unit)
          call io_param_writer_one("FACET_RADIATION", param%lfacet_radiation_request, unit)
+         if (lall .or. param%lfacet_radiation) then
+            call io_param_writer_one("FACET_SELF_INTERACTION", param%facet_self_interaction, unit)
+            call io_param_writer_one("FACET_VIEW_RAYS", param%facet_view_rays, unit)
+            call io_param_writer_one("FACET_MUTUAL_HEATING", param%lfacet_mutual_heating, unit)
+         end if
          call io_param_writer_one("RADIATION", param%lradiation, unit)
          ! The shadows of the radiation forces and of the Vokrouhlicky Yarkovsky model
          if (lall .or. param%lradiation .or. param%lfacet_radiation .or. lvok) &

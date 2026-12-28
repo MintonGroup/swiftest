@@ -16,6 +16,21 @@
 
 submodule (swiftest) s_swiftest_radiation
 
+   integer(I4B), parameter :: FACET_PARALLEL_MIN = 1024
+      !! Fewest facets worth a team of threads for their shadow rays
+
+   type :: facet_light
+      !! Light on the facets of a body, in the order of the mesh's hierarchy, as energy fluxes. Sunlight and thermal
+      !! radiation are kept apart, since the body reflects them differently.
+      logical                             :: lactive = .false. !! The body has a mesh that takes part
+      real(DP), dimension(:), allocatable :: solar             !! Sunlight landing from outside the body
+      real(DP), dimension(:), allocatable :: thermal           !! Thermal radiation landing from outside the body
+      real(DP), dimension(:), allocatable :: out_solar         !! Sunlight leaving, scattered
+      real(DP), dimension(:), allocatable :: out_thermal       !! Thermal radiation leaving
+      real(DP), dimension(NDIM)           :: force  = 0.0_DP   !! Momentum per unit time landing, times c, body frame
+      real(DP), dimension(NDIM)           :: torque = 0.0_DP   !! Its moment about the centre of mass
+   end type facet_light
+
 contains
 
    subroutine yarkovsky_veras(lag_angle_constants, mass, radius, r_vec, rot, emissivity, gamma, albedo, rot_k, lum, inv_c2, &
@@ -1315,17 +1330,15 @@ contains
    end function swiftest_spherical_mask
 
 
-   subroutine facet_heat(old, step, elapsed, gamma, es, absorbed, temp)
+   pure subroutine facet_column(old, step, elapsed, gamma, temp, slope, conductance, rhs)
       !! Backward Euler on a plane-parallel column. In depth / sqrt(diffusivity),
       !! heat capacity per area is gamma * dx and conductance is gamma / dx.
-      !! Eliminate the insulated interior from below, then solve the monotone
-      !! surface energy balance including Stefan-Boltzmann cooling.
-      real(DP), intent(in) :: old(:), step, elapsed, gamma, es, absorbed
-      real(DP), intent(out) :: temp(:)
-      real(DP) :: dx(size(old)), slope(size(old)), cap, g, below, rhs, x, delta
+      !! Eliminate the insulated interior from below, which leaves the surface balance
+      !! es * T**4 + conductance * T = rhs + absorbed. Then temp(i) = temp(i) + slope(i) * temp(i-1).
+      real(DP), intent(in)  :: old(:), step, elapsed, gamma
+      real(DP), intent(out) :: temp(:), slope(:), conductance, rhs
+      real(DP) :: dx(size(old)), cap, g, below
       integer :: i, n
-      temp = old
-      if (elapsed <= 0) return
       n = size(old)
       dx(1) = 0.5_DP * sqrt(step)
       do i = 2, n
@@ -1333,6 +1346,7 @@ contains
       end do
       below = 0
       rhs = 0
+      slope(1) = 0
       do i = n, 2, -1
          cap = gamma * dx(i) / elapsed
          g = 2 * gamma / (dx(i-1) + dx(i))
@@ -1342,18 +1356,219 @@ contains
          rhs = g * temp(i)
       end do
       cap = gamma * dx(1) / elapsed
-      rhs = rhs + absorbed + cap * old(1)
-      x = min(rhs / (cap + below), (rhs / es)**0.25_DP)
+      temp(1) = old(1)
+      rhs = rhs + cap * old(1)
+      conductance = cap + below
+   end subroutine facet_column
+
+
+   pure function facet_surface(conductance, rhs, es) result(x)
+      !! Surface temperature from es * x**4 + conductance * x = rhs, by Newton's method from above
+      real(DP), intent(in) :: conductance, rhs, es
+      real(DP) :: x, delta
+      integer :: i
+      x = min(rhs / conductance, (rhs / es)**0.25_DP)
       do i = 1, 16
-         delta = (x * (es * x**3 + cap + below) - rhs) / (4 * es * x**3 + cap + below)
+         delta = (x * (es * x**3 + conductance) - rhs) / (4 * es * x**3 + conductance)
          x = x - delta
          if (abs(delta) < 1.e-12_DP * max(x, 1.0_DP)) exit
       end do
-      temp(1) = x
-      do i = 2, n
-         temp(i) = temp(i) + slope(i) * temp(i-1)
+   end function facet_surface
+
+
+   subroutine facet_illuminate(shp, flux, sun, lshadow, landing, light)
+      !! author: David A. Minton
+      !!
+      !! Adds a parallel beam to the light on the facets of a body: the flux that lands on each and the momentum it brings.
+      !! A ray from the centroid of each facet toward the source finds whether another one is in the way.
+      implicit none
+      ! Arguments
+      type(swiftest_shape),      intent(in)    :: shp
+         !! Shape of the body
+      real(DP),                  intent(in)    :: flux
+         !! Energy flux of the beam
+      real(DP), dimension(NDIM), intent(in)    :: sun
+         !! Unit vector toward its source in the body frame
+      logical,                   intent(in)    :: lshadow
+         !! The facets shadow each other
+      real(DP), dimension(:),    intent(inout) :: landing
+         !! The flux landing on each facet to add to: light%solar or light%thermal
+      type(facet_light),         intent(inout) :: light
+         !! The light on the body, for its momentum
+      ! Internals
+      integer(I4B) :: f
+      real(DP), dimension(NDIM) :: x, df
+      real(DP), dimension(:), allocatable :: q
+
+      allocate(q(shp%mesh%nface))
+      !$omp parallel do schedule(dynamic, 256) default(none) private(f, x) shared(shp, q, flux, sun, lshadow) &
+      !$omp if(lshadow .and. (shp%mesh%nface > FACET_PARALLEL_MIN))
+      do f = 1, shp%mesh%nface
+         q(f) = max(0.0_DP, flux * dot_product(shp%mesh%pnorm(1:3, f), sun(:)))
+         if ((q(f) <= 0.0_DP) .or. .not. lshadow) cycle
+         x(:) = (shp%mesh%tri(1:3, f) + shp%mesh%tri(4:6, f) + shp%mesh%tri(7:9, f)) / 3.0_DP
+         if (shp%mesh%shadowed(f, x, sun)) q(f) = 0.0_DP
       end do
-   end subroutine facet_heat
+      !$omp end parallel do
+      ! Summed in order, so that the result does not depend on the number of threads
+      do f = 1, shp%mesh%nface
+         if (q(f) <= 0.0_DP) cycle
+         landing(f) = landing(f) + q(f)
+         x(:) = (shp%mesh%tri(1:3, f) + shp%mesh%tri(4:6, f) + shp%mesh%tri(7:9, f)) / 3.0_DP
+         df(:) = -shp%exchange%area(f) * q(f) * sun(:)
+         light%force(:) = light%force(:) + df(:)
+         light%torque(:) = light%torque(:) + (x(:) .cross. df(:))
+      end do
+
+      return
+   end subroutine facet_illuminate
+
+
+   subroutine facet_reradiate(shp, lheating, albedo, emissivity, sigma, gamma, elapsed, state, lcommit, light)
+      !! author: David A. Minton
+      !!
+      !! The light leaving each facet of a body: sunlight scattered with the Bond albedo and thermal radiation, both
+      !! diffuse. With self-heating the light that lands on a facet includes what the others send it, through every bounce:
+      !! $H = E + \rho F H$ for the sunlight, with $\rho$ the albedo. For the thermal radiation each facet emits
+      !! $\epsilon \sigma T^4$ and reflects a fraction $1 - \epsilon$ of what lands on it (Kirchhoff's law), and T follows
+      !! from the balance of its heat column, solved together with the exchange. Without thermal inertia a facet gives off all
+      !! that it absorbs at once.
+      implicit none
+      ! Arguments
+      type(swiftest_shape),   intent(in)    :: shp
+         !! Shape of the body
+      logical,                intent(in)    :: lheating
+         !! The facets absorb and scatter each other's light
+      real(DP),               intent(in)    :: albedo, emissivity, sigma, gamma
+         !! Bond albedo, emissivity, Stefan-Boltzmann constant and thermal inertia (0: none)
+      real(DP),               intent(in)    :: elapsed
+         !! Time since the heat columns were last advanced
+      real(DP), dimension(:), intent(inout) :: state
+         !! Heat columns of the body: the step that sets their grid, then the temperatures of each facet in input order. Empty
+         !! without thermal inertia
+      logical,                intent(in)    :: lcommit
+         !! Keep the new temperatures in state
+      type(facet_light),      intent(inout) :: light
+         !! The light on the body
+      ! Internals
+      integer(I4B), parameter :: MAX_EXCHANGE = 1000
+      real(DP),     parameter :: TOL_EXCHANGE = 1.0e-12_DP
+      integer(I4B) :: f, n, nf, pos
+      real(DP) :: es, change, k0, rhs0
+      real(DP), dimension(FACET_LAYERS) :: temp, slope
+      real(DP), dimension(:), allocatable :: total, conductance, rhs, surface, landing, next
+
+      nf = shp%mesh%nface
+      es = emissivity * sigma
+      if (.not. allocated(light%out_solar)) allocate(light%out_solar(nf), light%out_thermal(nf))
+      allocate(total(nf), landing(nf))
+      if (lheating) then
+         call shp%exchange%solve(light%solar, albedo, total)
+      else
+         total(:) = light%solar(:)
+      end if
+      light%out_solar(:) = albedo * total(:)
+
+      if (gamma <= 0.0_DP) then
+         total(:) = (1.0_DP - albedo) * total(:) + light%thermal(:)
+         if (lheating) then
+            call shp%exchange%solve(total, 1.0_DP, light%out_thermal)
+         else
+            light%out_thermal(:) = total(:)
+         end if
+         return
+      end if
+
+      allocate(conductance(nf), rhs(nf), surface(nf), next(nf))
+      if (elapsed > 0.0_DP) then
+         !$omp parallel do schedule(static) default(none) private(f, pos, temp, slope) &
+         !$omp shared(nf, shp, state, elapsed, gamma, conductance, rhs) if(nf > FACET_PARALLEL_MIN)
+         do f = 1, nf
+            pos = 1 + FACET_LAYERS * (shp%mesh%fid(f) - 1)
+            call facet_column(state(pos + 1:pos + FACET_LAYERS), state(1), elapsed, gamma, temp, slope, conductance(f), rhs(f))
+         end do
+         !$omp end parallel do
+         rhs(:) = rhs(:) + (1.0_DP - albedo) * total(:)
+      else
+         do f = 1, nf
+            surface(f) = state(2 + FACET_LAYERS * (shp%mesh%fid(f) - 1))
+         end do
+      end if
+
+      landing(:) = light%thermal(:)
+      do n = 1, MAX_EXCHANGE
+         if (elapsed > 0.0_DP) then
+            !$omp parallel do schedule(static) default(none) private(f) &
+            !$omp shared(nf, surface, conductance, rhs, emissivity, landing, es) if(nf > FACET_PARALLEL_MIN)
+            do f = 1, nf
+               surface(f) = facet_surface(conductance(f), rhs(f) + emissivity * landing(f), es)
+            end do
+            !$omp end parallel do
+         end if
+         light%out_thermal(:) = es * surface(:)**4 + (1.0_DP - emissivity) * landing(:)
+         if (.not. lheating) exit
+         call shp%exchange%incident(light%out_thermal, next)
+         next(:) = light%thermal(:) + next(:)
+         change = maxval(abs(next(:) - landing(:)))
+         landing(:) = next(:)
+         if (change <= TOL_EXCHANGE * maxval(light%out_thermal(:))) exit
+      end do
+
+      if (lcommit .and. (elapsed > 0.0_DP)) then
+         !$omp parallel do schedule(static) default(none) private(f, n, pos, temp, slope, k0, rhs0) &
+         !$omp shared(nf, shp, state, elapsed, gamma, surface) if(nf > FACET_PARALLEL_MIN)
+         do f = 1, nf
+            pos = 1 + FACET_LAYERS * (shp%mesh%fid(f) - 1)
+            call facet_column(state(pos + 1:pos + FACET_LAYERS), state(1), elapsed, gamma, temp, slope, k0, rhs0)
+            temp(1) = surface(f)
+            do n = 2, FACET_LAYERS
+               temp(n) = temp(n) + slope(n) * temp(n - 1)
+            end do
+            state(pos + 1:pos + FACET_LAYERS) = temp(:)
+         end do
+         !$omp end parallel do
+      end if
+
+      return
+   end subroutine facet_reradiate
+
+
+   pure subroutine facet_beam(shp, light, dir, solar, thermal)
+      !! author: David A. Minton
+      !!
+      !! Radiant intensity (power per unit solid angle) of a body toward a distant point, from the diffuse light leaving the
+      !! facets that face it, $\frac{1}{\pi} \sum_i A_i B_i \max(0, \hat{n}_i \cdot \hat{u})$. Light that the body itself
+      !! catches never gets there, so the sum is scaled to carry the body's luminosity, $\sum_i A_i B_i (1 - \sum_j F_{ij})$,
+      !! over all directions.
+      implicit none
+      ! Arguments
+      type(swiftest_shape),      intent(in)  :: shp     !! Shape of the body
+      type(facet_light),         intent(in)  :: light   !! The light leaving it
+      real(DP), dimension(NDIM), intent(in)  :: dir     !! Unit vector toward the point in the body frame
+      real(DP),                  intent(out) :: solar   !! Intensity of the scattered sunlight
+      real(DP),                  intent(out) :: thermal !! Intensity of the thermal radiation
+      ! Internals
+      integer(I4B) :: f
+      real(DP) :: mu
+      real(DP), dimension(2) :: power, gross, escaping
+
+      power(:) = 0.0_DP
+      gross(:) = 0.0_DP
+      escaping(:) = 0.0_DP
+      do f = 1, shp%mesh%nface
+         associate(leaving => shp%exchange%area(f) * [light%out_solar(f), light%out_thermal(f)])
+            mu = max(0.0_DP, dot_product(shp%mesh%pnorm(1:3, f), dir(:)))
+            power(:) = power(:) + mu / PI * leaving(:)
+            gross(:) = gross(:) + leaving(:)
+            escaping(:) = escaping(:) + shp%exchange%sky(f) * leaving(:)
+         end associate
+      end do
+      where (gross(:) > 0.0_DP) power(:) = power(:) * escaping(:) / gross(:)
+      solar = power(1)
+      thermal = power(2)
+
+      return
+   end subroutine facet_beam
 
 
    module subroutine swiftest_facet_radiation(self, param, t, dt, torques)
@@ -1365,70 +1580,140 @@ contains
       real(DP), intent(in) :: t
       real(DP), optional, intent(in) :: dt
       real(DP), optional, intent(out) :: torques(:,0:)
-      integer(I4B) :: i, j, k, b, s, nsrc, nocc, id, n, ifig
-      integer(I4B), allocatable :: src_id(:)
+      integer(I4B) :: i, j, k, b, e, f, s, nsrc, nocc, id, n, ifig
+      integer(I4B), allocatable :: src_id(:), ishape(:)
       real(DP), allocatable :: rsrc(:,:), rocc(:,:), lum(:), rad(:), rad_occ(:), rpl(:,:), acc(:,:), tau(:,:)
-      real(DP), allocatable :: sun(:,:), flux(:)
-      real(DP) :: r(3), a(3,3), mass, dist, w0(3), w1(3), im(3), dl(3), mr2, gamma, alb, emis
-      logical :: commit
+      real(DP), allocatable :: r(:,:), a(:,:,:), mass(:), size_of(:), gamma(:), alb(:), emis(:), flux(:)
+      type(facet_light), allocatable :: light(:)
+      real(DP) :: dist, d(3), w0(3), w1(3), im(3), dl(3), mr2, beam(2), amat(3,3), lit
+      logical :: commit, lshadow, lheating
 
       if (present(torques)) torques = 0
       if (.not. allocated(self%shape_of_id)) return
       commit = .not. present(dt) .and. .not. present(torques)
       if (commit .and. param%nfacet_state == 0) return
+      lshadow = param%ifacet_self >= FACET_SELF_SHADOW
+      lheating = param%ifacet_self == FACET_SELF_HEATING
       associate(pl => self%pl, cb => self%cb, tp => self%tp, reg => self%body_registry)
          n = pl%nbody
-         allocate(rpl(3,n), acc(3,0:n), tau(3,0:n))
+         allocate(rpl(3,n), acc(3,0:n), tau(3,0:n), light(0:n), ishape(0:n), r(3,0:n), a(3,3,0:n), mass(0:n), &
+                  size_of(0:n), gamma(0:n), alb(0:n), emis(0:n))
          if (n > 0) rpl = pl%rh(:,:n)
          call swiftest_radiation_sources(self, t, .false., nsrc, rsrc, lum, rad, rpl=rpl, src_id=src_id)
          call radiation_occulters(self, param, rpl, nocc, rocc, rad_occ)
-         allocate(sun(3,nsrc), flux(nsrc))
+         allocate(flux(nsrc))
          acc = 0
          tau = 0
+
+         ! The bodies with a mesh and an attitude, and their light from the luminous bodies
          do b = 0, n
             if (b == 0) then
                if (.not. cb%is_rigid()) cycle
                j = cb%id
-               mass = cb%mass
-               r = 0
-               a = rigid_body_quat_to_matrix(cb%attitude)
+               mass(b) = cb%mass
+               size_of(b) = cb%radius
+               r(:,b) = 0
+               amat = rigid_body_quat_to_matrix(cb%attitude)
             else
                if (.not. pl%lmask(b)) cycle
                j = pl%id(b)
-               mass = pl%mass(b)
-               r = rpl(:,b)
+               mass(b) = pl%mass(b)
+               size_of(b) = pl%radius(b)
+               r(:,b) = rpl(:,b)
                if (j < 0 .or. j > ubound(self%shape_of_id,1)) cycle
                if (self%shape_of_id(j) == 0) cycle
                if (all(pl%attitude(:,b) == 0)) cycle
-               a = rigid_body_quat_to_matrix(pl%attitude(:,b))
+               amat = rigid_body_quat_to_matrix(pl%attitude(:,b))
             end if
-            if (mass <= 0) cycle
+            if (mass(b) <= 0) cycle
             k = self%shape_of_id(j)
             if (k == 0) cycle
             if (.not. self%shapes(k)%lmesh) cycle
+            ishape(b) = k
+            a(:,:,b) = amat
             i = reg%find(j)
-            gamma = 0
-            alb = 0
-            emis = 1
+            gamma(b) = 0
+            alb(b) = 0
+            emis(b) = 1
             if (i > 0) then
-               if (reg%gamma(i) > 0) gamma = reg%gamma(i)
-               if (reg%albedo(i) > 0) alb = reg%albedo(i)
-               if (reg%emissivity(i) > 0) emis = reg%emissivity(i)
+               if (reg%gamma(i) > 0) gamma(b) = reg%gamma(i)
+               if (reg%albedo(i) > 0) alb(b) = reg%albedo(i)
+               if (reg%emissivity(i) > 0) emis(b) = reg%emissivity(i)
             end if
-            if (commit .and. gamma == 0) cycle
-            flux = 0
-            sun = 0
-            do s = 1, nsrc
-               if (src_id(s) == b) cycle
-               dist = norm2(rsrc(:,s) - r)
-               if (dist <= rad(s)) cycle
-               sun(:,s) = matmul((rsrc(:,s) - r) / dist, a)
-               flux(s) = lum(s) / (4 * PI * dist**2) * &
-                         swiftest_radiation_lit_fraction(r, rsrc(:,s), rad(s), nocc, rocc, rad_occ)
+            ! Only a body whose temperatures are to be kept, or that lights one, matters to a commit
+            if (commit .and. gamma(b) == 0 .and. .not. param%lfacet_mutual_heating) cycle
+            light(b)%lactive = .true.
+            associate(shp => self%shapes(k))
+               if (shp%exchange%nface == 0) call shp%exchange%setup(shp%mesh, &
+                                                   merge(param%facet_view_rays, 0_I4B, param%ifacet_self >= FACET_SELF_RECAPTURE))
+               allocate(light(b)%solar(shp%mesh%nface), light(b)%thermal(shp%mesh%nface), source=0.0_DP)
+               flux = 0
+               do s = 1, nsrc
+                  if (src_id(s) == b) cycle
+                  d = rsrc(:,s) - r(:,b)
+                  dist = norm2(d)
+                  if (dist <= rad(s)) cycle
+                  flux(s) = lum(s) / (4 * PI * dist**2) * &
+                            swiftest_radiation_lit_fraction(r(:,b), rsrc(:,s), rad(s), nocc, rocc, rad_occ)
+                  if (flux(s) > 0) call facet_illuminate(shp, flux(s), matmul(d / dist, amat), lshadow, light(b)%solar, light(b))
+               end do
+               if (shp%heat_offset >= 0) then
+                  s = shp%heat_offset + 1
+                  if (self%facet_state(s) == 0) then
+                     self%facet_state(s) = param%dt
+                     self%facet_state(s+1:s+FACET_LAYERS*shp%mesh%nface) = &
+                        ((1-alb(b)) * sum(flux) / (4 * emis(b) * param%sigma_sys))**0.25_DP
+                  end if
+               end if
+            end associate
+         end do
+
+         ! The light of the other meshes, from what they give off under the luminous bodies alone. Light that goes from one
+         ! body to another and back is left out: it is weaker by the solid angle of a body seen from the other, over pi.
+         if (param%lfacet_mutual_heating .and. count(light(:)%lactive) > 1) then
+            do e = 0, n
+               if (light(e)%lactive) call reradiate(e, .false.)
             end do
-            call integrate_faces(self%shapes(k), acc(:,b), tau(:,b))
-            acc(:,b) = matmul(a, acc(:,b)) / mass
-            tau(:,b) = matmul(a, tau(:,b))
+            do b = 0, n
+               if (.not. light(b)%lactive) cycle
+               do e = 0, n
+                  if (e == b .or. .not. light(e)%lactive) cycle
+                  d = r(:,e) - r(:,b)
+                  dist = norm2(d)
+                  if (dist <= size_of(e)) cycle
+                  d = d / dist
+                  call facet_beam(self%shapes(ishape(e)), light(e), matmul(-d, a(:,:,e)), beam(1), beam(2))
+                  lit = swiftest_radiation_lit_fraction(r(:,b), r(:,e), size_of(e), nocc, rocc, rad_occ) / dist**2
+                  beam = beam * lit
+                  if (all(beam <= 0)) cycle
+                  call mutual(self%shapes(ishape(b)), light(b))
+               end do
+            end do
+         end if
+
+         do b = 0, n
+            if (.not. light(b)%lactive) cycle
+            associate(shp => self%shapes(ishape(b)), ex => self%shapes(ishape(b))%exchange)
+               acc(:,b) = light(b)%force
+               tau(:,b) = light(b)%torque
+               if (lheating .and. gamma(b) == 0) then
+                  ! All that lands leaves at once, so that the recoil after every bounce follows from where it first lands
+                  do f = 1, ex%nface
+                     lit = ex%area(f) * (light(b)%solar(f) + light(b)%thermal(f))
+                     acc(:,b) = acc(:,b) + lit * ex%recoil_all(1:3,f)
+                     tau(:,b) = tau(:,b) + lit * ex%recoil_all(4:6,f)
+                  end do
+               else
+                  call reradiate(b, commit)
+                  do f = 1, ex%nface
+                     lit = ex%area(f) * (light(b)%out_solar(f) + light(b)%out_thermal(f))
+                     acc(:,b) = acc(:,b) + lit * ex%recoil(1:3,f)
+                     tau(:,b) = tau(:,b) + lit * ex%recoil(4:6,f)
+                  end do
+               end if
+               acc(:,b) = sqrt(param%inv_c2) * matmul(a(:,:,b), acc(:,b)) / mass(b)
+               tau(:,b) = sqrt(param%inv_c2) * matmul(a(:,:,b), tau(:,b))
+            end associate
          end do
          if (commit) then
             self%facet_time = t
@@ -1474,13 +1759,13 @@ contains
                call swiftest_obl_set_cb_rot(cb)
                w1 = cb%rot * DEG2RAD
             else
-               a = rigid_body_principal_matrix(pl%attitude(:,i), self%figure_principal(pl%id(i)))
+               amat = rigid_body_principal_matrix(pl%attitude(:,i), self%figure_principal(pl%id(i)))
                im = pl%Ip(:,i)
                ifig = self%figure_index(pl%id(i))
                if (ifig > 0) im = im - self%figures(ifig)%core_inertia
                mr2 = pl%mass(i) * pl%radius(i)**2
                w0 = pl%rot(:,i) * DEG2RAD
-               w1 = w0 + matmul(a, matmul(dl,a) / im) / mr2
+               w1 = w0 + matmul(amat, matmul(dl,amat) / im) / mr2
                pl%rot(:,i) = w1 * RAD2DEG
             end if
             if (id > 0) call self%book_ledger(id, dE=0.5_DP * dot_product(w0+w1, dl), dL=dl)
@@ -1488,53 +1773,41 @@ contains
       end associate
 
    contains
-      subroutine integrate_faces(shp, force, torque)
-         type(swiftest_shape), intent(inout) :: shp
-         real(DP), intent(out) :: force(3), torque(3)
-         real(DP) :: x(3), normal(3), area, q, incident, outgoing, df(3), es, temp(FACET_LAYERS)
-         integer :: f, l, start, pos
-         force = 0
-         torque = 0
-         es = emis * param%sigma_sys
-         associate(mesh => shp%mesh)
-            start = shp%heat_offset + 1
-            if (start > 0) then
-               if (self%facet_state(start) == 0) then
-                  self%facet_state(start) = param%dt
-                  self%facet_state(start+1:start+FACET_LAYERS*size(mesh%tri,2)) = ((1-alb)*sum(flux)/(4*es))**0.25_DP
-               end if
+
+      subroutine reradiate(ib, lcommit)
+         !! The light leaving body ib, with its heat columns if it has any
+         implicit none
+         integer(I4B), intent(in) :: ib
+         logical,      intent(in) :: lcommit
+         integer(I4B) :: i0, i1
+
+         associate(shp => self%shapes(ishape(ib)))
+            if (shp%heat_offset >= 0) then
+               i0 = shp%heat_offset + 1
+               i1 = shp%heat_offset + 1 + FACET_LAYERS * shp%mesh%nface
+               call facet_reradiate(shp, lheating, alb(ib), emis(ib), param%sigma_sys, gamma(ib), t - self%facet_time, &
+                                    self%facet_state(i0:i1), lcommit, light(ib))
+            else
+               gamma(ib) = 0
+               call facet_reradiate(shp, lheating, alb(ib), emis(ib), param%sigma_sys, 0.0_DP, 0.0_DP, w0(1:0), .false., &
+                                    light(ib))
             end if
-            do f = 1, size(mesh%tri,2)
-               associate(u => mesh%tri(1:3,f), v => mesh%tri(4:6,f), w => mesh%tri(7:9,f))
-                  x = (u + v + w) / 3
-                  area = 0.5_DP * norm2((v-u) .cross. (w-u))
-               end associate
-               normal = mesh%pnorm(:3,f)
-               incident = 0
-               df = 0
-               do l = 1, nsrc
-                  q = flux(l) * dot_product(normal, sun(:,l))
-                  if (q <= 0) cycle
-                  if (mesh%shadowed(f, x, sun(:,l))) cycle
-                  incident = incident + q
-                  df = df - q * sun(:,l)
-               end do
-               outgoing = incident
-               if (start > 0) then
-                  pos = start + FACET_LAYERS * (mesh%fid(f)-1)
-                  call facet_heat(self%facet_state(pos+1:pos+FACET_LAYERS), self%facet_state(start), &
-                                  t-self%facet_time, gamma, es, (1-alb)*incident, temp)
-                  if (commit) self%facet_state(pos+1:pos+FACET_LAYERS) = temp
-                  outgoing = alb * incident + es * temp(1)**4
-               end if
-               if (commit) cycle
-               ! Incident momentum plus diffuse reflection and Lambertian thermal emission.
-               df = area * sqrt(param%inv_c2) * (df - (2.0_DP/3) * outgoing * normal)
-               force = force + df
-               torque = torque + (x .cross. df)
-            end do
          end associate
-      end subroutine integrate_faces
+      end subroutine reradiate
+
+      subroutine mutual(shp, on)
+         !! Adds the light of another mesh. One set of shadow rays serves the sunlight it scatters and its thermal radiation
+         implicit none
+         type(swiftest_shape), intent(in)    :: shp
+         type(facet_light),    intent(inout) :: on
+         real(DP), dimension(:), allocatable :: landing
+
+         allocate(landing(shp%mesh%nface), source=0.0_DP)
+         call facet_illuminate(shp, sum(beam), matmul(d, a(:,:,b)), lshadow, landing, on)
+         on%solar(:) = on%solar(:) + beam(1) / sum(beam) * landing(:)
+         on%thermal(:) = on%thermal(:) + beam(2) / sum(beam) * landing(:)
+      end subroutine mutual
+
    end subroutine swiftest_facet_radiation
 
 

@@ -585,6 +585,27 @@ contains
       body_shape_mesh_shadowed = hit > 0
    end function body_shape_mesh_shadowed
 
+
+   module subroutine body_shape_mesh_first_hit(self, i, x, dir, hit, dist)
+      !! author: David A. Minton
+      !!
+      !! The segment reaches 3 r_out, past anything on the mesh from a start within r_out of the origin
+      implicit none
+      ! Arguments
+      class(body_shape_mesh),    intent(in)  :: self
+      integer(I4B),              intent(in)  :: i
+      real(DP), dimension(NDIM), intent(in)  :: x
+      real(DP), dimension(NDIM), intent(in)  :: dir
+      integer(I4B),              intent(out) :: hit
+      real(DP),                  intent(out) :: dist
+
+      call segment_bvh(self, x, 3 * self%r_out * dir, dist, hit, i)
+      dist = 3 * self%r_out * dist
+
+      return
+   end subroutine body_shape_mesh_first_hit
+
+
    subroutine segment_bvh(mesh, p0, d, tbest, ibest, ignore)
       !! First crossing of the segment p0 + t d, 0 <= t <= 1, with a face (Moller and Trumbore 1997), through the hierarchy
       implicit none

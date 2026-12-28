@@ -305,8 +305,9 @@ area :math:`A` and outward normal :math:`\hat{\mathbf n}` receives irradiance
 Incoming momentum and diffuse reflection are summed over sources. Thermal emission occurs once,
 including on the night side. A ray from each face centroid tests self-shadowing. Eclipses by other
 bodies use the visible fraction of the source at the target center. This approximation uses parallel
-rays across a body and omits partial shadowing within triangles, mutual heating, multiple scattering,
-lateral conduction and velocity-dependent radiation drag.
+rays across a body and omits partial shadowing within triangles, lateral conduction and
+velocity-dependent radiation drag. The expression above holds for a face with an open sky. The next
+section covers faces that see each other.
 
 Positive thermal inertia ``gamma`` gives each face a separate 32-layer heat column with an insulated
 lower boundary. In depth divided by the square root of diffusivity, the first cell is half the
@@ -326,8 +327,56 @@ facet radiation for the whole simulation to avoid counting the same momentum twi
 ``FACET_RADIATION`` by the same rule, so a parameter file that leaves it out, or sets it where it
 cannot apply, runs from the command line as it does from Python.
 
+Light exchanged between facets
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+On a concave or rough body, some of the light that leaves one face lands on another. The fraction from
+face :math:`i` to face :math:`j` is the view factor
+
+.. math::
+
+   F_{ij} = \frac{1}{\pi A_i} \int_{A_i} \int_{A_j} V \frac{\cos\theta_i \cos\theta_j}{r^2} \, dA_j \, dA_i,
+
+with :math:`V` one where the line between the two points is clear and zero elsewhere. It is constant for a
+rigid body, so Swiftest finds it once, when the light first falls on the mesh, by tracing ``facet_view_rays``
+rays from each face (256 by default) with a fixed low-discrepancy sequence. Only pairs of faces that see each
+other are stored. Reciprocity, :math:`A_i F_{ij} = A_j F_{ji}`, holds to rounding.
+
+``facet_self_interaction`` chooses what the faces do to each other's light. Each choice adds to the one before:
+
+``"NONE"``
+   Nothing, as if every face had an open sky.
+``"SHADOW"``
+   They block the sunlight.
+``"RECAPTURE"``
+   They also take back the momentum of the light they catch. A photon that leaves one face and is absorbed by
+   another pushes them equally and in opposite directions along the same line, so it gives the body no net
+   force or torque. Only light that escapes to space does (`Rozitis and Green 2013
+   <https://doi.org/10.1093/mnras/stt750>`__).
+``"HEATING"`` (default)
+   They also absorb, scatter and re-emit that light, through every bounce. Sunlight is scattered with the Bond
+   albedo and thermal radiation with :math:`1 - \epsilon`. With thermal inertia, the surface temperatures are
+   solved together with the exchange.
+
+Use the first three for comparison only. Shadows without heating discard the energy that lands on the shading
+faces, and a body in light that is the same from every direction would then accelerate by itself. The error can
+exceed the effect: on the DART shape models of Dimorphos, shadows alone reverse the sign of the BYORP
+coefficient, and self-heating restores it to within about 10 to 20% of its value without shadows. A convex
+body gives the same result under every choice.
+
+``facet_mutual_heating=True`` also lights each mesh with what every other mesh scatters and radiates toward it.
+The other body is treated as a distant source whose brightness depends on direction, summed over its faces, so its
+day side is brighter than its night side. The light it receives in return is not passed back again. Bodies
+without a mesh do not take part. This traces another set of shadow rays for each pair of meshes, and is off by
+default.
+
+To study a mesh without a simulation, use :meth:`ShapeModel.radiation_recoil <swiftest.shape.ShapeModel.radiation_recoil>`
+with ``self_interaction=``.
+
 Averaged coefficients
 ~~~~~~~~~~~~~~~~~~~~~
+
+The averaged coefficients treat every face as if it had an open sky, like ``facet_self_interaction="NONE"``.
 
 After adding a massive secondary with ``shape=``, ``rotation=True`` and a luminous external perturber,
 compute both tables from its stored mesh with
@@ -475,7 +524,7 @@ Kepler orbital energy plus spin work from each pair update. The selected
 
 
 Selecting tidal pairs
-^^^^^^^^^^^^^^^^^^^^^
+~~~~~~~~~~~~~~~~~~~~~
 
 After adding the bodies, select equilibrium tides by ordered pairs of names. The first body
 dissipates and supplies its own positive ``k2``. The second raises the tide. Both must be

@@ -182,7 +182,7 @@ def illuminated(path, integrator="whm", gamma=0.0, spin=0.0, steps=1, dt=0.1, pr
 
 @pytest.mark.parametrize("integrator", ["whm", "ias15", "helio", "symba", "rmvs", "tu4"])
 def test_automatic_photon_impulse(tmp_path, integrator):
-    sim = illuminated(tmp_path, integrator)
+    sim = illuminated(tmp_path, integrator, facet_self_interaction="SHADOW")
     assert "facet_radiation" in sim.ledger.name.to_list()
     body = sim.to_xarray("data").sel(name="Rock")
     mesh = sim.shapes[1].mesh
@@ -241,7 +241,7 @@ def test_facet_selection(tmp_path):
 def test_concave_self_shadow(tmp_path):
     base = ShapeModel.from_ellipsoid(12, 10, 8, unit="m", subdivisions=1)
     vertices = base.vertices * np.random.default_rng(9).uniform(0.3, 1.7, (base.nvert, 1))
-    sim = illuminated(tmp_path, mesh=ShapeModel(vertices, base.faces, unit="m"))
+    sim = illuminated(tmp_path, mesh=ShapeModel(vertices, base.faces, unit="m"), facet_self_interaction="SHADOW")
     mesh = sim.shapes[1].mesh
     a, b, d = mesh.vertices[mesh.faces].transpose(1, 0, 2)
     av = np.cross(b - a, d - a) / 2

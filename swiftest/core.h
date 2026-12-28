@@ -28,3 +28,5 @@ void bindings_elliptic_integrals(int n, const double *x, const double *y, const 
     const double *phi, const double *nc, const double *m, const double *mc, double *rf, double *rj, double *f,
     double *pi3, double *pic);
 void bindings_rigid_body_free_flow(int n, const double *Ip, double *q, double *omega, const double *dt);
+void bindings_mesh_recoil(int nvert, int nface, const double *vert, const int *face, int nray, int nsun, const double *sun,
+    double *force, double *torque, double *incident, double *view, int *ierr);
