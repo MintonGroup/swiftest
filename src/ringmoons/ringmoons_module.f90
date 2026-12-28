@@ -287,7 +287,7 @@ module ringmoons
       end subroutine ringmoons_step_seed
 
       module subroutine ringmoons_step_ring_pl(self, cb, ring, dt, param, apl, mpl, stepfail, iring_out, dTorque_bin, &
-                                     dtnext)
+                                     dtnext, lswarm)
          implicit none
          class(swiftest_pl),                  intent(in)    :: self
             !! Swiftest massive body object
@@ -313,6 +313,9 @@ module ringmoons
          real(DP),                             intent(out), optional :: dtnext
             !! Longest step the bodies allow next. If dt was too long, the step fails and this is the step to repeat it
             !! with
+         logical, dimension(:),                intent(in),  optional :: lswarm
+            !! For each body, whether it is a swarm of smaller bodies (see swiftest_addon_swarm_bodies), which does not
+            !! interact with the ring as one body
       end subroutine ringmoons_step_ring_pl
 
       module subroutine ringmoons_step_kick_pl(self, cb, param, apl, mpl)

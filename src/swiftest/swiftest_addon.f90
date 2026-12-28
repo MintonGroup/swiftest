@@ -306,6 +306,58 @@ contains
    end subroutine swiftest_addon_prepare_restart_output
 
 
+   module subroutine swiftest_addon_swarm_bodies(self, nbody_system, lswarm, radius_member)
+      !! author: David A. Minton
+      !!
+      !! Marks the massive bodies the add-on treats as swarms: a body that stands for many smaller bodies of one size,
+      !! such as a LIPAD tracer, rather than for one coherent body. Other add-ons use this to treat a swarm by the size of
+      !! its members (Ringmoons, for one, does not torque a swarm as one body). An add-on marks only its own swarms and
+      !! leaves the other entries as they are. It marks none by default.
+      implicit none
+      ! Arguments
+      class(swiftest_addon),                intent(in)    :: self
+         !! Add-on
+      class(swiftest_nbody_system), target, intent(in)    :: nbody_system
+         !! Swiftest nbody system object
+      logical,  dimension(:),               intent(inout) :: lswarm
+         !! For each massive body, whether it is a swarm
+      real(DP), dimension(:),               intent(inout) :: radius_member
+         !! For each massive body marked as a swarm, the radius of the bodies it stands for
+
+      return
+   end subroutine swiftest_addon_swarm_bodies
+
+
+   module subroutine swiftest_addon_swarm_bodies_system(self, lswarm, radius_member)
+      !! author: David A. Minton
+      !!
+      !! Gathers from every add-on the massive bodies that are swarms of smaller bodies (see swiftest_addon_swarm_bodies),
+      !! and the radius of each swarm's members. With no add-on that marks any, no body is a swarm.
+      implicit none
+      ! Arguments
+      class(swiftest_nbody_system), target, intent(in)  :: self
+         !! Swiftest nbody system object
+      logical,  dimension(:), allocatable,  intent(out) :: lswarm
+         !! For each massive body, whether an add-on treats it as a swarm
+      real(DP), dimension(:), allocatable,  intent(out) :: radius_member
+         !! For each swarm, the radius of the bodies it stands for (zero for a body that is not a swarm)
+      ! Internals
+      integer(I4B) :: i, npl
+
+      npl = 0
+      if (allocated(self%pl)) npl = self%pl%nbody
+      allocate(lswarm(npl), radius_member(npl))
+      lswarm(:) = .false.
+      radius_member(:) = 0.0_DP
+      if ((npl == 0) .or. (.not. allocated(self%addons))) return
+      do i = 1, size(self%addons)
+         call self%addons(i)%item%swarm_bodies(self, lswarm, radius_member)
+      end do
+
+      return
+   end subroutine swiftest_addon_swarm_bodies_system
+
+
    module subroutine swiftest_addon_initialize_system(self, system_history, param)
       !! author: David A. Minton
       !!

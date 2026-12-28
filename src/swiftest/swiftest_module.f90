@@ -907,6 +907,8 @@ module swiftest
          !! Resolves a collision in place of the run's collision model, if the add-on takes it
       procedure :: body_counts      => swiftest_addon_body_counts
          !! Names the kinds of body the add-on keeps track of, and counts each, for the run's status line
+      procedure :: swarm_bodies     => swiftest_addon_swarm_bodies
+         !! Marks the massive bodies the add-on treats as swarms of smaller bodies, and gives the radius of their members
       procedure :: output_streams   => swiftest_addon_output_streams
          !! Names the add-on's output streams that have a frame_id column
       procedure :: frame_columns    => swiftest_addon_frame_columns
@@ -1222,6 +1224,8 @@ module swiftest
          !! Sets up each add-on once the system has been initialized
       procedure :: append_addon            => swiftest_addon_append_system
          !! Adds an add-on after those the system already has
+      procedure :: get_swarm_bodies        => swiftest_addon_swarm_bodies_system
+         !! Gathers from every add-on the massive bodies that are swarms of smaller bodies, and their members' radius
       procedure :: init_particle_info      => swiftest_util_setup_initialize_particle_info_system
          !! Initialize the nbody_system from input files
       procedure :: set_msys                => swiftest_util_set_msys
@@ -2967,6 +2971,28 @@ module swiftest
          class(swiftest_parameters),           intent(inout) :: param
             !! Current run configuration parameters
       end subroutine swiftest_addon_prepare_snapshot
+
+      module subroutine swiftest_addon_swarm_bodies(self, nbody_system, lswarm, radius_member)
+         implicit none
+         class(swiftest_addon),                intent(in)    :: self
+            !! Add-on
+         class(swiftest_nbody_system), target, intent(in)    :: nbody_system
+            !! Swiftest nbody system object
+         logical,  dimension(:),               intent(inout) :: lswarm
+            !! For each massive body, whether it is a swarm (set to true for the add-on's own swarms, left as is otherwise)
+         real(DP), dimension(:),               intent(inout) :: radius_member
+            !! For each massive body the add-on marks as a swarm, the radius of the bodies it stands for (left as is otherwise)
+      end subroutine swiftest_addon_swarm_bodies
+
+      module subroutine swiftest_addon_swarm_bodies_system(self, lswarm, radius_member)
+         implicit none
+         class(swiftest_nbody_system), target,  intent(in)  :: self
+            !! Swiftest nbody system object
+         logical,  dimension(:), allocatable,   intent(out) :: lswarm
+            !! For each massive body, whether an add-on treats it as a swarm of smaller bodies
+         real(DP), dimension(:), allocatable,   intent(out) :: radius_member
+            !! For each swarm, the radius of the bodies it stands for (zero for a body that is not a swarm)
+      end subroutine swiftest_addon_swarm_bodies_system
 
       module subroutine swiftest_addon_generate_collision(self, nbody_system, param, t, lhandled)
          implicit none
