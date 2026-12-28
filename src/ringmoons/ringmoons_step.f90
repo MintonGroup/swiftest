@@ -716,9 +716,11 @@ contains
       if (param%lringmoons_conversions) then
          if (nbody_system%pl%nbody > 0) call self%convert_to_seed(nbody_system, param, t + dt)
          ! A body that became a seed inside the rigid Roche limit is turned into ring material now, as seed%restructure
-         ! does at the end of every sub-step, so that no seed is left inside the rigid Roche limit at the end of the step
+         ! does at the end of every sub-step, so that no seed is left inside the rigid Roche limit at the end of the step.
+         ! So is a swarm handed over as ring material, which is an inactive seed that still has mass.
          associate(seed => self%seed, ring => self%ring)
-            if (any((seed%status(1:seed%nbody) == ACTIVE) .and. (seed%a(1:seed%nbody) <= ring%RRL))) then
+            if (any(((seed%status(1:seed%nbody) == ACTIVE) .and. (seed%a(1:seed%nbody) <= ring%RRL)) &
+                    .or. ((seed%status(1:seed%nbody) == INACTIVE) .and. (seed%mass(1:seed%nbody) > 0.0_DP)))) then
                lbook = param%lenergy .and. (self%ledger_id > 0)
                if (lbook) then
                   call nbody_system%get_energy_and_momentum(param)
@@ -883,12 +885,16 @@ contains
       logical                             :: lbodies, lbook
       real(DP), dimension(:), allocatable :: apl, mpl, apl_save, mpl_save
       real(DP)                            :: E_before, Lz_before
+      logical,  dimension(:), allocatable :: lswarm
+      real(DP), dimension(:), allocatable :: radius_member
 
       ! With RINGMOONS_CONVERSIONS, the massive bodies feel the ring and the central body through the same Ringmoons torques and
       ! accretion as the seeds. ringmoons_step_ring_pl works on 1D copies of their semimajor axes and masses (apl, mpl), and
       ! pl itself is changed only once, by ringmoons_step_kick_pl after the half-step succeeds, so a failed sub-step never
       ! has to restore it.
       lbodies = param%lringmoons_conversions .and. (nbody_system%pl%nbody > 0)
+      ! Swarms of small bodies (LIPAD tracers, say) do not feel the ring as one body (see swiftest_addon_swarm_bodies)
+      if (lbodies) call nbody_system%get_swarm_bodies(lswarm, radius_member)
 
       ! The energy before the half-step. Its change over the half-step goes to the "ringmoons" ledger entry. Ring
       ! material that lands on the central body changes the central body's binding energy too, which is not part of te but
@@ -942,7 +948,7 @@ contains
             ! After the seeds, the massive bodies interact with the ring as the seeds left it
             if (lbodies) then
                call ringmoons_step_ring_pl(nbody_system%pl, cb, ring, dtring, param, apl, mpl, stepfail, iring_pl, Tbin_pl, &
-                                           dtnext)
+                                           dtnext, lswarm)
                dt_bodies = min(dt_bodies, dtnext)
                if (stepfail) then
                   dtring = min(dtring / SUBMAX, dtnext)
@@ -1036,7 +1042,7 @@ contains
    end subroutine ringmoons_step_ring_and_particles
 
    module subroutine ringmoons_step_ring_pl(self, cb, ring, dt, param, apl, mpl, stepfail, iring_out, dTorque_bin, &
-                                            dtnext)
+                                            dtnext, lswarm)
       !! author: Kaustub P. Anand
       !!
       !! Advances the SyMBA bodies' 1D semimajor axes and masses (apl, mpl) by dt through the same interactions with the ring
@@ -1084,6 +1090,9 @@ contains
       real(DP),                             intent(out), optional :: dtnext
          !! Longest step the bodies allow next (see ringmoons_step_bodies). If dt was too long, the step fails and this is
          !! the step to repeat it with
+      logical, dimension(:),                intent(in),  optional :: lswarm
+         !! For each body, whether it is a swarm of smaller bodies (see swiftest_addon_swarm_bodies), which does not interact
+         !! with the ring as one body
       real(DP), dimension(:,:), allocatable :: Tbin
       real(DP) :: dtmax
 
@@ -1107,6 +1116,8 @@ contains
             if (linit) apl(i) = a
             hz = pl%rh(1, i) * vh(2) - pl%rh(2, i) * vh(1)
             lring(i) = (e < 1.0_DP) .and. (a > cb%radius) .and. (hz > 0.0_DP)
+            ! A swarm stands for many small bodies (a LIPAD tracer, say), which the ring does not torque as one body
+            if (present(lswarm)) lring(i) = lring(i) .and. (.not. lswarm(i))
          end do
          if (linit) mpl(1:npl) = pl%mass(1:npl)
          nring = count(lring(1:npl))

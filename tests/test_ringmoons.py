@@ -56,10 +56,10 @@ def _mars_ring_sim(simdir: Path, *, tstop: float, sigma0: float = 1e-12, nbins: 
     return sim
 
 
-def _add_moon(sim, name: str, a: float, mass: float) -> None:
-    """A moon on a circular, equatorial orbit, as dense as Phobos."""
+def _add_moon(sim, name: str, a: float, mass: float, capm: float = 0.0, e: float = 0.0, inc: float = 0.0) -> None:
+    """A moon, by default on a circular, equatorial orbit, as dense as Phobos."""
     radius = (3 * mass / (4 * np.pi * 1860.0 * sim.KG2MU / sim.M2DU**3)) ** (1 / 3)
-    sim.add_body(name=name, a=a, e=0.0, inc=0.0, mass=mass, radius=radius, rot=[0, 0, 0], Ip=[0.4] * 3)
+    sim.add_body(name=name, a=a, e=e, inc=inc, capm=capm, mass=mass, radius=radius, rot=[0, 0, 0], Ip=[0.4] * 3)
 
 
 def _run(sim) -> None:
@@ -140,15 +140,28 @@ def _lz_change(sim) -> np.ndarray:
     return (lz - lz[0]) / lz[0]
 
 
-def test_seed_merges_into_body_in_its_feeding_zone(tmp_path):
-    """A seed inside a body's feeding zone merges into it, with mass, z angular momentum and the energy budget kept."""
+def _collision_regimes(simdir: Path) -> list[str]:
+    """The regime of each collision in the run's collision log, in order."""
+    log = (simdir / "collisions.log").read_text() if (simdir / "collisions.log").exists() else ""
+    return [line.split("Regime:")[1].strip() for line in log.splitlines() if "Regime:" in line]
+
+
+def test_seed_in_feeding_zone_hits_body_through_collision_model(tmp_path):
+    """
+    A seed inside a body's feeding zone is handed to the run's collision model as an impact on the body, from a circular,
+    equatorial orbit: with the default MERGE model the body takes the seed's mass, and mass, z angular momentum and the
+    energy budget are kept. The Pebble starts on the far side of Mars from the Moon, outside its Hill sphere, so that it
+    turns into a seed before SyMBA could find it colliding with the Moon itself.
+    """
     sim = _mars_ring_sim(tmp_path, tstop=40 * DT)
     _add_moon(sim, "Moon", 5.0, 1e-6)
-    _add_moon(sim, "Pebble", 5.02, 1e-10)  # Becomes a seed inside the Moon's feeding zone
+    _add_moon(sim, "Pebble", 5.02, 1e-10, capm=180.0)  # Becomes a seed inside the Moon's feeding zone
     _add_moon(sim, "Far", 9.0, 1e-10)  # Becomes a seed far outside it
     moon_radius = float(sim.init_cond.radius.sel(name="Moon").values.ravel()[0])
     _run(sim)
 
+    # One collision, which the collision model resolved
+    assert _collision_regimes(tmp_path) == ["Merge"]
     bodies = _final_bodies(sim)
     assert set(bodies) == {"Mars", "Moon"}
     np.testing.assert_allclose(bodies["Moon"], 1e-6 + 1e-10, rtol=1e-12)
@@ -161,11 +174,11 @@ def test_seed_merges_into_body_in_its_feeding_zone(tmp_path):
     np.testing.assert_allclose(seeds["mass"].to_numpy(), [1e-10], rtol=1e-12)
     assert abs(seeds["a"].to_numpy()[0] - 9.0) < 0.01
 
-    merged = np.asarray(sim.ledger[sim.ledger.name == "ringmoons"].E)
-    assert merged[-1] != 0.0
-    # The budget also holds SyMBA's own energy error for the Moon's orbit, about 1e-14 of the energy at this step (Mars's
-    # spin makes up nearly all of the energy), which halving the step brings below 1e-15
-    np.testing.assert_allclose(_energy_budget(sim), 0, atol=3e-14)
+    # Making a body of the seed is a conversion, and the impact a collision; both are in the energy budget
+    converted = np.asarray(sim.ledger[sim.ledger.name == "ringmoons_conversions"].E)
+    assert converted[-1] != 0.0
+    assert np.asarray(sim.conservation.E_collisions)[-1] != 0.0
+    np.testing.assert_allclose(_energy_budget(sim), 0, atol=1e-14)
     np.testing.assert_allclose(_lz_change(sim), 0, atol=1e-14)
 
 

@@ -1071,6 +1071,13 @@ contains
       !! change in the system energy is booked to the "ringmoons_conversions" ledger entry. The seeds' semimajor axes are
       !! then adjusted at order m / M to keep the system's z angular momentum. The body's x and y angular momentum and its
       !! spin are not carried over (problem 22).
+      !!
+      !! A swarm, a body that stands for many smaller bodies such as a LIPAD tracer (see swiftest_addon_swarm_bodies), is
+      !! light by design, so the mass threshold does not apply to it: it is handed to Ringmoons only once its osculating
+      !! semimajor axis is inside the outer edge of the ring. Where its members are no larger than the ring particles, or
+      !! inside the rigid Roche limit, where only aggregates held together by their strength survive, its mass becomes ring
+      !! material, spread about its seed orbit by seed%restructure. Otherwise it becomes one seed with its total mass, as if
+      !! its members had gathered into one body.
       implicit none
       ! Arguments
       class(ringmoons_addon),       target, intent(inout) :: self
@@ -1089,15 +1096,19 @@ contains
       real(DP),     dimension(NDIM)           :: vh
       real(DP)                                :: a, e, inc, capom, omega, capm, varpi, lam, f, cape, capf, hz, E_before
       real(DP)                                :: Lz_before, dLz, Lz_seed
-      integer(I4B)                            :: i, j, k, k0, nconvert
+      integer(I4B)                            :: i, j, k, k0, nconvert, ibin
+      logical,      dimension(:), allocatable :: lswarm, ltoring
+      real(DP),     dimension(:), allocatable :: radius_member
 
       associate(pl => nbody_system%pl, npl => nbody_system%pl%nbody, cb => nbody_system%cb, ring => self%ring, &
                 seed => self%seed, sys => nbody_system)
          if (npl == 0) return
 
-         allocate(lconvert(npl), aseed(npl))
+         allocate(lconvert(npl), aseed(npl), ltoring(npl))
          lconvert(:) = .false.
+         ltoring(:) = .false.
          aseed(:) = 0.0_DP
+         call sys%get_swarm_bodies(lswarm, radius_member)
          do i = 1, npl
             if (pl%status(i) /= ACTIVE) cycle
             if (param%lgr) then ! vh holds the GR pseudovelocity, so get the true velocity first
@@ -1107,13 +1118,23 @@ contains
             end if
             call swiftest_orbel_xv2el(pl%mu(i), pl%rh(1, i), pl%rh(2, i), pl%rh(3, i), vh(1), vh(2), vh(3), &
                                       a, e, inc, capom, omega, capm, varpi, lam, f, cape, capf)
-            if ((pl%Gmass(i) >= self%demote_fraction * param%min_GMfrag) .and. (a >= ring%RRL)) cycle ! Stays a SyMBA body
+            if (lswarm(i)) then
+               if (a >= ring%r_outer) cycle ! A swarm outside the ring stays a SyMBA body
+            else
+               if ((pl%Gmass(i) >= self%demote_fraction * param%min_GMfrag) .and. (a >= ring%RRL)) cycle ! Stays a SyMBA body
+            end if
             if ((e >= 1.0_DP) .or. (a <= 0.0_DP)) cycle ! Unbound bodies are left to SyMBA's discard checks
             hz = pl%rh(1, i) * vh(2) - pl%rh(2, i) * vh(1)
             if (hz <= 0.0_DP) cycle ! Retrograde bodies are left to SyMBA's discard checks
             aseed(i) = hz**2 / pl%mu(i)
             if (aseed(i) <= cb%radius) cycle ! The seed orbit would be inside the central body
             lconvert(i) = .true.
+            ! A swarm whose members are no larger than the ring particles there becomes ring material. One inside the rigid
+            ! Roche limit does too, through seed%restructure, whatever the size of its members.
+            if (lswarm(i)) then
+               ibin = max(1, min(ring%nbins, ring%find_bin(aseed(i))))
+               ltoring(i) = (radius_member(i) <= ring%r_p(ibin))
+            end if
          end do
          nconvert = count(lconvert(:))
          if (nconvert == 0) return
@@ -1148,6 +1169,12 @@ contains
             seednew%mu(j) = cb%Gmass + pl%Gmass(i)
             seednew%radius(j) = pl%radius(i)
             seednew%density(j) = pl%density(i)
+            if (lswarm(i)) then
+               ! A swarm's members gather into one body of the swarm's mass and the members' density
+               if (pl%density(i) > 0.0_DP) seednew%radius(j) = (3 * pl%mass(i) / (4 * PI * pl%density(i)))**THIRD
+               ! An inactive seed that still has mass is ring material, which seed%restructure spreads into the ring
+               if (ltoring(i)) seednew%status(j) = INACTIVE
+            end if
             seednew%rhill(j) = seednew%a(j) * (seednew%mass(j) / cb%mass / 3)**THIRD
             seednew%ringbin(j) = ring%find_bin(seednew%a(j))
          end do
@@ -1235,18 +1262,23 @@ contains
    module subroutine ringmoons_util_merge_seeds_into_pl(self, nbody_system, param)
       !! author: David A. Minton
       !!
-      !! Merges seeds into the SyMBA massive bodies whose feeding zones they are in. The seeds do not feel the bodies'
-      !! gravity, so without this a seed would pass through a body's orbit. The rule is the one seeds use with each other
-      !! (see ringmoons_step_seed): a seed merges when its semimajor axis is within feeding_zone_factor mutual Hill radii of
-      !! the body's. The body's orbit sweeps radii from a (1 - e) to a (1 + e), so a e is added to the zone. A seed inside
-      !! more than one zone merges into the body whose semimajor axis is closest, relative to the size of its zone. Only
-      !! bound, prograde bodies take part, as in the ring step.
+      !! Hands seeds that run into SyMBA massive bodies to the run's collision model. The seeds do not feel the bodies'
+      !! gravity, so without this a seed would pass through a body's orbit. A seed meets a body when its semimajor axis is
+      !! within feeding_zone_factor mutual Hill radii of the body's, the rule seeds use with each other (see
+      !! ringmoons_step_seed). The body's orbit sweeps radii from a (1 - e) to a (1 + e), so a e is added to the zone. A seed
+      !! inside more than one zone meets the body whose semimajor axis is closest, relative to the size of its zone. Only
+      !! bound, prograde bodies take part, as in the ring step, and not swarms of small bodies (see
+      !! swiftest_addon_swarm_bodies), which do not sweep up a seed as one body.
       !!
-      !! The body takes the seed's mass and keeps its density, so its radius grows. If spins are integrated, the body keeps
-      !! its spin angular momentum; seeds are taken to rotate synchronously, and their spin is not carried over. The seed's
-      !! angular momentum m sqrt(mu a) goes to the bodies that grew, in proportion to the mass they took, with a velocity
-      !! change along their transverse directions in the equatorial plane, so the system keeps its z angular momentum. The
-      !! energy change, which is the dissipation of the merger, is booked to the "ringmoons" ledger entry.
+      !! Each seed that meets a body becomes a massive body in contact with it, on the circular orbit through the point of
+      !! contact that is closest to the equatorial plane (prograde, with its velocity parallel to the equator), which is
+      !! the seed's own orbit when the point is in the plane. The point of contact is set by an impact parameter drawn
+      !! uniformly over the target's cross section, about their relative velocity, so the impact speed comes from the
+      !! body's eccentricity and inclination. The pair is then resolved as a collision by the run's collision model, or by
+      !! an extension that takes it (LIPAD, for one), as for any other collision between massive bodies. The new bodies
+      !! take up the difference between the seeds' angular momentum m sqrt(mu a) and their own, so the system keeps its z
+      !! angular momentum, and the energy change of making them is booked to the "ringmoons_conversions" ledger entry; the
+      !! collision books its own.
       implicit none
       ! Arguments
       class(ringmoons_addon),       target, intent(inout) :: self
@@ -1256,26 +1288,34 @@ contains
       class(swiftest_parameters),           intent(inout) :: param
          !! Current run configuration parameters
       ! Internals
-      logical,      dimension(:), allocatable :: lbody
-      integer(I4B), dimension(:), allocatable :: itarget, idgrew
-      real(DP),     dimension(:), allocatable :: apl, epl, dmass, dmgrew
-      real(DP),     dimension(NDIM)           :: vh
+      logical,      dimension(:), allocatable :: lbody, lswarm
+      integer(I4B), dimension(:), allocatable :: itarget, idseed, idtarget
+      real(DP),     dimension(:), allocatable :: apl, epl, radius_member, rand_b, rand_phi
+      real(DP),     dimension(NDIM)           :: vh, rt, vt, rrel, vrel, vhat, phat, qhat, zhat
       real(DP)                                :: a, e, inc, capom, omega, capm, varpi, lam, f, cape, capf, hz
-      real(DP)                                :: impact_b, best, rel, E_before, Lz_before
-      real(DP)                                :: mold, rold
-      integer(I4B)                            :: i, k, ngrew
+      real(DP)                                :: impact_b, best, rel, E_before, Lz_before, rsum, sintheta, costheta
+      integer(I4B)                            :: i, j, k, nimpact, i1, i2
+      logical                                 :: lcollision
+      class(swiftest_pl),         allocatable :: plnew
+      type(collision_list_plpl)               :: impacts
+      character(*), parameter                 :: SEEDFMT = '("Seed",I0.7)'
+      character(NAMELEN)                      :: newname
+      real(DP),                     parameter :: CONTACT = 1.0_DP - 1e-9_DP
+         !! Separation of a seed from its target, as a fraction of the sum of their radii, so that the collision check
+         !! finds them touching however the last bit rounds
 
       associate(pl => nbody_system%pl, npl => nbody_system%pl%nbody, cb => nbody_system%cb, ring => self%ring, &
                 seed => self%seed, Ns => self%seed%nbody, sys => nbody_system)
          if ((npl == 0) .or. (Ns == 0)) return
 
-         ! The bound, prograde bodies and their osculating semimajor axes and eccentricities
+         ! The bound, prograde bodies that are not swarms, and their osculating semimajor axes and eccentricities
+         call sys%get_swarm_bodies(lswarm, radius_member)
          allocate(lbody(npl), apl(npl), epl(npl))
          lbody(:) = .false.
          apl(:) = 0.0_DP
          epl(:) = 0.0_DP
          do i = 1, npl
-            if (pl%status(i) /= ACTIVE) cycle
+            if ((pl%status(i) /= ACTIVE) .or. lswarm(i)) cycle
             if (param%lgr) then ! vh holds the GR pseudovelocity, so get the true velocity first
                call swiftest_gr_pseudovel2vel(param, pl%mu(i), pl%rh(:, i), pl%vh(:, i), vh(:))
             else
@@ -1292,7 +1332,7 @@ contains
          end do
          if (.not. any(lbody(:))) return
 
-         ! The body each seed merges into, if any
+         ! The body each seed meets, if any
          allocate(itarget(Ns))
          itarget(:) = 0
          do k = 1, Ns
@@ -1311,38 +1351,91 @@ contains
          end do
          if (all(itarget(:) == 0)) return
 
-         ! The energy and the angular momentum before the mergers
+         nimpact = count(itarget(:) > 0)
+
+         ! The energy and the angular momentum before the seeds become bodies
          call sys%get_energy_and_momentum(param)
          E_before = sys%te
          Lz_before = sys%L_total(3)
 
-         allocate(dmass(npl))
-         dmass(:) = 0.0_DP
+         ! Make a massive body of each seed, in contact with the body it meets
+         allocate(plnew, mold=pl)
+         call plnew%setup(nimpact, param)
+         allocate(idseed(nimpact), idtarget(nimpact), rand_b(nimpact), rand_phi(nimpact))
+         call random_number(rand_b)
+         call random_number(rand_phi)
+         zhat(:) = [0.0_DP, 0.0_DP, 1.0_DP]
+         j = 0
          do k = 1, Ns
             if (itarget(k) == 0) cycle
-            dmass(itarget(k)) = dmass(itarget(k)) + seed%mass(k)
-         end do
+            j = j + 1
+            i = itarget(k)
+            ! A seed still has its temporary id if it was spawned after the last output, so give it a permanent one
+            if (seed%id(k) < 0) then
+               sys%maxid = sys%maxid + 1
+               seed%id(k) = sys%maxid
+               write(newname, SEEDFMT) seed%id(k)
+               call seed%info(k)%set_value(name=newname)
+            end if
+            idseed(j) = seed%id(k)
+            idtarget(j) = pl%id(i)
+            plnew%id(j) = seed%id(k)
+            plnew%info(j) = seed%info(k)
+            plnew%status(j) = ACTIVE
+            plnew%mass(j) = seed%mass(k)
+            plnew%Gmass(j) = seed%Gmass(k)
+            plnew%radius(j) = seed%radius(k)
+            plnew%density(j) = seed%density(k)
+            plnew%mu(j) = cb%Gmass + seed%Gmass(k)
 
-         ! Grow the bodies. They keep their density and their spin angular momentum.
-         ngrew = count(dmass(:) > 0.0_DP)
-         allocate(idgrew(ngrew), dmgrew(ngrew))
-         ngrew = 0
-         do i = 1, npl
-            if (dmass(i) <= 0.0_DP) cycle
-            ngrew = ngrew + 1
-            idgrew(ngrew) = pl%id(i)
-            dmgrew(ngrew) = dmass(i)
-            mold = pl%mass(i)
-            rold = pl%radius(i)
-            pl%mass(i) = pl%mass(i) + dmass(i)
-            pl%Gmass(i) = param%GU * pl%mass(i)
-            pl%mu(i) = cb%Gmass + pl%Gmass(i)
-            if (pl%density(i) > 0.0_DP) pl%radius(i) = (3 * pl%mass(i) / (4 * PI * pl%density(i)))**THIRD
-            if (param%lrotation) pl%rot(:, i) = pl%rot(:, i) * (mold * rold**2) / (pl%mass(i) * pl%radius(i)**2)
-         end do
+            ! The target's position and true velocity
+            rt(:) = pl%rh(:, i)
+            if (param%lgr) then
+               call swiftest_gr_pseudovel2vel(param, pl%mu(i), pl%rh(:, i), pl%vh(:, i), vt(:))
+            else
+               vt(:) = pl%vh(:, i)
+            end if
 
-         ! Remove the merged seeds. Their mass is zeroed first, because restructure turns any inactive seed that still has
-         ! mass into ring material.
+            ! The point of contact, from an impact parameter b = rsum sqrt(u), which is uniform over the cross section,
+            ! about the relative velocity the seed would have at the target's position
+            rsum = plnew%radius(j) + pl%radius(i)
+            vrel(:) = circular_velocity(plnew%mu(j), rt) - vt(:)
+            if (norm2(vrel(:)) > 0.0_DP) then
+               vhat(:) = vrel(:) / norm2(vrel(:))
+            else
+               vhat(:) = -rt(:) / norm2(rt(:))
+            end if
+            ! Two directions perpendicular to the relative velocity
+            phat(:) = zhat(:) .cross. vhat(:)
+            if (norm2(phat(:)) <= 1e-8_DP) phat(:) = [1.0_DP, 0.0_DP, 0.0_DP] .cross. vhat(:)
+            phat(:) = phat(:) / norm2(phat(:))
+            qhat(:) = vhat(:) .cross. phat(:)
+            sintheta = sqrt(rand_b(j))
+            costheta = sqrt(1.0_DP - sintheta**2)
+            rrel(:) = CONTACT * rsum * (-costheta * vhat(:) + sintheta * (cos(TWOPI * rand_phi(j)) * phat(:) &
+                                                                        + sin(TWOPI * rand_phi(j)) * qhat(:)))
+            plnew%rh(:, j) = rt(:) + rrel(:)
+            plnew%vh(:, j) = circular_velocity(plnew%mu(j), plnew%rh(:, j))
+         end do
+         seed%maxid = sys%maxid
+
+         ! Orbital elements, if the bodies store them, so that the arrays stay aligned when the bodies are appended
+         if (allocated(pl%a)) call plnew%xv2el(cb)
+         do j = 1, nimpact
+            call plnew%info(j)%set_value(particle_type=PL_TYPE_NAME, status="ACTIVE", origin_type="Seed impact", &
+                                         origin_time=sys%t, origin_rh=plnew%rh(:, j), origin_vh=plnew%vh(:, j))
+         end do
+         call sys%record_pl(plnew, param)
+         plnew%ldiscard(1:nimpact) = .false.
+         if (allocated(plnew%lcollision)) plnew%lcollision(1:nimpact) = .false.
+         if (param%lgr) call plnew%v2pv(param)
+         if (param%lrotation) then
+            plnew%Ip(:, 1:nimpact) = 0.4_DP
+            plnew%rot(:, 1:nimpact) = 0.0_DP
+         end if
+
+         ! Remove the seeds. Their mass is zeroed first, because restructure turns any inactive seed that still has mass
+         ! into ring material.
          do k = 1, Ns
             if (itarget(k) == 0) cycle
             seed%status(k) = INACTIVE
@@ -1352,22 +1445,53 @@ contains
          call seed%compact(ring)
          if (size(seed%status) > seed%nbody) seed%ringbin(seed%nbody+1:size(seed%status)) = 0
 
-         ! The bodies' masses changed, so re-sort them and update which are fully interacting
+         ! Add the new bodies. rearray re-sorts the bodies and rebuilds the pair and encounter lists.
+         call pl%append(plnew, lsource_mask=[(.true., j = 1, nimpact)])
          call pl%rearray(nbody_system, param)
-         call pl%set_rhill(cb)
          call pl%h2b(cb)
          param%lfirstkick = .true.
-
-         ! The bodies that grew take up the seeds' angular momentum, in proportion to the mass they took
-         call ringmoons_util_restore_lz(nbody_system, param, Lz_before, idgrew(:), dmgrew(:))
-
+         call ringmoons_util_restore_lz(nbody_system, param, Lz_before, idseed(:), plnew%mass(1:nimpact))
          if (param%lenergy) then
             call sys%get_energy_and_momentum(param)
-            call sys%book_ledger(self%ledger_id, dE=sys%te - E_before)
+            call sys%book_ledger(self%ledger_id_conversions, dE=sys%te - E_before)
          end if
+
+         ! Resolve the impacts as collisions between massive bodies
+         call impacts%setup(int(nimpact, kind=I8B))
+         do j = 1, nimpact
+            i1 = findloc(pl%id(1:npl), idseed(j), dim=1)
+            i2 = findloc(pl%id(1:npl), idtarget(j), dim=1)
+            impacts%index1(j) = i1
+            impacts%index2(j) = i2
+            impacts%id1(j) = idseed(j)
+            impacts%id2(j) = idtarget(j)
+            impacts%lvdotr(j) = (dot_product(pl%rh(:, i1) - pl%rh(:, i2), pl%vb(:, i1) - pl%vb(:, i2)) < 0.0_DP)
+            impacts%status(j) = ACTIVE
+         end do
+         ! Outside a step, at recursion level -1: SyMBA tests only the bodies whose recursion level is at least the one
+         ! given, and a new body's is -1
+         call impacts%collision_check(sys, param, sys%t, param%dt, -1, lcollision)
+         if (lcollision) call impacts%resolve_collision(sys, param, sys%t, param%dt, -1)
+         call impacts%setup(0_I8B)
       end associate
 
       return
+
+   contains
+
+      pure function circular_velocity(mu, r) result(v)
+         !! Velocity on the prograde circular orbit through r that is closest to the equatorial plane: speed sqrt(mu / |r|),
+         !! parallel to the equator and perpendicular to r
+         implicit none
+         real(DP),               intent(in) :: mu !! G (M + m)
+         real(DP), dimension(:), intent(in) :: r  !! Position
+         real(DP), dimension(NDIM)          :: v  !! Velocity
+         real(DP), dimension(NDIM)          :: t
+
+         t(:) = [-r(2), r(1), 0.0_DP]
+         v(:) = sqrt(mu / norm2(r(:))) * t(:) / norm2(t(:))
+      end function circular_velocity
+
    end subroutine ringmoons_util_merge_seeds_into_pl
 
    module subroutine ringmoons_util_velocity_dispersion_ring(self, cb, param)

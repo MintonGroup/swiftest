@@ -185,6 +185,12 @@ An add-on that keeps track of kinds of body of its own also overrides ``body_cou
 which names each kind and counts it for the run's status report, after the system's ``pl``, ``plm`` and ``tp``
 (Ringmoons: ``seeds``). The log file shows the counts as columns of a table, so the list of labels must depend only on
 the add-on's configuration, as that of ``frame_columns`` does; a change of it starts a new table header.
+
+An add-on whose massive bodies stand for swarms of small members (LIPAD's tracers) overrides
+``swarm_bodies(nbody_system, lswarm, radius_member)``: it sets ``lswarm(i)`` for each such body and
+``radius_member(i)`` to the radius of its members. Other add-ons ask for the merged answer of every add-on through
+``nbody_system%get_swarm_bodies(lswarm, radius_member)``. Ringmoons uses it to hand a swarm to the ring by the size of
+its members rather than its total mass, and keeps ring torques and seed mergers to the bodies that are not swarms.
 ``swiftest_arrow_store`` exports the helpers the Ringmoons streams use (``swiftest_arrow_join_path``,
 ``swiftest_arrow_init_empty_stream``, ``swiftest_arrow_truncate_by_frame_id``, ``swiftest_arrow_truncate_by_time``,
 ``swiftest_arrow_find_time_row``, ``swiftest_arrow_time_tol``). From
