@@ -22,9 +22,10 @@ import astropy.units as u
 import matplotlib.pyplot as plt
 import numpy as np
 import pyshtools
+from astropy.time import Time
 from scipy.interpolate import make_interp_spline
 from scipy.optimize import brentq
-from scipy.spatial.transform import Rotation, Slerp
+from scipy.spatial.transform import Slerp
 from swiftest.core import el2xv, xv2el
 
 import swiftest
@@ -47,54 +48,26 @@ mu = (grail.gm * u.m**3 / u.s**2).to_value(u.km**3 / u.day**2)
 r0, v0 = el2xv([mu], [a0], [e0], [i0], [node0], [omega0], [0.0])
 
 # %%
-# Orient the Moon at the epoch
-# ----------------------------
+# Read the Moon and planets from DE421
+# ------------------------------------
 #
 # The paper takes the lunar orientation and the Earth and Sun trajectories
 # from DE421 throughout. Here DE421 supplies only the initial states. The
 # three simulations then advance their own bodies, including the lunar spin.
 #
-# The columns of the matrix are the principal axes in ECLIPJ2000. From the
-# SPICE kernels moon_080317.tf and moon_pa_de421_1900-2050.bpc, take the
-# rotation R and its derivative from sxform("MOON_PA_DE421", "ECLIPJ2000", et)
-# at et = 788961669.1838934 TDB seconds past J2000. The angular velocity
-# comes from the skew matrix dR/dt times R transpose, converted to degrees/day.
-# Rotate both inertial vectors into ecliptic axes without adding a frame velocity.
+# JPL Horizons serves only its current ephemeris, so read DE421 from SPICE
+# kernels instead. Swiftest fetches these from NAIF's generic kernels on
+# first use and caches them: the planetary ephemeris, the DE421 lunar
+# orientation, and the frame kernel that names its principal axes MOON_PA.
+# That frame gives the Moon's attitude and its instantaneous spin, librations
+# included. The epoch is 2025 January 1, 00:00 UTC.
 
-axes = np.array(
-    [
-        [-0.473517394081664, -0.880783676490047, -0.00118014015509845],
-        [0.880438383613875, -0.473368468791925, 0.0273960838985252],
-        [-0.0246886646357515, 0.0119334815650796, 0.999623960225164],
-    ]
-)
-spin = np.array([-0.007247983765952193, 0.35703227423908956, 13.17182908712966])
-
-# %%
-# Geometric SPICE states at the same epoch, in km and km/s from de421.bsp
-# (spkez with aberration correction NONE). The Moon is relative to Earth.
-# Earth is relative to the Sun, as are planetary barycenters 1, 2 and 4 to 8.
-# Storing these vectors here keeps the example independent of a SPICE install.
-
-# fmt: off
-states = {
-    "Moon": [152116.875597601, -348772.773021786, -30661.4404852602, 0.932547350539611, 0.446665332505304, 0.0383515895199613],
-    "Earth": [-26732723.1748628, 144658184.638052, -7643.65067047217, -29.7891842164625, -5.52988419665689, 9.24321672529686e-06],
-    "Mercury": [-57939103.4166889, -24196559.1673406, 3336890.83456776, 8.70172394297677, -42.8413275857764, -4.29920060663926],
-    "Venus": [67828588.4390984, 84107838.8424708, -2758658.13718904, -27.3683748802035, 21.8331676119178, 1.87902793782492],
-    "Mars": [-78044616.886248, 228171445.213505, 6695370.96522567, -22.0099424570804, -5.78120576416475, 0.418625193436142],
-    "Jupiter": [157979475.969666, 743718913.412908, -6623948.30240787, -12.9442901339834, 3.33225949566784, 0.275764005450799],
-    "Saturn": [1415355862.92242, -263981879.150328, -51742453.8477063, 1.22779208230635, 9.48106498758913, -0.213933674594568],
-    "Uranus": [1661078464.35078, 2407701206.36177, -12596541.7146963, -5.66832157989223, 3.5555850915519, 0.0866549940072822],
-    "Neptune": [4469974780.99891, -94873742.0845913, -101052880.066343, 0.0679874011628091, 5.47261242479766, -0.114216811750802],
+epoch = Time("2025-01-01", scale="utc")
+de421 = {
+    "source": "spice",
+    "kernels": ["de421.bsp", "moon_pa_de421_1900-2050.bpc", "moon_080317.tf"],
+    "body_frame": {"Moon": "MOON_PA"},
 }
-# fmt: on
-
-
-def state(name):
-    """Return the initial position and velocity in km and km/day (the table gives km and km/s)."""
-    rv = np.array(states[name])
-    return rv[:3], (rv[3:] * u.km / u.s).to_value(u.km / u.day)
 
 
 # %%
@@ -103,15 +76,14 @@ def state(name):
 #
 # Use the 14 relaxation modes fitted in Example 3.6, with the same mantle
 # moments and fluid-core coupling. Both representations of the Moon start
-# with the same orientation and spin. The central Moon carries the full
+# with the DE421 orientation and spin, and the fluid core with the same
+# rate about the polar axis. The central Moon carries the full
 # degree-100 field and the massive Moon in the Earth system carries degrees
 # 2 and 3. Each evolves independently under the tides it experiences.
 
 beta, gamma = 631.0213e-6, 227.7317e-6
 C = 0.392728 * 3 * (1 + beta) / (3 + beta + gamma - beta * gamma)
 figure = {
-    "attitude": Rotation.from_matrix(axes),
-    "rot": spin,
     "Ip": [C] * 3,
     "k2_elastic": 0.022749186427697562,
     "k2_mode": [
@@ -148,7 +120,6 @@ figure = {
     ],
     "core_inertia": 7e-4 * C,
     "core_friction": 1.64e-8 * C,
-    "core_rot": [0.0, 0.0, np.linalg.norm(spin)],
 }
 
 # %%
@@ -156,11 +127,11 @@ figure = {
 # --------------------------
 #
 # Use WHM at all levels for this long run (see Example 3.4 for the integrator
-# comparison). The steps are 20 seconds, 20 minutes and 4 hours. The two
-# outer levels use the Swiftest catalogue for physical properties only.
-# Replace the catalogue state vectors with the DE421 vectors above. Swiftest
-# inserts the Moon and Earth hosts, correctly offset to their system barycenters.
-# The seven other planets contribute direct tides alongside the Earth and Sun.
+# comparison). The steps are 20 seconds, 20 minutes and 4 hours. Every level
+# takes its states from DE421 and its physical properties from the Swiftest
+# catalogue, and the central Moon takes the GRAIL field. Swiftest inserts the
+# Moon and Earth hosts, correctly offset to their system barycenters. The
+# seven other planets contribute direct tides alongside the Earth and Sun.
 
 
 def propagate(folder, step=20):
@@ -175,26 +146,27 @@ def propagate(folder, step=20):
         general_relativity=False,
         close_encounter_check=True,
         compute_conservation_values=False,
+        ephemeris_date=epoch,
         dt=step * u.s,
         tstop=180.0,
         istep_out=120 // step,
         verbose=False,
     ) as lunar:
-        lunar.add_body(name="Moon", Gmass=mu, radius=radius, rh=[0.0, 0.0, 0.0], vh=[0.0, 0.0, 0.0], c_lm=clm, **figure)
-        lunar.add_body(name="Orbiter", rh=axes @ r0[0], vh=axes @ v0[0])
-        r, v = state("Moon")
-        earth = lunar.add_external_perturbers("Earth", host_rh=r, host_vh=v, step_multiplier=60, simdir="earth", integrator="whm")
+        lunar.add_solar_system_body("Moon", include_moons=False, **de421)
+        moon = lunar.init_cond.isel(time=0).sel(name="Moon")
+        core_rot = [0.0, 0.0, np.linalg.norm(moon.rot.values)]
+        lunar.modify_body(name="Moon", Gmass=mu, radius=radius, c_lm=clm, core_rot=core_rot, **figure)
+        # The published elements are in the lunar principal axes
+        axes = moon.attitude.swiftest.rotation()
+        lunar.add_body(name="Orbiter", rh=axes.apply(r0[0]), vh=axes.apply(v0[0]))
+        earth = lunar.add_external_perturbers("Earth", step_multiplier=60, simdir="earth", integrator="whm", **de421)
         earth.set_parameter(rotation=True, general_relativity=False, close_encounter_check=True)
-        earth.modify_body(name="Moon", c_lm=clm[:, :4, :4], **figure)
-        planets = [name for name in states if name not in ("Earth", "Moon")]
-        r, v = state("Earth")
+        earth.modify_body(name="Moon", radius=radius, c_lm=clm[:, :4, :4], core_rot=core_rot, **figure)
+        planets = ["Mercury", "Venus", "Mars", "Jupiter", "Saturn", "Uranus", "Neptune"]
         solar = earth.add_external_perturbers(
-            ["Sun", *planets], host_rh=r, host_vh=v, step_multiplier=12, simdir="solar", integrator="whm"
+            ["Sun", *planets], step_multiplier=12, simdir="solar", integrator="whm", **de421
         )
         solar.set_parameter(rotation=True, general_relativity=True, close_encounter_check=True)
-        for name in planets:
-            r, v = state(name)
-            solar.modify_body(name=name, rh=r, vh=v)
         lunar.run()
         data = lunar.to_xarray("data")
         orbiter = data.sel(name="Orbiter").transpose("time", ...)
@@ -246,7 +218,8 @@ def perilunes(t, positions, velocities, quaternions):
 
 
 events, altitude, p, q, direction = perilunes(time, r, v, attitude)
-np.testing.assert_allclose([time[-1], altitude[0], p[0], q[0]], [180, 50.48, 0, -0.04], atol=1e-9, rtol=0)
+# The osculating perilune argument is ill-conditioned for this polar orbit, so allow for roundoff in p and q
+np.testing.assert_allclose([time[-1], altitude[0], p[0], q[0]], [180, 50.48, 0, -0.04], atol=1e-7, rtol=0)
 latitude = np.degrees(np.arcsin(np.clip(direction[:, 2], -1, 1)))
 print(f"{len(events)} perilunes including insertion over {time[-1]:.0f} days")
 print(f"Perilune altitude: {altitude.min():.2f} to {altitude.max():.2f} km above the reference sphere")

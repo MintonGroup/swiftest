@@ -89,6 +89,10 @@ Initial Conditions Generation Functions
     init_cond.get_solar_system_body
     init_cond.horizons_query
     init_cond.get_solar_system_body_mass_rotation
+    spice.kernel_path
+    spice.loaded
+    spice.body_state
+    spice.body_orientation
     get_physical_properties
     get_catalogue_state
     PhysicalProperties

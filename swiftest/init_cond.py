@@ -22,7 +22,7 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 
 from . import _log, _warn, constants
-from .physical_properties import get_catalogue_state, get_physical_properties
+from .physical_properties import epoch_jd_tdb, get_catalogue_state, get_physical_properties
 
 if TYPE_CHECKING:
     from astroquery.jplhorizons import HorizonsClass
@@ -152,7 +152,7 @@ def horizons_query(
     id : string
         A string identifying which body is requested from JPL/Horizons
     ephemerides_start_date : string
-        Date to use when obtaining the ephemerides in the format YYYY-MM-DD.
+        Epoch of the ephemerides in TDB: a date (YYYY-MM-DD) or a date and time (YYYY-MM-DDTHH:MM:SS.ffffff).
     exclude_spacecraft: bool (optional) - Default True
         Indicate whether spacecraft ids should be exluded from the alternate id list
     verbose: bool (optional) - Default False
@@ -206,12 +206,13 @@ def horizons_query(
     # Horizons date time internal variables
     Horizons = _horizons_class()
 
-    tstart = datetime.date.fromisoformat(ephemerides_start_date)
-    tstep = datetime.timedelta(days=1)
-    tend = tstart + tstep
-    ephemerides_end_date = tend.isoformat()
-    ephemerides_step = "1d"
-    epochs = {"start": ephemerides_start_date, "stop": ephemerides_end_date, "step": ephemerides_step}
+    epochs: dict[str, str] | float
+    if len(ephemerides_start_date) == 10:
+        tstart = datetime.date.fromisoformat(ephemerides_start_date)
+        tend = tstart + datetime.timedelta(days=1)
+        epochs = {"start": ephemerides_start_date, "stop": tend.isoformat(), "step": "1d"}
+    else:  # An epoch with a time of day, as a Julian date (in TDB, the time scale of Horizons vector tables)
+        epochs = epoch_jd_tdb(ephemerides_start_date)
 
     # Construction errors (such as a misspelled keyword) and network or parse failures propagate. Only Horizons' own
     # answers "unknown target" and "ambiguous target name" are handled here.
@@ -259,6 +260,9 @@ def get_solar_system_body(
     gravity_model: str = "j2j4",
     horizons_physical_fallback: bool | None = None,
     include_moons: bool | None = None,
+    source: str = "horizons",
+    kernels: Any = None,
+    body_frame: str | None = None,
     **kwargs: Any,
 ) -> dict | None:
     """
@@ -279,7 +283,8 @@ def get_solar_system_body(
         ``include_moons=None``. The boolean modes resolve cataloged primary
         and system IDs to the representation selected by ``include_moons``.
     ephemerides_start_date : string
-        Date to use when obtaining the ephemerides in the format YYYY-MM-DD. Default is constants.MINTON_BCL
+        Epoch of the ephemerides in TDB: a date (YYYY-MM-DD) or a date and time (YYYY-MM-DDTHH:MM:SS.ffffff). Default
+        is constants.MINTON_BCL
     central_body_name : string
         Origin for the relative position and velocity. The boolean modes use the
         physical center of this origin. Defaults to the Sun.
@@ -296,9 +301,19 @@ def get_solar_system_body(
         preserves the low-level lookup behavior. A bare planet name selects
         the system barycenter and combined GM with the primary's figure, and
         an explicit ``ephemeris_id`` selects that target.
+    source : {"horizons", "spice"}, default "horizons"
+        Where the states come from. "horizons" takes them from the catalogue at its epoch (MBCL) and from JPL Horizons
+        otherwise. "spice" reads them from the SPICE ``kernels``; the target is then a SPICE body name or NAIF ID.
+    kernels : str, path-like, or sequence of them, optional
+        The SPICE kernels for ``source="spice"``: paths, URLs, or bare names of NAIF generic kernels (see
+        :func:`swiftest.spice.kernel_path`).
+    body_frame : str, optional
+        With ``source="spice"``, a SPICE frame fixed to the body (such as ``"MOON_PA"``): the body's attitude and its
+        instantaneous spin are taken from it.
     **kwargs: Any
         Additional keyword arguments to pass to the query method (see https://astroquery.readthedocs.io/en/latest/jplhorizons/jplhorizons.html).
-        Any keyword other than ``id_type`` makes the state come from Horizons even where the catalogue has it.
+        Any keyword other than ``id_type`` makes the state come from Horizons even where the catalogue has it. Not
+        with ``source="spice"``.
 
     Returns
     -------
@@ -326,6 +341,8 @@ def get_solar_system_body(
         averaged precession torque. The polar moment represents the primary's spin.
     rot : (3,) array of np.float
         Rotation rate vectors if these are massive bodies in deg/s
+    attitude : (4,) array of np.float64
+        Only with ``body_frame``: the attitude quaternion, scalar first, from the body frame to the ecliptic frame.
     j2rp2 : np.float64
         J_2R^2 value for the body if known
     j4rp4 : np.float64
@@ -340,6 +357,16 @@ def get_solar_system_body(
     if gravity_model not in {"j2j4", "shtools"}:
         raise ValueError("gravity_model must be 'j2j4' or 'shtools'")
     _retired_fallback(horizons_physical_fallback)
+    if source not in {"horizons", "spice"}:
+        raise ValueError(f"source must be 'horizons' or 'spice', not {source!r}")
+    if source == "spice":
+        unknown = sorted(key for key in kwargs if key != "id_type")
+        if unknown:
+            raise TypeError(f"Unexpected keyword argument(s) with source='spice': {', '.join(unknown)}")
+        if kernels is None:
+            raise ValueError("source='spice' needs kernels: the SPICE kernels to read the ephemerides from")
+    elif kernels is not None or body_frame is not None:
+        raise ValueError("kernels and body_frame are for source='spice'")
 
     def lookup(identifier, id_type=None):
         if id_type == "smallbody":
@@ -382,18 +409,34 @@ def get_solar_system_body(
             return None
         return state.rb - sun.rb, state.vb - sun.vb
 
+    def spice_heliocentric(identifier):
+        """The heliocentric state of a body from the SPICE kernels, or None if SPICE does not know it."""
+        from . import spice
+
+        return spice.body_state(identifier, epoch_jd_tdb(epoch), kernels)
+
     entry = lookup(target, id_type)
     if include_moons is False and entry is not None and entry.gm_is_system and entry.primary_id is None:
         raise ValueError(f"The catalog has only a system GM and ephemeris for {entry.name}; its body center is unavailable.")
     rh = np.zeros(3)
     vh = np.zeros(3)
-    catalogued = catalogue_heliocentric(entry) if entry is None or entry.id != "10" else None
-    if catalogued is not None:
+    is_sun = entry is not None and entry.id == "10"
+    catalogued = catalogue_heliocentric(entry) if source == "horizons" and not is_sun else None
+    if source == "spice":
+        if not is_sun:
+            found = spice_heliocentric(entry.id if entry is not None else target)
+            if found is None:
+                return None
+            rh, vh = found
+            _log.info(f"Found {entry.name if entry is not None else target} in the SPICE kernels", verbose)
+        if name is None:
+            name = entry.name if entry is not None else str(target)
+    elif catalogued is not None:
         rh, vh = catalogued
         if name is None:
             name = entry.name
         _log.info(f"Found {entry.name} ({entry.id}) in the catalogue", verbose)
-    elif entry is None or entry.id != "10":
+    elif not is_sun:
         jpl, matched_ids, matched_names = horizons_query(target, epoch, verbose=verbose, vectors_only=True, **kwargs)
         if jpl is None or not matched_ids or not matched_names:
             return None
@@ -413,7 +456,13 @@ def get_solar_system_body(
     central = get_physical_properties(central_target)
     central_gm = central.gm if central is not None else None
     if not _is_sun_identifier(central_target):
-        central_catalogued = catalogue_heliocentric(central)
+        central_catalogued = (
+            spice_heliocentric(central.id if central is not None else central_target)
+            if source == "spice"
+            else catalogue_heliocentric(central)
+        )
+        if source == "spice" and central_catalogued is None:
+            raise ValueError(f"The SPICE kernels have no ephemeris of the central body {central_body_name}")
         if central_catalogued is not None:
             central_rh, central_vh = central_catalogued
         else:
@@ -431,6 +480,11 @@ def get_solar_system_body(
     gm = entry.gm if entry is not None else None
     radius = entry.mean_radius if entry is not None else None
     spin = entry.rotation_vector(epoch) if entry is not None else np.zeros(3)
+    attitude = None
+    if body_frame is not None:
+        from . import spice
+
+        attitude, spin = spice.body_orientation(body_frame, epoch_jd_tdb(epoch), kernels)
     if gm is None:
         warnings.warn(
             f"Swiftest's catalogue has no mass for {name}, so it is added as a test particle. To make it a massive body, "
@@ -472,4 +526,5 @@ def get_solar_system_body(
         # The Sun shines: radiation forces (such as the Yarkovsky-Schach torque on a planet's ring) take it as a source
         "luminosity": constants.L_SUN if entry is not None and entry.id == "10" else None,
         **({"c_lm": clm} if clm is not None else {}),
+        **({"attitude": attitude} if attitude is not None else {}),
     }

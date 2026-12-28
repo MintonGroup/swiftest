@@ -392,7 +392,7 @@ def test_codename_error_is_one_message(sim: swiftest.Simulation) -> None:
     assert len(info.value.args) == 1
 
 
-@pytest.mark.parametrize("value", ["2020-13-45", "MCBL", "2020-01-01T12:00:00"])
+@pytest.mark.parametrize("value", ["2020-13-45", "MCBL", "2020-01-01T25:00:00", "2020-01-01 noon"])
 def test_bad_ephemeris_date_raises(sim: swiftest.Simulation, value: str) -> None:
     with pytest.raises(ValueError, match="ephemeris"):
         sim.ephemeris_date = value
