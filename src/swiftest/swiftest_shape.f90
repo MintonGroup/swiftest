@@ -372,9 +372,11 @@ contains
       class(swiftest_nbody_system), intent(inout) :: self
       class(swiftest_parameters),   intent(inout) :: param
       ! Internals
-      integer(I4B) :: k, ierr
+      integer(I4B) :: k, ierr, idx
       character(len=STRMAX) :: errmsg
 
+      param%nfacet_state = 0
+      self%facet_time = self%t
       self%lshape_collisions = .false.
       self%ishape_gravity = 0
       if (allocated(self%shape_of_id)) deallocate(self%shape_of_id)
@@ -393,13 +395,25 @@ contains
             case (COLLISION_GEOMETRY_ELLIPSOID)
                if (shp%lellipsoid) shp%igeom = COLLISION_GEOMETRY_ELLIPSOID
             end select
-            select case (shp%igeom)
-            case (COLLISION_GEOMETRY_SHAPE)
-               call shp%mesh%setup(shp%vert, shp%face, MESH_GRID_CELLS, ierr, errmsg)
+            if (shp%lmesh .and. (param%lfacet_radiation .or. shp%igeom == COLLISION_GEOMETRY_SHAPE)) then
+               if (param%lfacet_radiation) then
+                  idx = self%body_registry%find(shp%id)
+                  if (idx > 0) then
+                     if (self%body_registry%gamma(idx) > 0) then
+                        shp%heat_offset = param%nfacet_state
+                        param%nfacet_state = param%nfacet_state + 1 + FACET_LAYERS * size(shp%face,2)
+                     end if
+                  end if
+               end if
+               call shp%mesh%setup(shp%vert, shp%face, merge(MESH_GRID_CELLS, 0_I4B, &
+                                   shp%igeom == COLLISION_GEOMETRY_SHAPE), ierr, errmsg)
                if (ierr /= 0) then
                   write(ERROR_UNIT, '(A,I0,A)') "Error in the mesh of body ", shp%id, ": " // trim(errmsg)
                   call base_util_exit(FAILURE, param%display_unit)
                end if
+            end if
+            select case (shp%igeom)
+            case (COLLISION_GEOMETRY_SHAPE)
                shp%r_in = shp%mesh%r_in
                shp%r_out = shp%mesh%r_out
             case (COLLISION_GEOMETRY_ELLIPSOID)
@@ -409,6 +423,14 @@ contains
             if (shp%igeom > 0) self%lshape_collisions = .true.
          end associate
       end do
+      if (allocated(self%facet_state)) then
+         if (size(self%facet_state) /= param%nfacet_state) then
+            write(ERROR_UNIT, '(A)') "Incompatible facet temperature state on restart"
+            call base_util_exit(FAILURE, param%display_unit)
+         end if
+      else if (param%nfacet_state > 0) then
+         allocate(self%facet_state(param%nfacet_state), source=0.0_DP)
+      end if
       call swiftest_shape_index_build(self)
       call gravity_setup()
 

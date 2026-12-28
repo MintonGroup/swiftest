@@ -59,6 +59,7 @@
       & dict(name='gamma'), &
       & dict(name='heat_capacity'), &
       & dict(name='luminosity'), &
+      & dict(name='byorp_accel'), &
       & dict(name='rbeg'), &
       & dict(name='rend'), &
       & dict(name='vbeg'), &

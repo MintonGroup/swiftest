@@ -78,6 +78,7 @@ contains
       if (param%lrigid_rotation .and. (.not. self%lrotation_in_orbits) .and. (self%cb%core_inertia > 0.0_DP)) &
          call swiftest_figure_cb_core_friction(self, self%t, 0.5_DP * dt)
       ! The thermal states of the Yarkovsky force follow the heating at the end of the step
+      if (param%lfacet_radiation) call swiftest_facet_radiation(self, param, self%t)
       if (param%lyarkovsky) call swiftest_yarkovsky_thermal_step(self, param)
 
       if (param%lrigid_rotation .and. (.not. self%lrotation_in_orbits)) &

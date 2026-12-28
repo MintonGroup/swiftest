@@ -1000,6 +1000,7 @@ contains
             end if
          end if
          cb%aobl(:) = aoblcb(:)
+         if (param%lbyorp .and. param%integrator == INT_IAS15) call swiftest_byorp(self, param, t)
 
          lvel = .true.
          if (present(lvelocity)) lvel = lvelocity
@@ -1040,7 +1041,8 @@ contains
          !! Time of the positions
 
       if (param%lenergy) call nbody_system%begin_ledger_accel(pl)
-      call swiftest_yarkovsky_accel(nbody_system, param, t, pl%nbody, pl%lmask, pl%mass, pl%radius, pl%rh, pl%vh, pl%rot, &
+      call swiftest_yarkovsky_accel(nbody_system, param, t, pl%nbody, swiftest_spherical_mask(nbody_system, param), &
+                                    pl%mass, pl%radius, pl%rh, pl%vh, pl%rot, &
                                     pl%emissivity, pl%gamma, pl%heat_capacity, pl%albedo, pl%rot_k, pl%rh, pl%vh, &
                                     pl%thermal, pl%ah)
       if (param%lenergy) then

@@ -91,6 +91,8 @@ contains
 
       ! The figures that respond first deform to their state now. The kick that ends a step deforms them, and the one that
       ! starts the next finds them deformed already, so each figure is that of the state at the kicks, without a lag
+      if (param%lfacet_radiation) call swiftest_facet_radiation(self, param, self%t, dt)
+      if (param%lbyorp) call swiftest_byorp(self, param, self%t, dt)
       call swiftest_figure_deform(self, param)
 
       ! RMVS gives the test particles theirs in each of its substeps instead (swiftest_figure_acc_points), so that they feel
@@ -1118,11 +1120,16 @@ contains
       real(DP), dimension(NDIM)             :: w, wc, torque, text, tf, axis
       real(DP), dimension(4)                :: q
       real(DP)                              :: c, mr2, phase
+      real(DP), allocatable :: photon(:,:)
       logical                               :: lany, lactive
 
       rates(:) = 0.0_DP
       if (self%rot_ode_n == 0) return
       dydt(:) = 0.0_DP
+      if (param%lfacet_radiation) then
+         allocate(photon(3,0:self%pl%nbody))
+         call swiftest_facet_radiation(self, param, t, torques=photon)
+      end if
       call figure_forces(self, t, .true., lany)
       associate(pl => self%pl, tp => self%tp, cb => self%cb)
          if (lany) then
@@ -1154,6 +1161,7 @@ contains
                end if
                rates(3:5) = rates(3:5) + text(:)
                dydt(o + 5:o + 7) = torque(:) + text(:)
+               if (allocated(photon)) dydt(o + 5:o + 7) = dydt(o + 5:o + 7) + photon(:, b)
                ! The torque per M R^2, for the response
                torque(:) = dydt(o + 5:o + 7) / mr2
             else
@@ -1166,7 +1174,12 @@ contains
                   rates(2) = rates(2) + mr2 * dot_product(w, figure_torque_ext(:, b))
                   rates(3:5) = rates(3:5) + mr2 * figure_torque_ext(:, b)
                end if
+               if (allocated(photon)) torque = torque + photon(:, b) / mr2
                dydt(o + 5:o + 7) = torque(:)
+            end if
+            if (allocated(photon)) then
+               rates(6) = rates(6) + dot_product(w, photon(:, b))
+               rates(7:9) = rates(7:9) + photon(:, b)
             end if
             dydt(o + 1:o + 4) = 0.5_DP * rigid_body_quat_mul([0.0_DP, w(:)], q)
             o = o + 7

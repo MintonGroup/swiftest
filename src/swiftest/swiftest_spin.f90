@@ -14,22 +14,28 @@ submodule(swiftest) s_swiftest_spin
 contains
 
    module procedure swiftest_spin_read_yorp
-      !! author: David A. Minton
-      !!
-      !! Read the YORP torque tables of a run once. The tabulated values are dimensionless torque coefficients: the axial
-      !! and obliquity torques in units of F R^3 / c, with F the orbit-averaged flux from a light source and R the body's
-      !! radius (see swiftest_spin_step_system). The run stops if the file cannot be read or a table is invalid.
       implicit none
+      if (param%lyorp) call read_recoil_tables(param%yorp_file, param%yorp_tables, param%display_unit)
+      if (len_trim(param%byorp_file) > 0) &
+         call read_recoil_tables(param%byorp_file, param%byorp_tables, param%display_unit)
+   end procedure swiftest_spin_read_yorp
+
+   subroutine read_recoil_tables(path, tables, display_unit)
+      !! Both table types have an angle, two coefficients and a per-body efficiency.
+      implicit none
+      character(*), intent(in) :: path
+      type(swiftest_yorp_table), allocatable, intent(out) :: tables(:)
+      integer(I4B), intent(in) :: display_unit
       ! Internals
       integer(I4B)          :: unit, ierr, ntables, n, i, j
       real(DP)              :: left, right
       character(len=STRMAX) :: line
       logical               :: lvalid
 
-      open(newunit=unit, file=param%yorp_file, status="old", action="read", iostat=ierr)
+      open(newunit=unit, file=path, status="old", action="read", iostat=ierr)
       if (ierr /= 0) then
-         write(*, '(A)') "Cannot open YORP_FILE " // trim(param%yorp_file)
-         call base_util_exit(FAILURE, param%display_unit)
+         write(*, '(A)') "Cannot open recoil table " // trim(path)
+         call base_util_exit(FAILURE, display_unit)
          return
       end if
 
@@ -40,10 +46,10 @@ contains
          ntables = 0
          read(line, *, iostat=ierr) ntables
          if ((ierr /= 0) .or. (ntables < 1)) exit read_tables
-         allocate(param%yorp_tables(ntables))
+         allocate(tables(ntables))
 
          do i = 1, ntables
-            associate(table => param%yorp_tables(i))
+            associate(table => tables(i))
                table%name = ""
                table%efficiency = -1.0_DP
                n = 0
@@ -52,7 +58,7 @@ contains
                read(line, *, iostat=ierr) table%name, table%efficiency, n
                if (ierr /= 0) exit read_tables
                if ((len_trim(table%name) == 0) .or. (n < 2)) exit read_tables
-               if (any(param%yorp_tables(:i - 1)%name == table%name)) exit read_tables
+               if (any(tables(:i - 1)%name == table%name)) exit read_tables
                if (.not. ieee_is_finite(table%efficiency)) exit read_tables
                if (table%efficiency < 0.0_DP) exit read_tables
                allocate(table%tilt(n), table%rate(2, n), table%slope(2, n))
@@ -89,15 +95,15 @@ contains
 
       close(unit)
       if (.not. lvalid) then
-         write(*, '(A)') "Invalid YORP table in " // trim(param%yorp_file)
-         call base_util_exit(FAILURE, param%display_unit)
+         write(*, '(A)') "Invalid recoil table in " // trim(path)
+         call base_util_exit(FAILURE, display_unit)
       end if
 
       return
-   end procedure swiftest_spin_read_yorp
+   end subroutine read_recoil_tables
 
 
-   pure function yorp_rate(table, tilt) result(rate)
+   pure module function yorp_rate(table, tilt) result(rate)
       !! author: David A. Minton
       !!
       !! Cubic Hermite interpolation of the axial and tilt YORP torques of a table at a given obliquity.
@@ -283,15 +289,15 @@ contains
       !! Advance the orbit-averaged spin at one endpoint of the outer orbital step.
       !! The orbit and its harmonics determine the forcing through the heliocentric state.
       implicit none
-      real(DP) :: r(NDIM), h(NDIM), normal(NDIM), spin(NDIM), old_spin(NDIM), transverse(NDIM), ncs(NDIM)
-      real(DP) :: rn, hn, omega, tilt, shape, coefficient, inertia, c_sys, flux
+      real(DP) :: r(NDIM), normal(NDIM), spin(NDIM), old_spin(NDIM), transverse(NDIM), ncs(NDIM)
+      real(DP) :: omega, tilt, shape, coefficient, inertia, c_sys, flux
       real(DP) :: rate(2), scale, tilt_mid, omega_mid, omega_new, tilt_new, dE, precession_dt
       integer :: i, j, s, nsrc, npl, id_yorp, id_prec, id_ext
       logical :: lvalid, lrigid
       real(DP), dimension(:,:), allocatable :: rpert, rsrc, vsrc
       real(DP), dimension(:), allocatable :: lum, rad_src, gm_src
       integer(I4B), dimension(:), allocatable :: src_id
-      real(DP) :: r_src(NDIM), v_src(NDIM), normal_src(NDIM), mu_src, a_inv_src, GMhost
+      real(DP) :: r_src(NDIM), v_src(NDIM), normal_src(NDIM), mu_src, GMhost
 
       id_prec = 0
       id_yorp = 0
@@ -416,16 +422,8 @@ contains
                            mu_src = GMhost + gm_src(s)
                         end if
                      end if
-                     rn = sqrt(dot_product(r_src, r_src))
-                     if (rn <= 0.0_DP .or. mu_src <= 0.0_DP) cycle
-                     a_inv_src = 2.0_DP / rn - dot_product(v_src, v_src) / mu_src
-                     if (a_inv_src <= 0.0_DP) cycle
-                     h = r_src .cross. v_src
-                     hn = sqrt(dot_product(h, h))
-                     if (hn <= 0.0_DP) cycle
-                     normal_src = h / hn
-                     ! a^2 sqrt(1 - e^2) = h a^(3/2) / sqrt(mu), without subtracting e^2 from 1
-                     flux = lum(s) * sqrt(mu_src * a_inv_src**3) / (4.0_DP * PI * hn)
+                     call swiftest_source_mean_flux(r_src, v_src, mu_src, lum(s), normal_src, flux)
+                     if (flux <= 0.0_DP) cycle
                      scale = table%efficiency * flux * pl%radius(i)**3 / (c_sys * inertia)
                      if (scale == 0.0_DP) cycle
                      old_spin = spin

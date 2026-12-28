@@ -116,6 +116,7 @@ module body_shape
       procedure :: setup       => body_shape_mesh_setup
       procedure :: distance    => body_shape_mesh_distance
       procedure :: bounds      => body_shape_mesh_bounds
+      procedure :: shadowed => body_shape_mesh_shadowed
       procedure :: segment_hit => body_shape_mesh_segment_hit
    end type body_shape_mesh
 
@@ -268,6 +269,12 @@ module body_shape
          real(DP),                  intent(out) :: slo
          real(DP),                  intent(out) :: shi
       end subroutine body_shape_mesh_bounds
+
+      module logical function body_shape_mesh_shadowed(self, i, x, sun)
+         class(body_shape_mesh), intent(in) :: self
+         integer(I4B), intent(in) :: i
+         real(DP), intent(in) :: x(3), sun(3)
+      end function body_shape_mesh_shadowed
 
       module function body_shape_mesh_segment_hit(self, p0, p1, radius, t, dev) result(lhit)
          implicit none

@@ -531,7 +531,7 @@ contains
          !! and the energy and angular momentum that the external perturbers gave the spins, integrated by the quadrature
          implicit none
          real(DP), dimension(ROT_ODE_NRATES) :: total
-         integer(I4B) :: nn
+         integer(I4B) :: nn, id
 
          total(:) = 0.0_DP
          do nn = 0, 7
@@ -541,6 +541,10 @@ contains
          if (total(1) /= 0.0_DP) then
             if (self%ledger_id_tides == 0) self%ledger_id_tides = self%get_ledger_id("tides")
             if (self%ledger_id_tides > 0) call self%book_ledger(self%ledger_id_tides, dE=total(1))
+         end if
+         if (any(total(6:9) /= 0.0_DP)) then
+            id = self%get_ledger_id("facet_radiation")
+            if (id > 0) call self%book_ledger(id, dE=total(6), dL=total(7:9))
          end if
          if (any(total(2:5) /= 0.0_DP)) then
             if (self%ledger_id_ext_pert == 0) self%ledger_id_ext_pert = self%get_ledger_id("external_perturbers")

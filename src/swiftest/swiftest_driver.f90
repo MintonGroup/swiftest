@@ -125,7 +125,7 @@ contains
 #endif
          if (param%log_output) flush(param%display_unit)
 
-         if (param%lyorp) call swiftest_spin_read_yorp(param)
+         if (param%lyorp .or. len_trim(param%byorp_file) > 0) call swiftest_spin_read_yorp(param)
          call nbody_system%initialize(system_history, param)
          call nbody_system%initialize_addons(system_history, param)
          call swiftest_io_check_backward(param, param%display_unit)
@@ -137,6 +137,7 @@ contains
          if (param%lyarkovsky_schach) call swiftest_radiation_check_eclipse_sources(nbody_system, param)
          if (param%lradiation .or. param%lyarkovsky) call swiftest_radiation_check_sources(nbody_system, param)
          ! Set up the thermal states that the initial conditions do not have, at the start time
+         if (param%lfacet_radiation) call swiftest_facet_radiation(nbody_system, param, nbody_system%t)
          if (param%lyarkovsky) call swiftest_yarkovsky_thermal_step(nbody_system, param)
 #ifdef COARRAY
          ! Distribute test particles to the various images

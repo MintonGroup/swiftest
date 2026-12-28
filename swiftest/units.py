@@ -251,6 +251,7 @@ DATA_UNITS: Mapping[str, str] = {
     "gamma": "MU / TU**(5/2)",
     "heat_capacity": "DU**2 / TU**2",
     "tidal_time_lag": "TU",
+    "byorp_accel": "DU / TU**2",
     "luminosity": "MU * DU**2 / TU**3",
     "gr_pseudo_vh": "DU / TU",
     # Where and when a body was made or discarded
@@ -296,6 +297,8 @@ DIMENSIONLESS_DATA: frozenset[str] = frozenset(
         "capf",
         "rotphase",
         "Ip",
+        "attitude",
+        "quaternion",
         "c_lm",
         "albedo",
         "emissivity",

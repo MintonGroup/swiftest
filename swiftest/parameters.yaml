@@ -390,6 +390,20 @@ parameters:
     default: true
     section: physics
     description: Track body rotation and spin precession
+  - key: BYORP
+    argument: null
+    type: bool
+    default: false
+    section: physics
+    internal: true
+    description: Apply prescribed or tabulated BYORP recoil to massive secondaries
+  - key: BYORP_FILE
+    argument: null
+    type: str
+    default: ""
+    section: physics
+    internal: true
+    description: Dimensionless transverse and inclination coefficients by body name
   - key: RIGID_ROTATION
     argument: null
     type: bool
@@ -455,6 +469,12 @@ parameters:
     section: physics
     integrators: [symba, ias15]
     description: Apply the Yarkovsky-Schach (eclipse) torque to the Ringmoons ring
+  - key: FACET_RADIATION
+    argument: facet_radiation
+    type: bool
+    default: true
+    section: physics
+    description: Resolve photon forces and torques automatically on illuminated rotating triangle meshes
   - key: RADIATION
     argument: radiation
     type: bool

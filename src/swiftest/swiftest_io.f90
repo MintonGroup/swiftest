@@ -1007,7 +1007,7 @@ contains
          what = "tides"
       else if (param%lfigure_response) then
          what = "figures that respond to their spin and the tides"
-      else if (param%lradiation) then
+      else if (param%lradiation .or. param%lfacet_radiation) then
          what = "radiation forces"
       else if (param%lyarkovsky .or. param%lyarkovsky_pl .or. param%lyarkovsky_schach) then
          what = "the Yarkovsky effect"
@@ -1289,6 +1289,10 @@ contains
                   call swiftest_io_toupper(param_value)
                   call set_flag(param%lrotation)
                   if (lbad_flag) go to 667
+               case ("BYORP")
+                  call swiftest_io_toupper(param_value)
+                  call set_flag(param%lbyorp)
+                  if (lbad_flag) go to 667
                case ("RIGID_ROTATION")
                   call swiftest_io_toupper(param_value)
                   call set_flag(param%lrigid_rotation)
@@ -1296,6 +1300,10 @@ contains
                case ("TIDES")
                   call swiftest_io_toupper(param_value)
                   call set_flag(param%ltides)
+                  if (lbad_flag) go to 667
+               case("FACET_RADIATION")
+                  call swiftest_io_toupper(param_value)
+                  call set_flag(param%lfacet_radiation)
                   if (lbad_flag) go to 667
                case("RADIATION")
                   call swiftest_io_toupper(param_value)
@@ -1516,6 +1524,8 @@ contains
                case ("YORP")
                   call set_flag(param%lyorp)
                   if (lbad_flag) go to 667
+               case ("BYORP_FILE")
+                  param%byorp_file = param_value
                case ("YORP_FILE")
                   param%yorp_file = param_value
                ! Accept obsolete settings in existing parameter and restart files.
@@ -1672,6 +1682,17 @@ contains
             iostat = -1
             return
          end if
+         if (len_trim(param%byorp_file) > 0) param%lbyorp = .true.
+         if (param%lfacet_radiation .and. (.not. param%lrigid_rotation .or. param%lbyorp .or. param%lyorp)) then
+            iomsg = 'FACET_RADIATION requires rigid rotation and replaces prescribed YORP and BYORP'
+            iostat = -1
+            return
+         end if
+         if (param%lbyorp .and. .not. param%lrigid_rotation) then
+            iomsg = 'BYORP requires RIGID_ROTATION'
+            iostat = -1
+            return
+         end if
          if (param%lrigid_rotation .and. .not. param%lrotation) then
             write(iomsg, *) 'Rigid-body rotation requires rotation to be turned on'
             iostat = -1
@@ -1750,7 +1771,7 @@ contains
             return
          end if
          param%ltp_damping = (param%tp_damping_tau_e > 0.0_DP) .or. (param%tp_damping_tau_i > 0.0_DP)
-         param%lthermal_pl = param%lyarkovsky .or. param%lradiation
+         param%lthermal_pl = param%lyarkovsky .or. param%lradiation .or. param%lfacet_radiation
          if (param%lyorp .and. .not. param%lrotation) then
             iomsg = 'YORP requires ROTATION'
             iostat = -1
@@ -1989,7 +2010,7 @@ contains
          end if
 
          ! The Stefan-Boltzmann constant and inv_c2 in system units (the luminosities are those of the bodies)
-         if (param%lradiation .or. param%lyarkovsky) then
+         if (param%lthermal_pl) then
             param%sigma_sys = real(SIGMA / param%MU2KG * param%TU2S**3, DP) ! system units / K^4
             param%inv_c2 = real(einsteinC * param%TU2S / param%DU2M, DP)
             param%inv_c2 = (param%inv_c2)**(-2)
@@ -2244,12 +2265,15 @@ contains
          call io_param_writer_one("ENERGY", param%lenergy, unit)
          call io_param_writer_one("GR", param%lgr, unit)
          call io_param_writer_one("ROTATION", param%lrotation, unit)
+         if (len_trim(param%byorp_file) > 0) call io_param_writer_one("BYORP_FILE", param%byorp_file, unit)
+         if (lall .or. param%lbyorp) call io_param_writer_one("BYORP", param%lbyorp, unit)
          if (lall .or. param%lrigid_rotation) call io_param_writer_one("RIGID_ROTATION", param%lrigid_rotation, unit)
          call io_param_writer_one("TIDES", param%ltides, unit)
          if (lall .or. param%ltides) call io_param_writer_one("TIDE_MODEL", param%tide_model, unit)
+         call io_param_writer_one("FACET_RADIATION", param%lfacet_radiation, unit)
          call io_param_writer_one("RADIATION", param%lradiation, unit)
          ! The shadows of the radiation forces and of the Vokrouhlicky Yarkovsky model
-         if (lall .or. param%lradiation .or. lvok) &
+         if (lall .or. param%lradiation .or. param%lfacet_radiation .or. lvok) &
             call io_param_writer_one("RADIATION_SHADOW_MIN_RADIUS", param%radiation_shadow_rmin, unit)
          if (param%ltp_damping) then
             call io_param_writer_one("TP_DAMPING_TAU_E", param%tp_damping_tau_e, unit)
