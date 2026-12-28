@@ -1519,6 +1519,7 @@ contains
             child%nouter = 1 + child%outer%nouter
          end if
 
+         call swiftest_facet_radiation_resolve(child%nbody_system, cp)
          ! Initialize the tidal response only once the outer tide raisers are available.
          call swiftest_figure_start(child%nbody_system, cp)
          if (cp%lenergy .and. .not. cp%lno_output) then

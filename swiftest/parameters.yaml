@@ -481,7 +481,7 @@ parameters:
     type: bool
     default: true
     section: physics
-    description: Resolve photon forces and torques automatically on illuminated rotating triangle meshes
+    description: Resolve photon forces and torques on illuminated rotating triangle meshes wherever they apply (rigid rotation, a body with a mesh, a light source, and no prescribed YORP or BYORP); off elsewhere
   - key: RADIATION
     argument: radiation
     type: bool

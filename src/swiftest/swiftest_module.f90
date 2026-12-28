@@ -3871,6 +3871,17 @@ module swiftest
             !! Test particles that are damped
       end subroutine swiftest_damping_matrix
 
+      module subroutine swiftest_facet_radiation_resolve(nbody_system, param)
+         !! author: David A. Minton
+         !!
+         !! Settles whether the run resolves photon forces on the meshes, by the rule the Python frontend applies
+         implicit none
+         class(swiftest_nbody_system), intent(inout) :: nbody_system
+            !! Swiftest nbody system object
+         class(swiftest_parameters),   intent(inout) :: param
+            !! Current run configuration parameters
+      end subroutine swiftest_facet_radiation_resolve
+
       module subroutine swiftest_radiation_check_sources(nbody_system, param)
          !! author: David A. Minton
          !!

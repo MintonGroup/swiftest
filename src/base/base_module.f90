@@ -236,7 +236,10 @@ module base
          !! length of the step, dt
       logical :: ltides         = .false.
          !! Include tidal dissipation
+      logical :: lfacet_radiation_request = .true.
+         !! FACET_RADIATION: resolve photon forces and torques on the illuminated rotating meshes wherever they apply
       logical :: lfacet_radiation = .false.
+         !! Whether the run resolves them: FACET_RADIATION, resolved against the run by swiftest_facet_radiation_resolve
       logical :: lradiation     = .false.
          !! Include radiation pressure and Poynting-Robertson drag from the luminous bodies, on the massive bodies and on the
          !! test particles that have a size

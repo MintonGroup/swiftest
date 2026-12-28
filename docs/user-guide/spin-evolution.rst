@@ -322,7 +322,9 @@ for missing albedo and emissivity are zero and one. Supply physical thermal prop
 diurnal Yarkovsky calculation. Mesh illumination is independent of collision and gravity settings.
 When spherical radiation or Yarkovsky is enabled, those models apply to the remaining bodies.
 Set ``facet_radiation=False`` for a control run. Selecting prescribed YORP or BYORP disables automatic
-facet radiation for the whole simulation to avoid counting the same momentum twice.
+facet radiation for the whole simulation to avoid counting the same momentum twice. The solver reads
+``FACET_RADIATION`` by the same rule, so a parameter file that leaves it out, or sets it where it
+cannot apply, runs from the command line as it does from Python.
 
 Averaged coefficients
 ~~~~~~~~~~~~~~~~~~~~~

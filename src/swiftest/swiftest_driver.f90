@@ -132,6 +132,8 @@ contains
          if (param%ltides) call swiftest_tides_validate(nbody_system, param)
          nbody_system%t = param%tgrid + iloop * dt
          if (param%lext_pert) call swiftest_ext_pert_setup(ext_pert_child, nbody_system, param)
+         ! With the bodies and every light source known, settle whether the meshes feel photon forces
+         call swiftest_facet_radiation_resolve(nbody_system, param)
          ! The figures that respond start once the external perturbers that raise tides on them are set up
          call swiftest_figure_start(nbody_system, param)
          if (param%lyarkovsky_schach) call swiftest_radiation_check_eclipse_sources(nbody_system, param)

@@ -1971,6 +1971,47 @@ contains
    end subroutine swiftest_radiation_sources
 
 
+   module subroutine swiftest_facet_radiation_resolve(nbody_system, param)
+      !! author: David A. Minton
+      !!
+      !! FACET_RADIATION asks for photon forces and torques on the illuminated rotating meshes wherever they apply, as the
+      !! Python frontend reads it, so that a parameter file gives the same run from either. The parameter reader has
+      !! already left it off without rigid rotation or alongside prescribed YORP or BYORP. Here, with the bodies and the
+      !! external perturbers set up, it stays on only if some body has a mesh and, on a run that is not a restart, some
+      !! body shines. When it goes off the thermal properties and facet states it called for go with it, and so does its
+      !! ledger entry, registered before the bodies were read: it keeps its place, so that the ids of the entries after
+      !! it do not change, but loses its name, which leaves it out of the output.
+      implicit none
+      ! Arguments
+      class(swiftest_nbody_system), intent(inout) :: nbody_system
+         !! Swiftest nbody system object
+      class(swiftest_parameters),   intent(inout) :: param
+         !! Current run configuration parameters
+      ! Internals
+      integer(I4B) :: nsrc
+      real(DP), dimension(:,:), allocatable :: rsrc
+      real(DP), dimension(:),   allocatable :: lum, radius
+      integer(I4B) :: id
+      logical :: lmesh
+
+      if (.not. param%lfacet_radiation) return
+      lmesh = .false.
+      if (allocated(nbody_system%shapes)) lmesh = any(nbody_system%shapes(:)%lmesh)
+      if (lmesh .and. .not. param%lrestart) then
+         call swiftest_radiation_sources(nbody_system, nbody_system%t, .false., nsrc, rsrc, lum, radius)
+         lmesh = (nsrc > 0)
+      end if
+      if (lmesh) return
+      param%lfacet_radiation = .false.
+      param%nfacet_state = 0
+      param%lthermal_pl = param%lyarkovsky .or. param%lradiation
+      id = nbody_system%get_ledger_id("facet_radiation")
+      if (id > 0) nbody_system%ledger(id)%name = ""
+
+      return
+   end subroutine swiftest_facet_radiation_resolve
+
+
    module subroutine swiftest_radiation_check_sources(nbody_system, param)
       !! author: David A. Minton
       !!

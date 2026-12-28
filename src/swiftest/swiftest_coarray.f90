@@ -174,6 +174,7 @@ contains
       call co_broadcast(param%lgr_pseudovel, 1)
       call co_broadcast(param%composition, 1)
       call co_broadcast(param%ias15_epsilon, 1)
+      call co_broadcast(param%lfacet_radiation_request, 1)
       call co_broadcast(param%lfacet_radiation, 1)
       call co_broadcast(param%lradiation, 1)
       call co_broadcast(param%radiation_shadow_rmin, 1)

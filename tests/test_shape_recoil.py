@@ -2,6 +2,7 @@
 
 import numpy as np
 import pytest
+import yaml
 from scipy.constants import c
 
 import swiftest
@@ -294,3 +295,31 @@ def test_illuminated_central_mesh(tmp_path, integrator):
     body = sim.to_xarray("data").sel(name="Primary")
     assert np.linalg.norm(body.rot.values[-1]) > 1e-12
     assert sim.ledger[sim.ledger.name == "facet_radiation"].E[-1] > 0
+
+
+@pytest.mark.parametrize(("pressure", "given"), [(1e4, None), (0.0, True)])
+def test_solver_reads_facet_radiation_as_python_does(tmp_path, pressure, given):
+    """
+    FACET_RADIATION asks for photon forces on the meshes wherever they apply, in the solver as in Python, so the
+    parameter file runs the same from either: left out, it is on for a lit mesh, and asked for with no light to apply,
+    it is off rather than an error.
+    """
+    sim = illuminated(tmp_path, pressure=pressure, steps=4)
+    lit = pressure > 0
+    assert ("facet_radiation" in sim.ledger.name.to_list()) == lit
+    data = sim.to_xarray("data")
+    expected = {key: data[key].values.copy() for key in ("rot", "vh")}
+
+    param_file = sim.simdir / sim.param_file
+    text = param_file.read_text()
+    assert yaml.safe_load(text)["physics"]["facet_radiation"] == lit  # Python writes what it resolved
+    lines = [line for line in text.splitlines() if line.strip().split(":")[0] != "facet_radiation"]
+    if given is not None:
+        lines.insert(lines.index("physics:") + 1, f"  facet_radiation: {str(given).lower()}")
+    param_file.write_text("\n".join(lines) + "\n")
+    swiftest._solver.run(sim.integrator, param_file, sim.simdir, "quiet")
+
+    again = swiftest.Simulation(simdir=sim.simdir, read_param=True, read_data=True, verbose=False)
+    assert ("facet_radiation" in again.ledger.name.to_list()) == lit
+    for key, value in expected.items():
+        np.testing.assert_array_equal(again.to_xarray("data")[key].values, value)

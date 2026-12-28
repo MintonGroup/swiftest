@@ -1303,7 +1303,7 @@ contains
                   if (lbad_flag) go to 667
                case("FACET_RADIATION")
                   call swiftest_io_toupper(param_value)
-                  call set_flag(param%lfacet_radiation)
+                  call set_flag(param%lfacet_radiation_request)
                   if (lbad_flag) go to 667
                case("RADIATION")
                   call swiftest_io_toupper(param_value)
@@ -1685,11 +1685,11 @@ contains
             return
          end if
          if (len_trim(param%byorp_file) > 0) param%lbyorp = .true.
-         if (param%lfacet_radiation .and. (.not. param%lrigid_rotation .or. param%lbyorp .or. param%lyorp)) then
-            iomsg = 'FACET_RADIATION requires rigid rotation and replaces prescribed YORP and BYORP'
-            iostat = -1
-            return
-         end if
+         ! FACET_RADIATION asks for photon forces on the meshes wherever they apply, as the Python frontend reads it: only on
+         ! rigid rotation, and never alongside the prescribed YORP and BYORP it replaces. Whether any body has a mesh and
+         ! any body shines is known once the bodies are read (swiftest_facet_radiation_resolve).
+         param%lfacet_radiation = param%lfacet_radiation_request .and. param%lrigid_rotation &
+                                  .and. .not. (param%lbyorp .or. param%lyorp)
          if (param%lbyorp .and. .not. param%lrigid_rotation) then
             iomsg = 'BYORP requires RIGID_ROTATION'
             iostat = -1
@@ -2273,7 +2273,7 @@ contains
          call io_param_writer_one("TIDES", param%ltides, unit)
          if (len_trim(param%tide_pairs_file) > 0) call io_param_writer_one("TIDE_PAIRS_FILE", param%tide_pairs_file, unit)
          if (lall .or. param%ltides) call io_param_writer_one("TIDE_MODEL", param%tide_model, unit)
-         call io_param_writer_one("FACET_RADIATION", param%lfacet_radiation, unit)
+         call io_param_writer_one("FACET_RADIATION", param%lfacet_radiation_request, unit)
          call io_param_writer_one("RADIATION", param%lradiation, unit)
          ! The shadows of the radiation forces and of the Vokrouhlicky Yarkovsky model
          if (lall .or. param%lradiation .or. param%lfacet_radiation .or. lvok) &

@@ -912,19 +912,16 @@ contains
    pure function ledger_names_of(nbody_system) result(names)
       !! author: David A. Minton
       !!
-      !! Names of the ledger entries of an nbody_system, in order (an empty array if it has none)
+      !! Names of the ledger entries of an nbody_system, in order (an empty array if it has none). An entry without a name
+      !! was retired once the run was set up (see swiftest_facet_radiation_resolve) and is left out.
       implicit none
       class(swiftest_nbody_system), target, intent(in) :: nbody_system
          !! Swiftest nbody system object
       character(len=NAMELEN), dimension(:), allocatable :: names
          !! Ledger entry names
-      integer(I4B) :: k
 
       if (allocated(nbody_system%ledger)) then
-         allocate(names(size(nbody_system%ledger)))
-         do k = 1, size(nbody_system%ledger)
-            names(k) = nbody_system%ledger(k)%name
-         end do
+         names = pack(nbody_system%ledger(:)%name, len_trim(nbody_system%ledger(:)%name) > 0)
       else
          allocate(names(0))
       end if
