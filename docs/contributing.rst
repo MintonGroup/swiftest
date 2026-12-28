@@ -138,17 +138,17 @@ extension in a fork or a separate package should not edit ``swiftest/simulation.
 
 .. code-block:: python
 
-   from swiftest.extensions import Extension
+   from swiftest.extensions import Extension, setting
 
    @Extension.register("mine")          # switched on by MINE = T; its settings are the keys MINE_*
    class MineExtension(Extension):
        integrators = ("symba",)         # the integrators it can ride on
-       pl_state_columns = ("mass_ps",)  # extra per-body columns of pl_states.arrows
+       parameters = (                   # its settings, as entries of the parameter schema
+           setting("density", "float", "Bulk density of the members", units="MU / DU**3"),
+           setting("nbins", "int", "Number of radial bins"),
+       )
+       pl_state_columns = {"mass_ps": "MU", "nmember": None}  # extra per-body columns of pl_states.arrows, with units
        output_streams = ("mine_state.arrows",)  # Arrow streams of its own the add-on writes (see below)
-
-       def set_parameter(self, **kwargs): ...   # sets MINE_* keys in self.sim.param; returns those it set
-       def get_parameter(self, *names, **kwargs): ...
-       def load_parameters(self): ...           # gives the MINE_* values read from a file (as strings) their types
 
 The name sets the parameter-file keys: ``MINE = T`` switches the add-on on in the solver, and its settings are the
 keys ``MINE_*``. In ``param.yaml`` an extension that is on is an entry of the ``extensions`` block, with its settings
@@ -165,7 +165,24 @@ the solver sees the same keys as in a classic parameter file. Choose the name wi
 Python identifier that is not already the name of a method or property of ``Simulation``, and not that of another
 extension. ``Extension.register`` refuses such a name, and ``tests/test_extensions.py`` checks that no registered name
 shadows a ``Simulation`` attribute, so a new ``Simulation`` attribute that takes an extension's name fails the tests
-too. Keep ``set_parameter`` for the configuration of the extension (its switches, its domain and its constants), and
+too.
+
+Units are handled in one place for the core and every extension: :mod:`swiftest.units` keeps the units of the run
+parameters (``PARAM_UNITS``), of the dataset variables (``DATA_UNITS`` and ``DIMENSIONLESS_DATA``) and of the arguments
+of ``add_body`` (``BODY_ARGUMENT_UNITS``), and everything converts through ``units.from_quantity``. An extension does
+not convert anything itself. It declares the units of its settings in ``parameters`` and those of its body columns in
+``pl_state_columns`` (None, or a tuple of names, for dimensionless ones), and ``Extension.register`` adds them to those
+tables. Its settings then take astropy Quantities (``sim.mine.set_parameter(density=2 * u.g / u.cm**3)``), follow
+``set_unit_system``, and are typed when a parameter file is read, and its columns take Quantities in ``add_body``, carry
+their units in the output, and convert with ``to_units``, just as the core's do. A G*mass may be given as a mass
+Quantity. The base class's ``set_parameter``, ``get_parameter`` and ``load_parameters`` work from ``parameters``; an
+extension that needs more (checks, aliases) overrides ``set_parameter`` and converts with ``convert_settings``. The
+settings of an extension that ships with Swiftest, such as Ringmoons, are entries of ``parameters.yaml`` in the section
+named for it, with their units, and ``Extension.register`` takes them from there; one declared again in ``parameters``
+is an error. A setting's name is a key of ``param.yaml``, so it may not be one that YAML reads as a boolean (``on``,
+``yes``, ``n``).
+
+Keep ``set_parameter`` for the configuration of the extension (its switches, its domain and its constants), and
 give anything that sets up the initial state of a run (bodies, a ring) its own ``add_*`` method. See
 ``tests/test_extensions.py`` for a minimal extension, and ``swiftest/ringmoons.py`` for a real
 one.
