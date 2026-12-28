@@ -40,8 +40,10 @@ dependencies = [
 [project.optional-dependencies]
 # JPL Horizons queries (add_solar_system_body for a date or body outside the built-in catalogue)
 horizons = ["astroquery>=0.4.7", "requests>=2.28.0"]
+# SPICE kernels (add_solar_system_body(source="spice"), such as a particular JPL Development Ephemeris)
+spice = ["spiceypy>=6.0"]
 plot = ["matplotlib>=3.7.0", "pyvista>=0.47"]
-all = ["swiftest[horizons,plot]"]
+all = ["swiftest[horizons,spice,plot]"]
 pyshtools = ["pyshtools>=4.13.1"]
 hep = ["pyarrow>=17.0.0", "awkward>=2.6.0", "vector>=1.4.0", "uproot>=5.7.0", "hist>=2.7.0", "dask-awkward>=2024.1.0"]
 analytics = ["pyarrow>=17.0.0", "polars>=1.0.0", "duckdb>=1.0.0"]
@@ -149,9 +151,12 @@ test-requires = [
 test-environment = { OMP_NUM_THREADS = "1", PYTEST_ADDOPTS = "--reruns 2 --reruns-delay 15 --only-rerun ConnectionError --only-rerun Timeout --only-rerun HTTPError" }
 
 # Full test suite, in parallel. Individual tests peak at up to ~3 GB of memory, so cap the workers at 4 on the 16 GB Linux
-# runners and use 2 on the 7 GB macOS runners.
+# runners and use 2 on the 7 GB macOS runners. spiceypy is needed only by the full suite, and it has no free-threaded
+# wheels, so it is added here rather than for every build.
 [[tool.cibuildwheel.overrides]]
 select = "cp313-*"
+inherit.test-requires = "append"
+test-requires = ["spiceypy"]
 test-command = "pytest -v -n auto --maxprocesses 4 --dist worksteal {package}/tests"
 
 [[tool.cibuildwheel.overrides]]

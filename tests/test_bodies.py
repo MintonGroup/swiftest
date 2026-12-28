@@ -68,6 +68,22 @@ def test_modify_mass_keeps_existing_radius(sim: swiftest.Simulation) -> None:
     assert sim.init_cond.Gmass.sel(name="B0").isel(time=0).item() == pytest.approx(gm)
 
 
+@pytest.mark.parametrize("name", ["Sun", "B0"])
+def test_modify_mass_keeps_the_spin(tmp_path: Path, name: str) -> None:
+    """A change of mass alone keeps a body's spin, moments and rotational phase, central body or not."""
+    sim = _sim(tmp_path, rotation=True)
+    sim.add_body(name="Sun", rh=[0.0, 0.0, 0.0], vh=[0.0, 0.0, 0.0], Gmass=sim.GU, radius=0.005, rot=[0.0, 1.0, 10.0])
+    sim.add_body(**_planets(1), rot=[[0.0, 0.0, 100.0]], Ip=[[0.3, 0.3, 0.35]], rotphase=[45.0])
+    sim.modify_body(name="Sun", Ip=[0.07, 0.07, 0.08], rotphase=30.0)
+    before = sim.init_cond.sel(name=name).isel(time=0)[["Gmass", "rot", "Ip", "rotphase"]].copy(deep=True)
+    sim.modify_body(name=name, Gmass=1.01 * before.Gmass.item())
+    after = sim.init_cond.sel(name=name).isel(time=0)
+    for var in ("rot", "Ip", "rotphase"):
+        np.testing.assert_array_equal(after[var].values, before[var].values, err_msg=var)
+    sim.modify_body(name=name, rot=[0.0, 0.0, 5.0])  # one given is still set
+    np.testing.assert_array_equal(sim.init_cond.rot.sel(name=name).isel(time=0).values, [0.0, 0.0, 5.0])
+
+
 def test_add_massive_body_needs_radius(sim: swiftest.Simulation) -> None:
     with pytest.raises(ValueError, match="radius"):
         sim.add_body(name="X", a=1.0, e=0.0, inc=0.0, capom=0.0, omega=0.0, capm=0.0, mass=1e-9)

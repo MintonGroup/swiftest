@@ -39,6 +39,29 @@ method. This method uses JPL Horizons to extract the parameters:
         ["Sun", "Mercury", "Venus", "Earth", "Mars", "Jupiter", "Saturn", "Uranus", "Neptune"]
     )
 
+At the default date the states come from Swiftest's own catalogue, without a network connection. Give ``date`` for
+another epoch: a date (``"2025-01-01"``, at 00:00 TDB, as Horizons takes it), a date and time in TDB
+(``"2025-01-01T06:30"``), or an astropy ``Time`` in any time scale, such as ``Time("2025-01-01", scale="utc")``.
+
+Horizons serves the current JPL Development Ephemeris. To set a simulation up from another ephemeris, as when
+reproducing a published calculation, read the states from SPICE kernels instead (``pip install swiftest[spice]``).
+A kernel is a local file, a URL, or the bare name of one of NAIF's `generic kernels
+<https://naif.jpl.nasa.gov/pub/naif/generic_kernels/>`__, which is downloaded once and cached. With ``body_frame``,
+a body's attitude and instantaneous spin come from a SPICE frame fixed to it:
+
+.. code-block:: python
+
+    from astropy.time import Time
+
+    sim.add_solar_system_body(
+        ["Earth", "Moon"],
+        date=Time("2025-01-01", scale="utc"),
+        include_moons=False,
+        source="spice",
+        kernels=["de421.bsp", "moon_pa_de421_1900-2050.bpc", "moon_080317.tf"],
+        body_frame={"Moon": "MOON_PA"},
+    )
+
 
 Running the Simulation
 ========================
