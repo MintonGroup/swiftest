@@ -211,6 +211,171 @@ See the `Brož RMVS3 reference <https://github.com/miroslavbroz/swift_rmvs3_fp_y
 for reference torque coefficients.
 
 
+.. _byorp:
+
+Binary YORP
+===========
+
+For a synchronously rotating satellite, recoil from sunlight can change the mutual orbit. Give the massive
+secondary an attitude, its principal moments and a signed acceleration in DU per TU squared. For example, in
+a metre-second simulation with a secondary already set up, enable the force with
+
+.. code-block:: python
+
+    sim.modify_body(name="Secondary", byorp_accel=8.0e-13)
+
+The force acts along the secondary's body-frame +y axis. For a prograde orbit starting on the inertial +x
+axis with velocity along +y, the identity attitude makes a positive acceleration increase the semimajor axis.
+A half turn about +z reverses the drift. Set the acceleration to zero to disable it. The saved body property
+continues on restart. The energy and angular momentum ledger entry is ``byorp``.
+
+With the long axis along body x, the short axis along z, and planar libration angle :math:`\psi` measured from
+the outward radius to body +x, the radial and transverse components are
+
+.. math::
+
+    a_R = -\bar B_Y \sin\psi, \qquad a_T = \bar B_Y \cos\psi.
+
+This is the prescribed acceleration of `Ćuk & Nesvorný (2010) <https://doi.org/10.1016/j.icarus.2009.12.005>`_.
+The attitude evolves through libration and loss of lock. The applied acceleration rotates with it even when
+the body tumbles. Its magnitude already includes the average illumination. It does not vary with distance
+to a light source or during eclipses. No light source or spin YORP table is needed.
+
+For a mesh in the same body frame, ``mesh.byorp_coefficients(inc)`` returns two dimensionless numbers
+:math:`B_T, B_i` for a circular synchronous orbit inclined by ``inc`` degrees to the heliocentric orbit.
+With incident flux :math:`F`, volume-equivalent radius :math:`R`, mass :math:`m` and orbital speed :math:`v`,
+
+.. math::
+
+    \bar B_Y = B_T \frac{F R^2}{m c}, \qquad
+    \left\langle \frac{di}{dt} \right\rangle = B_i \frac{F R^2}{m c v}.
+
+Recoil from a shape model
+-------------------------
+
+YORP and BYORP are two moments of the same radiation forces. Let :math:`\mathbf f_j` be the recoil of facet
+:math:`j`, :math:`\boldsymbol\rho_j` its position relative to the secondary's center of mass, and
+:math:`\mathbf r_s` the secondary's position relative to the binary barycenter. Its contributions to the
+spin and orbital torques are
+
+.. math::
+
+   \boldsymbol\tau_{\rm spin} = \sum_j \boldsymbol\rho_j \times \mathbf f_j, \qquad
+   \boldsymbol\tau_{\rm orbit} = \mathbf r_s \times \sum_j \mathbf f_j.
+
+Tides can establish synchronous rotation. Once the leading and trailing hemispheres stay correlated with
+the direction of motion, even a rigid secondary with zero thermal inertia can experience secular orbital
+torque. A spherical Yarkovsky model has no leading or trailing surface asymmetry. A spin torque table by
+itself does not specify the net force.
+
+Automatic facet radiation
+~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Use the same ``shape=`` argument as in the Ida ejecta example (2.5). With rotation enabled, a massive
+body with a triangle mesh and a light source in the system receives radiation automatically. A source
+can be the central body, another luminous body or a direct external perturber. Ida's original ejecta
+example has no light source, so that calculation is unchanged. For instance, in a simulation using
+metres, kilograms and seconds with a luminous Sun at the origin, add an asteroid with
+
+.. code-block:: python
+
+    sim.add_body(
+        name="Asteroid", shape=mesh, density=2200.0,
+        rh=[1.496e11, 0.0, 0.0], vh=[0.0, 29785.0, 0.0],
+        rot=[0.0, 0.0, 360.0 / (5 * 3600)],
+        albedo=0.12, emissivity=0.9, gamma=250.0,
+    )
+    sim.run()
+
+The mesh can also belong to the central body of a satellite simulation. Its acceleration then
+enters every relative orbit with the opposite sign. The solver uses the current attitude and
+positions, with no test for a binary, resonance or libration angle. The ``facet_radiation`` ledger
+records the combined work and angular momentum supplied to the spins and orbits.
+
+For each source, let :math:`\hat{\mathbf s}` point toward the source in body coordinates. A face of
+area :math:`A` and outward normal :math:`\hat{\mathbf n}` receives irradiance
+:math:`q=F\max(0,\hat{\mathbf n}\cdot\hat{\mathbf s})`. With Bond albedo :math:`p`, emissivity
+:math:`\epsilon` and surface temperature :math:`T`, its force for one source is
+
+.. math::
+
+   \mathbf f = -\frac{A}{c}\left[q\hat{\mathbf s} +
+   \frac{2}{3}(p q + \epsilon\sigma T^4)\hat{\mathbf n}\right].
+
+Incoming momentum and diffuse reflection are summed over sources. Thermal emission occurs once,
+including on the night side. A ray from each face centroid tests self-shadowing. Eclipses by other
+bodies use the visible fraction of the source at the target center. This approximation uses parallel
+rays across a body and omits partial shadowing within triangles, mutual heating, multiple scattering,
+lateral conduction and velocity-dependent radiation drag.
+
+Positive thermal inertia ``gamma`` gives each face a separate 32-layer heat column with an insulated
+lower boundary. In depth divided by the square root of diffusivity, the first cell is half the
+square root of the initial time step and widths grow by a factor of 1.35. Backward Euler advances
+the column with nonlinear radiative cooling. The initial temperature is uniform, using a quarter of
+the unprojected absorbed flux. Allow a thermal transient before measuring drift. Native restart
+frames store the depth scale and all temperatures, which can substantially increase output size.
+Resolve the spin, eclipses and mutual orbit with the outer step even with IAS15. Check convergence
+by reducing the step and refining the mesh.
+
+Missing ``gamma`` or zero means instantaneous reradiation, so there is no thermal lag. The defaults
+for missing albedo and emissivity are zero and one. Supply physical thermal properties for a
+diurnal Yarkovsky calculation. Mesh illumination is independent of collision and gravity settings.
+When spherical radiation or Yarkovsky is enabled, those models apply to the remaining bodies.
+Set ``facet_radiation=False`` for a control run. Selecting prescribed YORP or BYORP disables automatic
+facet radiation for the whole simulation to avoid counting the same momentum twice. The solver reads
+``FACET_RADIATION`` by the same rule, so a parameter file that leaves it out, or sets it where it
+cannot apply, runs from the command line as it does from Python.
+
+Averaged coefficients
+~~~~~~~~~~~~~~~~~~~~~
+
+After adding a massive secondary with ``shape=``, ``rotation=True`` and a luminous external perturber,
+compute both tables from its stored mesh with
+
+.. code-block:: python
+
+    sim.set_shape_recoil("Secondary", yorp=True, byorp=True, efficiency=2 / 3)
+    sim.run()
+
+Use ``yorp=False, byorp=True`` to generate just the orbital table. Each selected effect replaces its
+generated file for the full simulation, so pass all its targets together. Keep ``yorp.python.in`` and
+``byorp.python.in`` for restarts. Recompute the tables after changing the shape. The automatic setup uses
+the principal frame with increasing moments along x, y and z. For a mesh in another frame, rotate it to
+its principal axes first. With the default ``shape_lmax=0``, Swiftest does this on input.
+
+For an independent calculation in the mesh's own axes, use
+
+.. code-block:: python
+
+    force, torque = mesh.radiation_recoil(direction)  # body to light, in the mesh frame
+    spin, orbit = mesh.recoil_tables()               # angles 0, 5, ..., 180 degrees
+    cw, ce = mesh.yorp_coefficients(35)
+    bt, bi = mesh.byorp_coefficients(35)
+
+The first call gives instantaneous normal recoil in units of :math:`F R^2/c` and spin torque in
+:math:`F R^3/c`. The tables average over solar longitude analytically and over 72 equally spaced
+rotation phases by default. The first table holds obliquity, :math:`C_\omega` and :math:`C_\epsilon`.
+The second holds inclination, :math:`B_T` and :math:`B_i`. The unit recoil convention follows
+`Ćuk & Burns (2005) <https://doi.org/10.1016/j.icarus.2005.02.001>`_.
+The model neglects thermal lag, shadows and incoming photon momentum. Apply the Lambertian factor
+of 2/3 once, through the efficiency. All four coefficients use the volume-equivalent mesh radius.
+The automatic setup rescales them if the simulation uses a different reference radius.
+
+For tabulated BYORP the solver updates the mean flux and orbital pole of each bound light source
+relative to the primary, excluding the primary and the target. It interpolates at the angle between
+the body's +z axis and the source orbit pole. In synchronous rotation aligned with the orbit this is
+the mutual inclination. With :math:`S = F R^2/(m c)` it applies :math:`S B_T` along body +y and
+:math:`-2 S B_i \cos f` along body +z, before multiplying by efficiency. Here :math:`f` is the phase
+of the long axis from the ascending node of the apparent solar orbit. The normal force retains the
+first harmonic needed to give :math:`\langle di/dt\rangle = S B_i/v` for a circular locked orbit.
+These are averaged approximations. Large librations, tumbling and loss of lock can invalidate them.
+Only the averaged mode skips the individual facet calculations.
+
+Use ``sim.set_byorp_tables({"Secondary": orbit})`` to supply the orbital table directly, or
+``sim.set_byorp_tables(None)`` to disable it. A given secondary can have a table or a prescribed
+``byorp_accel``. The latter uses only the transverse coefficient and no light source.
+The gallery example *Binary YORP and the Leading Hemisphere* compares both torque arms.
+
 .. _averaged-satellite-torques:
 
 Averaged satellite torques
@@ -293,7 +458,7 @@ the central body and each massive orbiter.
 
 The model follows the low-eccentricity expansion of
 `Cheng, Lee & Peale (2014) <https://doi.org/10.1016/j.icarus.2014.01.046>`_
-for bound orbits around the central body. The tidal operator updates
+for bound pairs (central body and orbiter by default). The tidal operator updates
 eccentricity and exchanges orbital and spin angular momentum along the orbital
 normal. It derives the new semimajor axis from angular momentum and
 eccentricity. The axial approximation uses the spin projected on the orbit
@@ -307,3 +472,28 @@ commensurabilities. Resolve this interval with the timestep when modeling
 passage through synchronization. The ``tides`` ledger records the change in
 Kepler orbital energy plus spin work from each pair update. The selected
 ``TIDE_MODEL`` and per-body ``Q`` values are saved for restarts.
+
+
+Selecting tidal pairs
+^^^^^^^^^^^^^^^^^^^^^
+
+After adding the bodies, select equilibrium tides by ordered pairs of names. The first body
+dissipates and supplies its own positive ``k2``. The second raises the tide. Both must be
+massive bodies in the same integration. For example, with a central star and two orbiters,
+
+.. code-block:: python
+
+    sim.set_feature(tides=True, tide_model="CONSTANT_Q", rotation=True, close_encounter_check=True)
+    sim.set_tidal_pairs({("Planet", "Moon"): 100, ("Moon", "Planet"): 20})
+
+The values are dimensionless quality factors for ``CONSTANT_Q`` or lags in simulation time units
+for ``CONSTANT_TIME_LAG``. Each companion can have a different value. For constant Q the
+relative orbit must be bound and satisfy the eccentricity and spin assumptions above.
+Only listed directions contribute equilibrium tides. Keep the ``TIDE_PAIRS_FILE`` input
+with the restart files. Call ``sim.set_tidal_pairs(None)`` to restore per-body defaults
+(all interacting pairs for constant lag, central pairs for constant Q).
+
+A rheological figure such as ``rheology="rubble_pile"`` already responds to the combined
+tidal field. It can raise equilibrium tides on another body, but cannot also be selected as
+an equilibrium dissipator. Gravitational perturbations from a nested parent simulation
+are independent of this selection.

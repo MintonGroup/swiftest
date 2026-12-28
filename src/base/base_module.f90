@@ -216,6 +216,7 @@ module base
       logical :: lfigure_response = .false.
          !! Some bodies with an attitude deform in response to their spin and the tides (swiftest_figure_deform). Set when
          !! the initial conditions give one a relaxation time
+      integer(I4B) :: nfacet_state = 0
       integer(I4B) :: nfigure_mode = 0
          !! The most relaxation modes of any figure that responds, which sets the width of the deformation columns of the
          !! frames (swiftest_figure)
@@ -235,6 +236,10 @@ module base
          !! length of the step, dt
       logical :: ltides         = .false.
          !! Include tidal dissipation
+      logical :: lfacet_radiation_request = .true.
+         !! FACET_RADIATION: resolve photon forces and torques on the illuminated rotating meshes wherever they apply
+      logical :: lfacet_radiation = .false.
+         !! Whether the run resolves them: FACET_RADIATION, resolved against the run by swiftest_facet_radiation_resolve
       logical :: lradiation     = .false.
          !! Include radiation pressure and Poynting-Robertson drag from the luminous bodies, on the massive bodies and on the
          !! test particles that have a size
@@ -382,6 +387,8 @@ module base
          !! Logs the output to file instead of displaying it on the terminal
 
       ! Future features not implemented or in development
+      logical :: lbyorp = .false.
+         !! Apply the prescribed body-frame BYORP recoil of massive secondaries
       logical :: lyorp      = .false.
          !! Turn on YORP effect
       logical :: lyarkovsky_pl = .false.

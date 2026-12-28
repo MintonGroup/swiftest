@@ -125,18 +125,21 @@ contains
 #endif
          if (param%log_output) flush(param%display_unit)
 
-         if (param%lyorp) call swiftest_spin_read_yorp(param)
+         if (param%lyorp .or. len_trim(param%byorp_file) > 0) call swiftest_spin_read_yorp(param)
          call nbody_system%initialize(system_history, param)
          call nbody_system%initialize_addons(system_history, param)
          call swiftest_io_check_backward(param, param%display_unit)
          if (param%ltides) call swiftest_tides_validate(nbody_system, param)
          nbody_system%t = param%tgrid + iloop * dt
          if (param%lext_pert) call swiftest_ext_pert_setup(ext_pert_child, nbody_system, param)
+         ! With the bodies and every light source known, settle whether the meshes feel photon forces
+         call swiftest_facet_radiation_resolve(nbody_system, param)
          ! The figures that respond start once the external perturbers that raise tides on them are set up
          call swiftest_figure_start(nbody_system, param)
          if (param%lyarkovsky_schach) call swiftest_radiation_check_eclipse_sources(nbody_system, param)
          if (param%lradiation .or. param%lyarkovsky) call swiftest_radiation_check_sources(nbody_system, param)
          ! Set up the thermal states that the initial conditions do not have, at the start time
+         if (param%lfacet_radiation) call swiftest_facet_radiation(nbody_system, param, nbody_system%t)
          if (param%lyarkovsky) call swiftest_yarkovsky_thermal_step(nbody_system, param)
 #ifdef COARRAY
          ! Distribute test particles to the various images

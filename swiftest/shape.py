@@ -223,6 +223,118 @@ class ShapeModel:
         moments, _ = self.principal_axes()
         return moments / (self.volume * self.radius**2)
 
+    def byorp_coefficients(self, inc: float, *, nphase: int = 72) -> tuple[float, float]:
+        """
+        Orbit-averaged BYORP coefficients of a synchronous secondary on a circular orbit.
+
+        The mesh frame has +x pointing away from the primary, +y along the motion and +z along the orbit pole.
+        Pass the angle between the mutual and heliocentric orbit planes in degrees. The first coefficient times
+        the radiation pressure (incident flux divided by c) times the volume-equivalent radius squared divided by
+        mass gives the signed transverse acceleration for ``byorp_accel``. The second uses the same scale and
+        gives the signed inclination rate in radians per unit time after division by the circular speed.
+
+        Follows Ćuk & Burns (2005), Eqs. 7–8, with zero thermal inertia, no shadowing and no factor of 2/3.
+        Solar longitude is averaged analytically. Use an even number of binary phases to sample opposite points
+        in pairs. The mesh is used as oriented, so choose the leading hemisphere before calling this method.
+        """
+        _, _, transverse, tilt = self._recoil_coefficients(inc, nphase)
+        return transverse, tilt
+
+    def yorp_coefficients(self, obliquity: float, *, nphase: int = 72) -> tuple[float, float]:
+        """
+        Dimensionless axial and obliquity torques for rotation about the mesh's +z axis.
+
+        Give obliquity in degrees. Multiply by F R³ / c for torque, where F is mean irradiance and R the
+        volume-equivalent radius. Positive components increase angular speed and obliquity, respectively.
+        Uses the same normal recoil as :meth:`byorp_coefficients`, with the lever arm from the center of mass.
+        """
+        spin, tilt, _, _ = self._recoil_coefficients(obliquity, nphase)
+        return spin, tilt
+
+    def recoil_tables(self, angles: npt.ArrayLike | None = None, *, nphase: int = 72) -> tuple[np.ndarray, np.ndarray]:
+        """
+        Generate the YORP and BYORP tables in one pass, in the mesh frame.
+
+        The angle grid in degrees defaults to 0 through 180 in 5 degree steps. Each result has three columns,
+        angle and two coefficients, ready for Simulation.set_yorp_tables or Simulation.set_byorp_tables.
+        The two angles coincide for synchronous rotation with the spin parallel to the mutual orbit pole.
+        Coefficients use unit normal recoil (Ćuk & Burns 2005). Use efficiency=2/3 for Lambertian emission.
+        """
+        grid = np.arange(0.0, 181.0, 5.0) if angles is None else np.asarray(angles, dtype=float)
+        if (
+            grid.ndim != 1
+            or grid.size < 2
+            or grid[0] != 0
+            or grid[-1] != 180
+            or not np.isfinite(grid).all()
+            or np.any(np.diff(grid) <= 0)
+        ):
+            raise ValueError("angles must increase strictly from 0 to 180 degrees")
+        rows = np.array([self._recoil_coefficients(angle, nphase) for angle in grid])
+        return np.column_stack((grid, rows[:, :2])), np.column_stack((grid, rows[:, 2:]))
+
+    def radiation_recoil(self, direction: npt.ArrayLike) -> tuple[np.ndarray, np.ndarray]:
+        """
+        Instantaneous dimensionless force and spin torque from facet reradiation.
+
+        Supply a vector from the body toward the light in mesh coordinates, or an array (..., 3) of
+        such vectors. Each result has the same shape. Multiply by F R² / c for force and F R³ / c for
+        torque about the center of mass, with R the volume-equivalent radius. Includes normal emission
+        with unit recoil, zero thermal inertia and no self-shadowing. Excludes incident photon momentum.
+        """
+        sun = np.asarray(direction, dtype=float)
+        if sun.shape[-1:] != (3,) or not np.isfinite(sun).all():
+            raise ValueError("Expected finite vectors with three components")
+        length = np.linalg.norm(sun, axis=-1, keepdims=True)
+        if np.any(length == 0):
+            raise ValueError("Source directions must be nonzero")
+        normals, force, torque = self._recoil_facets()
+        directions = (sun / length).reshape(-1, 3)
+        forces, torques = np.empty_like(directions), np.empty_like(directions)
+        # Bound the directions-by-facets temporary for high-resolution meshes.
+        batch = max(1, 1_000_000 // self.nface)
+        for i in range(0, len(directions), batch):
+            sl = slice(i, i + batch)
+            incidence = np.maximum(0.0, directions[sl] @ normals.T)
+            forces[sl], torques[sl] = incidence @ force, incidence @ torque
+        return forces.reshape(sun.shape), torques.reshape(sun.shape)
+
+    def _recoil_facets(self) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        if "recoil" not in self._props:
+            # Area vectors and lever arms in units of the volume-equivalent radius.
+            a, b, c = self.vertices[self.faces].transpose(1, 0, 2)
+            area_vector = 0.5 * np.cross(b - a, c - a) / self.radius**2
+            area = np.linalg.norm(area_vector, axis=1)
+            if np.any(area == 0):
+                raise ValueError("Radiation recoil requires nondegenerate facets")
+            arm = ((a + b + c) / 3 - self.center_of_mass) / self.radius
+            force = -area_vector
+            self._props["recoil"] = (area_vector / area[:, None], force, np.cross(arm, force))
+        return self._props["recoil"]
+
+    def _recoil_coefficients(self, angle: float, nphase: int) -> tuple[float, float, float, float]:
+        if not 0 <= angle <= 180:
+            raise ValueError("angle must be between 0 and 180 degrees")
+        if not isinstance(nphase, (int, np.integer)) or nphase < 4 or nphase % 2:
+            raise ValueError("nphase must be an even integer of at least 4")
+        normals, force, torque = self._recoil_facets()
+        nx, ny, nz = normals.T
+        si, ci = np.sin(np.radians(angle)), np.cos(np.radians(angle))
+        total = np.zeros(4)
+        for phase in np.arange(nphase) * (2 * np.pi / nphase):
+            cp, sp = np.cos(phase), np.sin(phase)
+            # The source orbit pole is (0, -sin i, cos i). Average the positive incidence cosine
+            # over source longitude analytically. Increasing obliquity points along inertial +y.
+            projection = ci * nz - si * (sp * nx + cp * ny)
+            weight = np.sqrt(np.maximum(0.0, 1.0 - projection**2))
+            tx, ty, tz = weight @ torque
+            _, fy, fz = weight @ force
+            total += (tz, sp * tx + cp * ty, fy, -cp * fz)
+        if angle in (0, 90, 180):
+            total[1::2] = 0.0
+        axial, obliquity, transverse, tilt = total / (np.pi * nphase)
+        return float(axial), float(obliquity), float(transverse), float(tilt)
+
     # Ellipsoids
 
     def ellipsoid(self, fit: str = "inertia") -> tuple[np.ndarray, np.ndarray]:
@@ -399,7 +511,7 @@ class BodyShape:
     #: Quaternion (scalar first) of the ellipsoid's axes in the body frame: the columns of its rotation matrix are the
     #: directions of ``semi_axes``.
     ellipsoid_frame: np.ndarray = field(default_factory=lambda: np.array([1.0, 0.0, 0.0, 0.0]))
-    #: Whether the mesh gives the body's gravity near it (central body only). The field is that of a uniform
+    #: Whether the mesh gives the body's gravity near it. The field is that of a uniform
     #: body filling the mesh, exact on and near the surface, blended into the body's spherical harmonics (``c_lm``)
     #: farther out.
     gravity: bool = False

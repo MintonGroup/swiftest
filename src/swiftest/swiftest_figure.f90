@@ -91,6 +91,8 @@ contains
 
       ! The figures that respond first deform to their state now. The kick that ends a step deforms them, and the one that
       ! starts the next finds them deformed already, so each figure is that of the state at the kicks, without a lag
+      if (param%lfacet_radiation) call swiftest_facet_radiation(self, param, self%t, dt)
+      if (param%lbyorp) call swiftest_byorp(self, param, self%t, dt)
       call swiftest_figure_deform(self, param)
 
       ! RMVS gives the test particles theirs in each of its substeps instead (swiftest_figure_acc_points), so that they feel
@@ -1118,11 +1120,16 @@ contains
       real(DP), dimension(NDIM)             :: w, wc, torque, text, tf, axis
       real(DP), dimension(4)                :: q
       real(DP)                              :: c, mr2, phase
+      real(DP), allocatable :: photon(:,:)
       logical                               :: lany, lactive
 
       rates(:) = 0.0_DP
       if (self%rot_ode_n == 0) return
       dydt(:) = 0.0_DP
+      if (param%lfacet_radiation) then
+         allocate(photon(3,0:self%pl%nbody))
+         call swiftest_facet_radiation(self, param, t, torques=photon)
+      end if
       call figure_forces(self, t, .true., lany)
       associate(pl => self%pl, tp => self%tp, cb => self%cb)
          if (lany) then
@@ -1154,6 +1161,7 @@ contains
                end if
                rates(3:5) = rates(3:5) + text(:)
                dydt(o + 5:o + 7) = torque(:) + text(:)
+               if (allocated(photon)) dydt(o + 5:o + 7) = dydt(o + 5:o + 7) + photon(:, b)
                ! The torque per M R^2, for the response
                torque(:) = dydt(o + 5:o + 7) / mr2
             else
@@ -1166,7 +1174,12 @@ contains
                   rates(2) = rates(2) + mr2 * dot_product(w, figure_torque_ext(:, b))
                   rates(3:5) = rates(3:5) + mr2 * figure_torque_ext(:, b)
                end if
+               if (allocated(photon)) torque = torque + photon(:, b) / mr2
                dydt(o + 5:o + 7) = torque(:)
+            end if
+            if (allocated(photon)) then
+               rates(6) = rates(6) + dot_product(w, photon(:, b))
+               rates(7:9) = rates(7:9) + photon(:, b)
             end if
             dydt(o + 1:o + 4) = 0.5_DP * rigid_body_quat_mul([0.0_DP, w(:)], q)
             o = o + 7
@@ -1424,6 +1437,46 @@ contains
    end function figure_acts
 
 
+   integer function gravity_mesh(self, id) result(k)
+      class(swiftest_nbody_system), intent(in) :: self
+      integer(I4B), intent(in) :: id
+      k = 0
+      if (.not. allocated(self%shape_of_id)) return
+      if (id < 0 .or. id > ubound(self%shape_of_id,1)) return
+      k = self%shape_of_id(id)
+      if (k > 0) then
+         if (.not. self%shapes(k)%lgravity) k = 0
+      end if
+   end function gravity_mesh
+
+
+   subroutine orbital_mesh_field(self, i, k, inertia, q, rel, mask, acc, pot)
+      !! Use the current inertia in the mesh frame for both the tidal correction and the far field.
+      class(swiftest_nbody_system), intent(in) :: self
+      integer(I4B), intent(in) :: i, k
+      real(DP), intent(in) :: inertia(3,3), q(4), rel(:,:)
+      logical, intent(in) :: mask(:)
+      real(DP), intent(inout) :: acc(:,:)
+      real(DP), optional, intent(inout) :: pot(:)
+      real(DP) :: a(3,3), axis(3), phase
+      real(DP), allocatable :: clm(:,:,:)
+      integer(I4B) :: ifig
+
+      ifig = self%figure_index(self%pl%id(i))
+      a = rigid_body_quat_to_matrix(q)
+      call swiftest_figure_frame(a, axis, phase)
+      associate(fig => self%figures(ifig), pl => self%pl)
+         if (fig%lresponse) then
+            clm = fig%c_lm
+            call set_degree_two(clm, rigid_body_inertia_stokes(matmul(transpose(a),matmul(inertia,a))))
+            call swiftest_shape_field(self%shapes(k), pl%Gmass(i), pl%radius(i), clm, .true., phase, axis, rel, acc, mask, pot)
+         else
+            call swiftest_shape_field(self%shapes(k), pl%Gmass(i), pl%radius(i), fig%c_lm, .false., phase, axis, rel, acc, mask, pot)
+         end if
+      end associate
+   end subroutine orbital_mesh_field
+
+
    subroutine figure_field(self, i, inertia, q, rel, mask, acc, sh, lhigh)
       !! author: David A. Minton
       !!
@@ -1447,6 +1500,13 @@ contains
       real(DP), dimension(NDIM) :: axis
 
       associate(pl => self%pl)
+         if (lhigh) then
+            ifig = gravity_mesh(self, pl%id(i))
+            if (ifig > 0) then
+               call orbital_mesh_field(self, i, ifig, inertia, q, rel, mask, acc)
+               return
+            end if
+         end if
          gmr2 = pl%Gmass(i) * pl%radius(i)**2
          do j = 1, size(rel, 2)
             if (mask(j)) acc(:, j) = gmr2 * rigid_body_figure_field(inertia, rel(:, j))
@@ -1539,7 +1599,7 @@ contains
       ! Result
       real(DP)                                 :: U    !! Potential energy
       ! Internals
-      integer(I4B)              :: i, j, ifig
+      integer(I4B)              :: i, j, ifig, imesh
       real(DP), dimension(3,3)  :: a, inertia
       real(DP), dimension(NDIM) :: axis
       real(DP)                  :: phi, phase
@@ -1559,6 +1619,23 @@ contains
             if (ifig > 0) lhigh = allocated(self%figures(ifig)%c_lm_high)
             if (lhigh) call swiftest_figure_frame(rigid_body_quat_to_matrix(pl%attitude(:, i)), axis, phase)
             inertia = rigid_body_inertia(a, pl%Ip(:, i))
+            imesh = gravity_mesh(self, pl%id(i))
+            if (imesh > 0) then
+               block
+                  real(DP) :: rel(3,0:npl), acc(3,0:npl), pot(0:npl)
+                  logical :: mask(0:npl)
+                  rel(:,0) = -pl%rh(:,i)
+                  mask(0) = .true.
+                  do j = 1, npl
+                     rel(:,j) = pl%rh(:,j) - pl%rh(:,i)
+                     mask(j) = (j /= i) .and. pl%lmask(j)
+                  end do
+                  pot = 0.0_DP
+                  call orbital_mesh_field(self, i, imesh, inertia, pl%attitude(:,i), rel, mask, acc, pot)
+                  U = U + cb%mass * pot(0) + sum(pl%mass(:npl)*pot(1:),mask=mask(1:))
+               end block
+               cycle
+            end if
             phi = cb%mass * rigid_body_figure_potential(inertia, -pl%rh(:, i))
             do j = 1, npl
                if ((j == i) .or. (.not. pl%lmask(j))) cycle

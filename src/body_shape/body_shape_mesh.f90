@@ -575,13 +575,24 @@ contains
    end subroutine closest_on_triangle
 
 
-   subroutine segment_bvh(mesh, p0, d, tbest, ibest)
+   module logical function body_shape_mesh_shadowed(self, i, x, sun)
+      class(body_shape_mesh), intent(in) :: self
+      integer(I4B), intent(in) :: i
+      real(DP), intent(in) :: x(3), sun(3)
+      real(DP) :: t
+      integer(I4B) :: hit
+      call segment_bvh(self, x, 3 * self%r_out * sun, t, hit, i)
+      body_shape_mesh_shadowed = hit > 0
+   end function body_shape_mesh_shadowed
+
+   subroutine segment_bvh(mesh, p0, d, tbest, ibest, ignore)
       !! First crossing of the segment p0 + t d, 0 <= t <= 1, with a face (Moller and Trumbore 1997), through the hierarchy
       implicit none
       type(body_shape_mesh),     intent(in)  :: mesh  !! The mesh
       real(DP), dimension(NDIM), intent(in)  :: p0    !! Start
       real(DP), dimension(NDIM), intent(in)  :: d     !! Step
       real(DP),                  intent(out) :: tbest !! Fraction of the step at the crossing
+      integer(I4B), optional,    intent(in) :: ignore
       integer(I4B),              intent(out) :: ibest !! Index in the hierarchy's order of the face crossed (0: none)
       ! Internals
       integer(I4B), dimension(STACK_SIZE) :: stack
@@ -598,6 +609,9 @@ contains
          if (.not. segment_meets_box(mesh%nbox(:, node), p0, d, tbest)) cycle
          if (mesh%nchild(node) == 0) then
             do i = mesh%nfirst(node), mesh%nfirst(node) + mesh%ncount(node) - 1
+               if (present(ignore)) then
+                  if (i == ignore) cycle
+               end if
                if (.not. segment_crosses_triangle(mesh%tri(:, i), p0, d, tt)) cycle
                if (tt <= tbest) then
                   tbest = tt

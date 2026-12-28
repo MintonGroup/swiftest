@@ -309,13 +309,13 @@ parameters:
     type: float
     default: 1.5
     section: collisions
-    description: Inside this many times the radius of the sphere that holds the central body's mesh, a central body whose shape gives its gravity (shape_gravity) has the exact field of its mesh
+    description: Inside this many times the radius of the sphere that holds a massive body's mesh, a body whose shape gives its gravity (shape_gravity) has the exact field of its mesh
   - key: SHAPE_GRAVITY_OUTER
     argument: shape_gravity_outer
     type: float
     default: 2.0
     section: collisions
-    description: Beyond this many times the radius of the sphere that holds the central body's mesh, a central body whose shape gives its gravity has the field of its spherical harmonics; the two are blended in between
+    description: Beyond this many times the radius of the sphere that holds a massive body's mesh, a body whose shape gives its gravity has the field of its spherical harmonics; the two are blended in between
   - key: GMTINY
     swifter: true
     argument: gmtiny
@@ -390,6 +390,20 @@ parameters:
     default: true
     section: physics
     description: Track body rotation and spin precession
+  - key: BYORP
+    argument: null
+    type: bool
+    default: false
+    section: physics
+    internal: true
+    description: Apply prescribed or tabulated BYORP recoil to massive secondaries
+  - key: BYORP_FILE
+    argument: null
+    type: str
+    default: ""
+    section: physics
+    internal: true
+    description: Dimensionless transverse and inclination coefficients by body name
   - key: RIGID_ROTATION
     argument: null
     type: bool
@@ -416,6 +430,13 @@ parameters:
     default: false
     section: physics
     description: Apply tidal dissipation
+  - key: TIDE_PAIRS_FILE
+    argument: null
+    type: str
+    default: ""
+    section: physics
+    internal: true
+    description: Directed massive-body equilibrium tide pairs with individual lag or quality factor
   - key: TIDE_MODEL
     argument: tide_model
     type: choice
@@ -455,6 +476,12 @@ parameters:
     section: physics
     integrators: [symba, ias15]
     description: Apply the Yarkovsky-Schach (eclipse) torque to the Ringmoons ring
+  - key: FACET_RADIATION
+    argument: facet_radiation
+    type: bool
+    default: true
+    section: physics
+    description: Resolve photon forces and torques on illuminated rotating triangle meshes wherever they apply (rigid rotation, a body with a mesh, a light source, and no prescribed YORP or BYORP); off elsewhere
   - key: RADIATION
     argument: radiation
     type: bool

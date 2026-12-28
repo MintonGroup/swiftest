@@ -3,3 +3,13 @@
 !README.md
 !bench_releases.py
 !plot_bench.py
+
+!byorp/
+!byorp/driver.f90
+!byorp/validate.py
+!byorp/README.md
+!byorp/kw4/
+!byorp/kw4/*.py
+!byorp/kw4/README.md
+!byorp/kw4/*.csv
+!byorp/kw4/*.png

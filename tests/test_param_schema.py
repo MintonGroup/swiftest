@@ -100,7 +100,7 @@ def test_defaults_survive_the_parameter_file(tmp_path: Path) -> None:
     for key, value in param.items():
         if key == "SEED":
             np.testing.assert_array_equal(back[key], value)
-        elif key == "YORP_FILE":  # an empty value is not written
+        elif key in ("YORP_FILE", "BYORP_FILE", "TIDE_PAIRS_FILE"):  # an empty value is not written
             assert key not in back
         elif key == "CHK_QMIN_RANGE":
             assert [float(v) for v in back[key].split()] == [float(v) for v in value.split()]

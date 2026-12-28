@@ -2255,6 +2255,7 @@ class SwiftestArrowStore:
                 "tidal_time_lag",
                 "Q",
                 "luminosity",
+                "byorp_accel",
             ):
                 if col in bodies_sorted.fields:
                     vals = bodies_sorted[col]
@@ -3232,7 +3233,7 @@ def _write_arrow_init_cond_into(
         ("discard_rh", _pa_fixed_list_array(np.zeros((nb, 3), dtype=np.float64), ftype)),
         ("discard_vh", _pa_fixed_list_array(np.zeros((nb, 3), dtype=np.float64), ftype)),
     ]
-    if lyark or lrad or ltp_phys:
+    if lyark or lrad or ltp_phys or param.get("FACET_RADIATION"):
         b_cols.extend(
             [
                 ("albedo", pa.array(_extract_1d_body_var(frame, "albedo", 0.0).astype(np_ftype), type=ftype)),
@@ -3254,6 +3255,12 @@ def _write_arrow_init_cond_into(
         )
     if ltides or "tidal_time_lag" in frame:
         b_cols.append(("tidal_time_lag", pa.array(tidal_lags, type=ftype)))
+    if "byorp_accel" in frame:
+        recoil = _extract_1d_body_var(frame, "byorp_accel")
+        for index in np.flatnonzero(recoil):
+            if index not in pl_indices or not np.all(np.isfinite(att_all[index])) or not np.any(att_all[index]):
+                raise ValueError("byorp_accel requires a massive secondary with an attitude")
+        b_cols.append(("byorp_accel", pa.array(recoil.astype(np_ftype), type=ftype)))
     b_cols.append(("luminosity", pa.array(_extract_1d_body_var(frame, "luminosity", 0.0).astype(np_ftype), type=ftype)))
     _write_arrow_stream(out_path / "bodies.arrows", pa.table(dict(b_cols)))
 

@@ -665,7 +665,8 @@ contains
 
       if (npl > 0 .and. allocated(nbody_system%pl%thermal)) then
          associate(pl => nbody_system%pl)
-            call thermal_step_bodies(npl, pl%lmask, pl%mass, pl%radius, pl%rh, pl%rot, pl%emissivity, pl%gamma, &
+            call thermal_step_bodies(npl, swiftest_spherical_mask(nbody_system, param), pl%mass, pl%radius, pl%rh, &
+                                     pl%rot, pl%emissivity, pl%gamma, &
                                      pl%heat_capacity, pl%albedo, pl%thermal)
          end associate
       end if
@@ -931,6 +932,7 @@ contains
          !! Include the Poynting-Robertson drag
       ! Internals
       integer(I4B) :: i, s, npl, nsrc, nocc
+      logical, allocatable :: mask(:)
       real(DP) :: inv_c, alb, f
       real(DP), dimension(NDIM) :: vbcb, d
       real(DP), dimension(:,:), allocatable :: vh, rsrc, vsrc, rocc
@@ -940,6 +942,8 @@ contains
       if (npl == 0) return
       inv_c = sqrt(param%inv_c2)
 
+      allocate(mask(npl))
+      mask = swiftest_spherical_mask(nbody_system, param)
       allocate(vh(NDIM, npl))
       if (lbary) then
          vbcb(:) = radiation_cb_velocity(pl, lbary) / nbody_system%cb%Gmass
@@ -955,7 +959,7 @@ contains
       call radiation_occulters(nbody_system, param, pl%rh, nocc, rocc, rad_occ)
 
       do i = 1, npl
-         if (.not. pl%lmask(i)) cycle
+         if (.not. mask(i)) cycle
          if ((pl%mass(i) <= 0.0_DP) .or. (pl%radius(i) <= 0.0_DP)) cycle
          alb = 0.0_DP
          if (allocated(pl%albedo)) alb = pl%albedo(i)
@@ -1187,6 +1191,7 @@ contains
       logical,                      intent(in)    :: lbary
          !! The integrator carries barycentric velocities (pl%vb), not heliocentric ones (pl%vh)
       ! Internals
+      logical, allocatable :: mask(:)
       integer(I4B) :: i, j, iter, npl, niter, id
       real(DP), dimension(NDIM) :: vbcb
       real(DP), dimension(NDIM, NDIM) :: amat, bmat
@@ -1198,6 +1203,7 @@ contains
       if (npl == 0) return
       if (.not. (param%lradiation .or. param%lyarkovsky)) return
 
+      mask = swiftest_spherical_mask(nbody_system, param)
       ! Velocities relative to the central body
       allocate(v0(NDIM, npl), vnew(NDIM, npl), vmid(NDIM, npl), dvec(NDIM, npl), ay(NDIM, npl), dmat(NDIM, NDIM, npl))
       if (lbary) then
@@ -1213,7 +1219,7 @@ contains
          allocate(alb(npl))
          alb(:) = 0.0_DP
          if (allocated(pl%albedo)) alb(:) = pl%albedo(1:npl)
-         call radiation_drag_matrix(nbody_system, param, t, npl, pl%lmask, pl%mass, pl%radius, alb, pl%rh, pl%rh, v0, &
+         call radiation_drag_matrix(nbody_system, param, t, npl, mask, pl%mass, pl%radius, alb, pl%rh, pl%rh, v0, &
                                     dmat, dvec)
       else
          dmat(:, :, :) = 0.0_DP
@@ -1227,7 +1233,7 @@ contains
       do iter = 1, niter
          if (param%lyarkovsky) then
             ay(:, :) = 0.0_DP
-            call swiftest_yarkovsky_accel(nbody_system, param, t, npl, pl%lmask, pl%mass, pl%radius, pl%rh, vmid, pl%rot, &
+            call swiftest_yarkovsky_accel(nbody_system, param, t, npl, mask, pl%mass, pl%radius, pl%rh, vmid, pl%rot, &
                                           pl%emissivity, pl%gamma, pl%heat_capacity, pl%albedo, pl%rot_k, pl%rh, v0, &
                                           pl%thermal, ay)
          end if
@@ -1272,6 +1278,352 @@ contains
 
       return
    end subroutine swiftest_radiation_velocity_step_pl
+
+
+   module procedure swiftest_source_mean_flux
+      !! Average over the source orbit using h a^(3/2) / sqrt(mu) = a^2 sqrt(1-e^2).
+      implicit none
+      real(DP) :: rn, ainv, h(3), hn
+      flux = 0.0_DP
+      normal = 0.0_DP
+      rn = sqrt(dot_product(r,r))
+      if (rn <= 0.0_DP .or. mu <= 0.0_DP) return
+      ainv = 2.0_DP / rn - dot_product(v,v) / mu
+      if (ainv <= 0.0_DP) return
+      h = r .cross. v
+      hn = sqrt(dot_product(h,h))
+      if (hn <= 0.0_DP) return
+      normal = h / hn
+      flux = lum * sqrt(mu * ainv**3) / (4.0_DP * PI * hn)
+   end procedure swiftest_source_mean_flux
+
+
+   module function swiftest_spherical_mask(self, param) result(mask)
+      !! Keep the spherical models on the remaining bodies only.
+      class(swiftest_nbody_system), intent(in) :: self
+      class(swiftest_parameters), intent(in) :: param
+      logical :: mask(self%pl%nbody)
+      integer(I4B) :: i, j, k
+      mask = self%pl%lmask(:self%pl%nbody)
+      if (.not. param%lfacet_radiation .or. .not. allocated(self%shape_of_id)) return
+      do i = 1, size(mask)
+         j = self%pl%id(i)
+         if (j < 0 .or. j > ubound(self%shape_of_id,1)) cycle
+         k = self%shape_of_id(j)
+         if (k > 0) mask(i) = mask(i) .and. .not. self%shapes(k)%lmesh
+      end do
+   end function swiftest_spherical_mask
+
+
+   subroutine facet_heat(old, step, elapsed, gamma, es, absorbed, temp)
+      !! Backward Euler on a plane-parallel column. In depth / sqrt(diffusivity),
+      !! heat capacity per area is gamma * dx and conductance is gamma / dx.
+      !! Eliminate the insulated interior from below, then solve the monotone
+      !! surface energy balance including Stefan-Boltzmann cooling.
+      real(DP), intent(in) :: old(:), step, elapsed, gamma, es, absorbed
+      real(DP), intent(out) :: temp(:)
+      real(DP) :: dx(size(old)), slope(size(old)), cap, g, below, rhs, x, delta
+      integer :: i, n
+      temp = old
+      if (elapsed <= 0) return
+      n = size(old)
+      dx(1) = 0.5_DP * sqrt(step)
+      do i = 2, n
+         dx(i) = 1.35_DP * dx(i-1)
+      end do
+      below = 0
+      rhs = 0
+      do i = n, 2, -1
+         cap = gamma * dx(i) / elapsed
+         g = 2 * gamma / (dx(i-1) + dx(i))
+         slope(i) = g / (cap + below + g)
+         temp(i) = (cap * old(i) + rhs) / (cap + below + g)
+         below = g * (1 - slope(i))
+         rhs = g * temp(i)
+      end do
+      cap = gamma * dx(1) / elapsed
+      rhs = rhs + absorbed + cap * old(1)
+      x = min(rhs / (cap + below), (rhs / es)**0.25_DP)
+      do i = 1, 16
+         delta = (x * (es * x**3 + cap + below) - rhs) / (4 * es * x**3 + cap + below)
+         x = x - delta
+         if (abs(delta) < 1.e-12_DP * max(x, 1.0_DP)) exit
+      end do
+      temp(1) = x
+      do i = 2, n
+         temp(i) = temp(i) + slope(i) * temp(i-1)
+      end do
+   end subroutine facet_heat
+
+
+   module subroutine swiftest_facet_radiation(self, param, t, dt, torques)
+      !! A kick with dt, an IAS15 evaluation with torques, or commit temperatures
+      !! at the end of an accepted outer step with neither argument.
+      implicit none
+      class(swiftest_nbody_system), target, intent(inout) :: self
+      class(swiftest_parameters), intent(in) :: param
+      real(DP), intent(in) :: t
+      real(DP), optional, intent(in) :: dt
+      real(DP), optional, intent(out) :: torques(:,0:)
+      integer(I4B) :: i, j, k, b, s, nsrc, nocc, id, n, ifig
+      integer(I4B), allocatable :: src_id(:)
+      real(DP), allocatable :: rsrc(:,:), rocc(:,:), lum(:), rad(:), rad_occ(:), rpl(:,:), acc(:,:), tau(:,:)
+      real(DP), allocatable :: sun(:,:), flux(:)
+      real(DP) :: r(3), a(3,3), mass, dist, w0(3), w1(3), im(3), dl(3), mr2, gamma, alb, emis
+      logical :: commit
+
+      if (present(torques)) torques = 0
+      if (.not. allocated(self%shape_of_id)) return
+      commit = .not. present(dt) .and. .not. present(torques)
+      if (commit .and. param%nfacet_state == 0) return
+      associate(pl => self%pl, cb => self%cb, tp => self%tp, reg => self%body_registry)
+         n = pl%nbody
+         allocate(rpl(3,n), acc(3,0:n), tau(3,0:n))
+         if (n > 0) rpl = pl%rh(:,:n)
+         call swiftest_radiation_sources(self, t, .false., nsrc, rsrc, lum, rad, rpl=rpl, src_id=src_id)
+         call radiation_occulters(self, param, rpl, nocc, rocc, rad_occ)
+         allocate(sun(3,nsrc), flux(nsrc))
+         acc = 0
+         tau = 0
+         do b = 0, n
+            if (b == 0) then
+               if (.not. cb%is_rigid()) cycle
+               j = cb%id
+               mass = cb%mass
+               r = 0
+               a = rigid_body_quat_to_matrix(cb%attitude)
+            else
+               if (.not. pl%lmask(b)) cycle
+               j = pl%id(b)
+               mass = pl%mass(b)
+               r = rpl(:,b)
+               if (j < 0 .or. j > ubound(self%shape_of_id,1)) cycle
+               if (self%shape_of_id(j) == 0) cycle
+               if (all(pl%attitude(:,b) == 0)) cycle
+               a = rigid_body_quat_to_matrix(pl%attitude(:,b))
+            end if
+            if (mass <= 0) cycle
+            k = self%shape_of_id(j)
+            if (k == 0) cycle
+            if (.not. self%shapes(k)%lmesh) cycle
+            i = reg%find(j)
+            gamma = 0
+            alb = 0
+            emis = 1
+            if (i > 0) then
+               if (reg%gamma(i) > 0) gamma = reg%gamma(i)
+               if (reg%albedo(i) > 0) alb = reg%albedo(i)
+               if (reg%emissivity(i) > 0) emis = reg%emissivity(i)
+            end if
+            if (commit .and. gamma == 0) cycle
+            flux = 0
+            sun = 0
+            do s = 1, nsrc
+               if (src_id(s) == b) cycle
+               dist = norm2(rsrc(:,s) - r)
+               if (dist <= rad(s)) cycle
+               sun(:,s) = matmul((rsrc(:,s) - r) / dist, a)
+               flux(s) = lum(s) / (4 * PI * dist**2) * &
+                         swiftest_radiation_lit_fraction(r, rsrc(:,s), rad(s), nocc, rocc, rad_occ)
+            end do
+            call integrate_faces(self%shapes(k), acc(:,b), tau(:,b))
+            acc(:,b) = matmul(a, acc(:,b)) / mass
+            tau(:,b) = matmul(a, tau(:,b))
+         end do
+         if (commit) then
+            self%facet_time = t
+            return
+         end if
+         id = 0
+         if (param%lenergy) id = self%get_ledger_id("facet_radiation")
+         if (present(torques)) then
+            torques = tau
+            if (id > 0 .and. n > 0) call self%begin_ledger_accel(pl)
+         end if
+         do i = 1, n
+            if (.not. pl%lmask(i)) cycle
+            acc(:,i) = acc(:,i) - acc(:,0)
+            if (present(dt)) then
+               acc(:,i) = dt * acc(:,i)
+            else
+               pl%ah(:,i) = pl%ah(:,i) + acc(:,i)
+            end if
+         end do
+         do i = 1, tp%nbody
+            if (tp%status(i) /= ACTIVE) cycle
+            if (present(dt)) then
+               tp%vh(:,i) = tp%vh(:,i) - dt * acc(:,0)
+            else
+               tp%ah(:,i) = tp%ah(:,i) - acc(:,0)
+            end if
+         end do
+         if (.not. present(dt)) then
+            if (id > 0 .and. n > 0) call self%end_ledger_accel(pl, id)
+            return
+         end if
+         if (n > 0) then
+            if (id > 0) call radiation_book(self, pl, .false., acc(:,1:), acc(:,1:), id)
+            pl%vh(:,:n) = pl%vh(:,:n) + acc(:,1:)
+         end if
+         do i = 0, n
+            dl = dt * tau(:,i)
+            if (all(dl == 0)) cycle
+            if (i == 0) then
+               w0 = cb%rot * DEG2RAD
+               cb%dL = cb%dL + dl
+               call swiftest_obl_set_cb_rot(cb)
+               w1 = cb%rot * DEG2RAD
+            else
+               a = rigid_body_principal_matrix(pl%attitude(:,i), self%figure_principal(pl%id(i)))
+               im = pl%Ip(:,i)
+               ifig = self%figure_index(pl%id(i))
+               if (ifig > 0) im = im - self%figures(ifig)%core_inertia
+               mr2 = pl%mass(i) * pl%radius(i)**2
+               w0 = pl%rot(:,i) * DEG2RAD
+               w1 = w0 + matmul(a, matmul(dl,a) / im) / mr2
+               pl%rot(:,i) = w1 * RAD2DEG
+            end if
+            if (id > 0) call self%book_ledger(id, dE=0.5_DP * dot_product(w0+w1, dl), dL=dl)
+         end do
+      end associate
+
+   contains
+      subroutine integrate_faces(shp, force, torque)
+         type(swiftest_shape), intent(inout) :: shp
+         real(DP), intent(out) :: force(3), torque(3)
+         real(DP) :: x(3), normal(3), area, q, incident, outgoing, df(3), es, temp(FACET_LAYERS)
+         integer :: f, l, start, pos
+         force = 0
+         torque = 0
+         es = emis * param%sigma_sys
+         associate(mesh => shp%mesh)
+            start = shp%heat_offset + 1
+            if (start > 0) then
+               if (self%facet_state(start) == 0) then
+                  self%facet_state(start) = param%dt
+                  self%facet_state(start+1:start+FACET_LAYERS*size(mesh%tri,2)) = ((1-alb)*sum(flux)/(4*es))**0.25_DP
+               end if
+            end if
+            do f = 1, size(mesh%tri,2)
+               associate(u => mesh%tri(1:3,f), v => mesh%tri(4:6,f), w => mesh%tri(7:9,f))
+                  x = (u + v + w) / 3
+                  area = 0.5_DP * norm2((v-u) .cross. (w-u))
+               end associate
+               normal = mesh%pnorm(:3,f)
+               incident = 0
+               df = 0
+               do l = 1, nsrc
+                  q = flux(l) * dot_product(normal, sun(:,l))
+                  if (q <= 0) cycle
+                  if (mesh%shadowed(f, x, sun(:,l))) cycle
+                  incident = incident + q
+                  df = df - q * sun(:,l)
+               end do
+               outgoing = incident
+               if (start > 0) then
+                  pos = start + FACET_LAYERS * (mesh%fid(f)-1)
+                  call facet_heat(self%facet_state(pos+1:pos+FACET_LAYERS), self%facet_state(start), &
+                                  t-self%facet_time, gamma, es, (1-alb)*incident, temp)
+                  if (commit) self%facet_state(pos+1:pos+FACET_LAYERS) = temp
+                  outgoing = alb * incident + es * temp(1)**4
+               end if
+               if (commit) cycle
+               ! Incident momentum plus diffuse reflection and Lambertian thermal emission.
+               df = area * sqrt(param%inv_c2) * (df - (2.0_DP/3) * outgoing * normal)
+               force = force + df
+               torque = torque + (x .cross. df)
+            end do
+         end associate
+      end subroutine integrate_faces
+   end subroutine swiftest_facet_radiation
+
+
+   module subroutine swiftest_byorp(self, param, t, dt)
+      !! Cuk & Nesvorny (2010): the signed, illumination-averaged recoil is along body +y.
+      !! Its radial and transverse components are -B sin(psi) and B cos(psi). The photons
+      !! carry the reaction. The primary receives no compensating gravitational kick.
+      use rigid_body, only: rigid_body_quat_to_matrix
+      implicit none
+      class(swiftest_nbody_system), target, intent(inout) :: self
+      class(swiftest_parameters), intent(in) :: param
+      real(DP), intent(in) :: t
+      real(DP), optional, intent(in) :: dt
+      integer(I4B) :: i, id, j, s, nsrc
+      integer(I4B), allocatable :: src_id(:)
+      real(DP), allocatable :: rsrc(:,:), vsrc(:,:), lum(:), rad(:), gm(:), poles(:,:), pressure(:)
+      real(DP) :: host, mu, flux, scale, coeff(2), si, ci, proj(2)
+      real(DP) :: a(3,3), recoil(3)
+      real(DP), allocatable :: dv(:,:)
+
+      associate(pl => self%pl)
+         if (pl%nbody == 0) return
+         nsrc = 0
+         if (allocated(param%byorp_tables)) then
+            ! The illuminating orbit is the year of the primary, never the mutual orbit.
+            call swiftest_radiation_sources(self, t, .true., nsrc, rsrc, lum, rad, vsrc=vsrc, src_id=src_id, gm_src=gm)
+            allocate(poles(3,nsrc), pressure(nsrc))
+            host = self%cb%Gmass + sum(pl%Gmass(:pl%nbody), mask=pl%lmask(:pl%nbody))
+            do s = 1, nsrc
+               mu = merge(host, self%cb%Gmass, src_id(s) < 0) + gm(s)
+               call swiftest_source_mean_flux(rsrc(:,s), vsrc(:,s), mu, lum(s), poles(:,s), flux)
+               pressure(s) = flux * param%DU2M / (einsteinC * param%TU2S)
+            end do
+         end if
+         if (param%lenergy) then
+            id = self%get_ledger_id("byorp")
+            if (present(dt)) then
+               allocate(dv(NDIM, pl%nbody), source=0.0_DP)
+            else
+               call self%begin_ledger_accel(pl)
+            end if
+         end if
+         do i = 1, pl%nbody
+            if (.not. pl%lmask(i)) cycle
+            if (pl%byorp_accel(i) == 0.0_DP .and. nsrc == 0) cycle
+            if (all(pl%attitude(:, i) == 0.0_DP)) cycle
+            a = rigid_body_quat_to_matrix(pl%attitude(:, i))
+            recoil = pl%byorp_accel(i) * a(:, 2)
+            if (nsrc > 0 .and. pl%mass(i) > 0.0_DP) then
+               do j = 1, size(param%byorp_tables)
+                  associate(table => param%byorp_tables(j))
+                     if (table%name /= pl%info(i)%name) cycle
+                     recoil = 0.0_DP
+                     do s = 1, nsrc
+                        if (src_id(s) == i .or. pressure(s) <= 0.0_DP) cycle
+                        proj = matmul(poles(:,s), a(:,1:2))
+                        si = norm2(proj)
+                        ci = dot_product(poles(:,s), a(:,3))
+                        coeff = yorp_rate(table, atan2(si,ci))
+                        scale = table%efficiency * pressure(s) * pl%radius(i)**2 / pl%mass(i)
+                        recoil = recoil + scale * coeff(1) * a(:,2)
+                        ! For a locked moon proj(2)/sin(i) = -cos(f) from the ascending node
+                        ! of the apparent solar orbit. Its mean square is 1/2, so this first
+                        ! harmonic gives <di/dt> = scale * B_i / v on a circular orbit.
+                        if (si > 16*epsilon(si)) recoil = recoil + &
+                           2.0_DP * scale * coeff(2) * (proj(2)/si) * a(:,3)
+                     end do
+                     exit
+                  end associate
+               end do
+            end if
+            if (all(recoil == 0.0_DP)) cycle
+            if (present(dt)) then
+               if (param%lenergy) dv(:, i) = dt * recoil
+               if (.not. param%lenergy) pl%vh(:, i) = pl%vh(:, i) + dt * recoil
+            else
+               pl%ah(:, i) = pl%ah(:, i) + recoil
+            end if
+         end do
+         if (param%lenergy) then
+            if (present(dt)) then
+               call radiation_book(self, pl, .false., dv, dv, id)
+               pl%vh(:, 1:pl%nbody) = pl%vh(:, 1:pl%nbody) + dv
+            else
+               call self%end_ledger_accel(pl, id)
+            end if
+         end if
+      end associate
+   end subroutine swiftest_byorp
 
 
    subroutine radiation_book(nbody_system, pl, lbary, dvpart, dvtot, id)
@@ -1617,6 +1969,47 @@ contains
 
       return
    end subroutine swiftest_radiation_sources
+
+
+   module subroutine swiftest_facet_radiation_resolve(nbody_system, param)
+      !! author: David A. Minton
+      !!
+      !! FACET_RADIATION asks for photon forces and torques on the illuminated rotating meshes wherever they apply, as the
+      !! Python frontend reads it, so that a parameter file gives the same run from either. The parameter reader has
+      !! already left it off without rigid rotation or alongside prescribed YORP or BYORP. Here, with the bodies and the
+      !! external perturbers set up, it stays on only if some body has a mesh and, on a run that is not a restart, some
+      !! body shines. When it goes off the thermal properties and facet states it called for go with it, and so does its
+      !! ledger entry, registered before the bodies were read: it keeps its place, so that the ids of the entries after
+      !! it do not change, but loses its name, which leaves it out of the output.
+      implicit none
+      ! Arguments
+      class(swiftest_nbody_system), intent(inout) :: nbody_system
+         !! Swiftest nbody system object
+      class(swiftest_parameters),   intent(inout) :: param
+         !! Current run configuration parameters
+      ! Internals
+      integer(I4B) :: nsrc
+      real(DP), dimension(:,:), allocatable :: rsrc
+      real(DP), dimension(:),   allocatable :: lum, radius
+      integer(I4B) :: id
+      logical :: lmesh
+
+      if (.not. param%lfacet_radiation) return
+      lmesh = .false.
+      if (allocated(nbody_system%shapes)) lmesh = any(nbody_system%shapes(:)%lmesh)
+      if (lmesh .and. .not. param%lrestart) then
+         call swiftest_radiation_sources(nbody_system, nbody_system%t, .false., nsrc, rsrc, lum, radius)
+         lmesh = (nsrc > 0)
+      end if
+      if (lmesh) return
+      param%lfacet_radiation = .false.
+      param%nfacet_state = 0
+      param%lthermal_pl = param%lyarkovsky .or. param%lradiation
+      id = nbody_system%get_ledger_id("facet_radiation")
+      if (id > 0) nbody_system%ledger(id)%name = ""
+
+      return
+   end subroutine swiftest_facet_radiation_resolve
 
 
    module subroutine swiftest_radiation_check_sources(nbody_system, param)

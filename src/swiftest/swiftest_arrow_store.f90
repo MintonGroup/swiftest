@@ -327,6 +327,7 @@ contains
       if (param%lrotation) ncols = ncols + 5 ! cb_Ip, cb_rot, cb_rotphase, cb_L0, cb_dL
       if (param%lrotation .and. ldlmag) ncols = ncols + 1 ! cb_dLmag
       if (param%lrigid_rotation) ncols = ncols + 1 ! cb_attitude
+      if (param%nfacet_state > 0) ncols = ncols + 1
       if (param%lfigure_response) ncols = ncols + 1 ! cb_deformation
       if (param%lfigure_core) ncols = ncols + 1 ! cb_core_rot
       if (lenergy_cols) ncols = ncols + 11 ! KE_orbit..GMescape, L_orbit, L_rot, L_escape
@@ -376,6 +377,9 @@ contains
       ! The attitude quaternion of a central body that rotates as a rigid body (NaN if it does not)
       if (param%lrigid_rotation) then
          c = c + 1; call schema%set_col(c, "cb_attitude", v3_type, 4)
+      end if
+      if (param%nfacet_state > 0) then
+         c = c + 1; call schema%set_col(c, "facet_state", v3_type, param%nfacet_state)
       end if
       ! The deformation of a central body whose figure responds, as the massive bodies' "deformation" (NaN if it does not)
       if (param%lfigure_response) then
@@ -908,19 +912,16 @@ contains
    pure function ledger_names_of(nbody_system) result(names)
       !! author: David A. Minton
       !!
-      !! Names of the ledger entries of an nbody_system, in order (an empty array if it has none)
+      !! Names of the ledger entries of an nbody_system, in order (an empty array if it has none). An entry without a name
+      !! was retired once the run was set up (see swiftest_facet_radiation_resolve) and is left out.
       implicit none
       class(swiftest_nbody_system), target, intent(in) :: nbody_system
          !! Swiftest nbody system object
       character(len=NAMELEN), dimension(:), allocatable :: names
          !! Ledger entry names
-      integer(I4B) :: k
 
       if (allocated(nbody_system%ledger)) then
-         allocate(names(size(nbody_system%ledger)))
-         do k = 1, size(nbody_system%ledger)
-            names(k) = nbody_system%ledger(k)%name
-         end do
+         names = pack(nbody_system%ledger(:)%name, len_trim(nbody_system%ledger(:)%name) > 0)
       else
          allocate(names(0))
       end if
@@ -1132,6 +1133,7 @@ contains
 
       call arrow_float_types(param%out_type, s_type, v3_type)
       ncols = 16
+      if (param%lbyorp) ncols = ncols + 1
       if (param%lthermal_pl .or. param%ltp_physical) ncols = ncols + 5
       if (param%ltides) ncols = ncols + 3
 
@@ -1153,6 +1155,9 @@ contains
       c = c + 1; call schema%set_col(c, "discard_rh",           v3_type, NDIM)
       c = c + 1; call schema%set_col(c, "discard_vh",           v3_type, NDIM)
       c = c + 1; call schema%set_col(c, "luminosity",           s_type)
+      if (param%lbyorp) then
+         c = c + 1; call schema%set_col(c, "byorp_accel",           s_type)
+      end if
       if (param%lthermal_pl .or. param%ltp_physical) then
          c = c + 1; call schema%set_col(c, "albedo",     s_type)
          c = c + 1; call schema%set_col(c, "emissivity", s_type)
@@ -1894,7 +1899,7 @@ contains
       integer(I4B), dimension(:), allocatable :: ind, id_col, parent_col, orig_cid_col, disc_cid_col, disc_bid_col
       character(len=NAMELEN), dimension(:), allocatable :: name_col, ptype_col, stat_col, otype_col
       real(DP), dimension(:), allocatable :: otime_col, dtime_col, alb_col, emis_col, rk_col, gam_col, k2_col, q_col, tlag_col
-      real(DP), dimension(:), allocatable :: lum_col, cp_col
+      real(DP), dimension(:), allocatable :: lum_col, by_col, cp_col
       real(DP), dimension(:,:), allocatable :: orh_col, ovh_col, drh_col, dvh_col
 
       call build_bodies_schema(schema, param)
@@ -1910,6 +1915,7 @@ contains
       allocate(name_col(n), ptype_col(n), stat_col(n), otype_col(n))
       allocate(otime_col(n), dtime_col(n), orh_col(NDIM, n), ovh_col(NDIM, n), drh_col(NDIM, n), dvh_col(NDIM, n))
       allocate(lum_col(n))
+      if (param%lbyorp) allocate(by_col(n))
       if (param%lthermal_pl .or. param%ltp_physical) allocate(alb_col(n), emis_col(n), rk_col(n), gam_col(n), &
                                                                 cp_col(n))
       if (param%ltides) allocate(k2_col(n), q_col(n), tlag_col(n))
@@ -1932,6 +1938,7 @@ contains
          drh_col(:, i)   = reg%info(j)%discard_rh(:)
          dvh_col(:, i)   = reg%info(j)%discard_vh(:)
          lum_col(i)      = reg%luminosity(j)
+         if (param%lbyorp) by_col(i) = reg%byorp_accel(j)
          if (param%lthermal_pl .or. param%ltp_physical) then
             alb_col(i)  = reg%albedo(j)
             emis_col(i) = reg%emissivity(j)
@@ -1965,6 +1972,9 @@ contains
       c = c + 1; call writer%set_col(c, drh_col,      "write_bodies_table")
       c = c + 1; call writer%set_col(c, dvh_col,      "write_bodies_table")
       c = c + 1; call writer%set_col(c, lum_col,      "write_bodies_table")
+      if (param%lbyorp) then
+         c = c + 1; call writer%set_col(c, by_col,      "write_bodies_table")
+      end if
       if (param%lthermal_pl .or. param%ltp_physical) then
          c = c + 1; call writer%set_col(c, alb_col,  "write_bodies_table")
          c = c + 1; call writer%set_col(c, emis_col, "write_bodies_table")
@@ -2000,13 +2010,14 @@ contains
       type(arrow_reader) :: reader
       logical :: lexists, lhas_parent, lhas_ocid, lhas_otype, lhas_otime, lhas_orh, lhas_ovh
       logical :: lhas_dcid, lhas_dbid, lhas_dtime, lhas_drh, lhas_dvh, lhas_stat, lhas_yark, lhas_tides, lhas_tlag, lhas_lum, &
+                 lhas_by, &
                  lhas_cp
       integer(I8B) :: nbatches, nrows, b, r
       integer(I4B) :: ncols
       integer(I4B), dimension(:), allocatable :: id_col, parent_col, orig_cid_col, disc_cid_col, disc_bid_col
       character(len=NAMELEN), dimension(:), allocatable :: name_col, ptype_col, stat_col, otype_col
       real(DP), dimension(:), allocatable :: otime_col, dtime_col, alb_col, emis_col, rk_col, gam_col, k2_col, q_col, tlag_col
-      real(DP), dimension(:), allocatable :: lum_col, cp_col
+      real(DP), dimension(:), allocatable :: lum_col, by_col, cp_col
       real(DP), dimension(:,:), allocatable :: orh_col, ovh_col, drh_col, dvh_col
       type(swiftest_particle_info) :: pinfo
       real(DP) :: tol
@@ -2037,6 +2048,7 @@ contains
       lhas_tides  = reader%has_col("k2") .and. reader%has_col("Q")
       lhas_tlag   = reader%has_col("tidal_time_lag")
       lhas_lum    = reader%has_col("luminosity")
+      lhas_by    = reader%has_col("byorp_accel")
       lhas_cp     = reader%has_col("heat_capacity")
 
       tol = 0.0_DP
@@ -2050,8 +2062,8 @@ contains
          allocate(otime_col(nrows), dtime_col(nrows))
          allocate(orh_col(NDIM, nrows), ovh_col(NDIM, nrows), drh_col(NDIM, nrows), dvh_col(NDIM, nrows))
          allocate(alb_col(nrows), emis_col(nrows), rk_col(nrows), gam_col(nrows), k2_col(nrows), q_col(nrows), tlag_col(nrows))
-         allocate(lum_col(nrows), cp_col(nrows))
-         lum_col = 0.0_DP; cp_col = 0.0_DP
+         allocate(lum_col(nrows), by_col(nrows), cp_col(nrows))
+         by_col = 0.0_DP; lum_col = 0.0_DP; cp_col = 0.0_DP
 
          parent_col = -1_I4B; orig_cid_col = 0_I4B; disc_cid_col = 0_I4B; disc_bid_col = -1_I4B
          stat_col = "ACTIVE"; otype_col = "Initial conditions"
@@ -2088,6 +2100,7 @@ contains
 
          if (lhas_tlag) call reader%get_col("tidal_time_lag", tlag_col, "read_bodies_into_registry")
          if (lhas_lum) call reader%get_col("luminosity", lum_col, "read_bodies_into_registry")
+         if (lhas_by) call reader%get_col("byorp_accel", by_col, "read_bodies_into_registry")
          if (lhas_cp) call reader%get_col("heat_capacity", cp_col, "read_bodies_into_registry")
 
          do r = 1_I8B, nrows
@@ -2111,13 +2124,13 @@ contains
                                  discard_body_id=disc_bid_col(r), discard_collision_id=disc_cid_col(r))
             call reg%upsert(id_col(r), pinfo, albedo=alb_col(r), emissivity=emis_col(r), &
                             rot_k=rk_col(r), gamma=gam_col(r), k2=k2_col(r), Q=q_col(r), tlag=tlag_col(r), &
-                            luminosity=lum_col(r), heat_capacity=cp_col(r))
+                            luminosity=lum_col(r), heat_capacity=cp_col(r), byorp_accel=by_col(r))
          end do
 
          deallocate(id_col, parent_col, orig_cid_col, disc_cid_col, disc_bid_col)
          deallocate(name_col, ptype_col, stat_col, otype_col)
          deallocate(otime_col, dtime_col, orh_col, ovh_col, drh_col, dvh_col)
-         deallocate(alb_col, emis_col, rk_col, gam_col, k2_col, q_col, tlag_col, lum_col, cp_col)
+         deallocate(alb_col, emis_col, rk_col, gam_col, k2_col, q_col, tlag_col, lum_col, by_col, cp_col)
       end do
 
       call reader%close()
@@ -2951,7 +2964,7 @@ contains
       integer(I4B), dimension(:), allocatable :: f_npl, f_ntp, f_nplm, f_cb_id
       real(DP), dimension(:), allocatable :: f_time, f_cb_Gmass, f_cb_mass, f_cb_radius, f_cb_density, f_cb_rotphase
       real(DP), dimension(:), allocatable :: f_cb_dLmag
-      real(DP), dimension(:,:), allocatable :: f_cb_att, f_cb_def, f_cb_core
+      real(DP), dimension(:,:), allocatable :: f_cb_att, f_cb_def, f_cb_core, f_facet
       real(DP), dimension(:), allocatable :: f_cb_j2, f_cb_j4, f_cb_GM0, f_cb_dGM, f_cb_R0, f_cb_dR
       real(DP), dimension(:), allocatable :: f_ke_orb, f_ke_rot, f_pe, f_be, f_te, f_ecoll, f_euntr, f_gmesc, f_gmbod
       real(DP), dimension(:), allocatable :: f_peext, f_denum, f_demod
@@ -3044,6 +3057,7 @@ contains
          allocate(f_cb_Ip(NDIM, nf), f_cb_rot(NDIM, nf), f_cb_rotphase(nf), f_cb_L0(NDIM, nf), f_cb_dL(NDIM, nf), f_cb_dLmag(nf))
       end if
       if (param%lrigid_rotation) allocate(f_cb_att(4, nf))
+      if (param%nfacet_state > 0) allocate(f_facet(param%nfacet_state, nf))
       if (param%lfigure_response) allocate(f_cb_def(figure_deformation_size(param%nfigure_mode), nf))
       if (param%lfigure_core) allocate(f_cb_core(NDIM, nf))
       if (param%lenergy) then
@@ -3189,6 +3203,7 @@ contains
                f_cb_att(:, iframe) = ieee_value(0.0_DP, IEEE_QUIET_NAN)
                if (snap%cb%is_rigid()) f_cb_att(:, iframe) = snap%cb%attitude(:)
             end if
+            if (param%nfacet_state > 0) f_facet(:, iframe) = snap%facet_state
             if (param%lfigure_response) then
                f_cb_def(:, iframe) = ieee_value(0.0_DP, IEEE_QUIET_NAN)
                if (allocated(snap%figures)) then
@@ -3427,6 +3442,9 @@ contains
          end if
          if (param%lrigid_rotation) then
             c = c + 1; call writer%set_col(c, f_cb_att, "dump frames.arrows")
+         end if
+         if (param%nfacet_state > 0) then
+            c = c + 1; call writer%set_col(c, f_facet, "dump frames.arrows")
          end if
          if (param%lfigure_response) then
             c = c + 1; call writer%set_col(c, f_cb_def, "dump frames.arrows")
@@ -4947,6 +4965,7 @@ contains
                call pl%info(i)%copy(reg%info(idx))
                call pl%info(i)%set_value(status="ACTIVE")
                pl%luminosity(i) = reg%luminosity(idx)
+               pl%byorp_accel(i) = reg%byorp_accel(idx)
                if (param%lthermal_pl) then
                   pl%albedo(i)     = reg%albedo(idx)
                   pl%emissivity(i) = reg%emissivity(idx)
@@ -5171,6 +5190,12 @@ contains
             block
                integer(I4B) :: ndef
                real(DP), dimension(:,:), allocatable :: d_buf
+               if (param%lfacet_radiation .and. reader%has_col("facet_state", list_size=ndef)) then
+                  allocate(d_buf(ndef, size(v_buf, 2)))
+                  call reader%get_col("facet_state", d_buf, "read_frame facet_state")
+                  self%facet_state = d_buf(:, f_row)
+                  deallocate(d_buf)
+               end if
                if (reader%has_col("cb_deformation", list_size=ndef)) then
                   allocate(d_buf(ndef, size(v_buf, 2)))
                   call reader%get_col("cb_deformation", d_buf, "read_frame cb_deformation")

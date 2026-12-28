@@ -54,9 +54,10 @@ module swiftest
    implicit none
    public
 
-   integer(I4B), parameter :: ROT_ODE_NRATES = 5
+   integer(I4B), parameter :: FACET_LAYERS = 32
+   integer(I4B), parameter :: ROT_ODE_NRATES = 9
       !! What swiftest_rotation_ode_rates gives the ledgers: the power of the tides, and the power and the torque of the
-      !! external perturbers on the figures
+      !! external perturbers and facet radiation on the figures
 
    type, extends(base_storage) :: swiftest_storage
       integer(I8B) :: arrow_frame_count = 0_I8B
@@ -102,7 +103,7 @@ module swiftest
       character(STRMAX) :: name             !! Body name in the initial conditions
       real(DP) :: efficiency                !! Multiplier for the tabulated rates
       real(DP), allocatable :: tilt(:)      !! Obliquity nodes in radians
-      real(DP), allocatable :: rate(:,:)    !! Axial and obliquity torque coefficients, in units of F R^3 / c
+      real(DP), allocatable :: rate(:,:)    !! YORP spin/tilt or BYORP transverse/inclination coefficients
       real(DP), allocatable :: slope(:,:)   !! Derivative of rate with respect to obliquity
    end type swiftest_yorp_table
 
@@ -192,8 +193,8 @@ module swiftest
    type :: swiftest_shape
       !! The shape of a body for collision detection (COLLISION_GEOMETRY): an ellipsoid, a closed triangle mesh, or both, in
       !! the body's frame (that of its attitude) with its centre of mass at the origin. A body with one stands in for its
-      !! sphere when the collision geometry asks for it (swiftest_shape_pair_hit). The central body's mesh can also give
-      !! the gravity near it (swiftest_shape_cb_field).
+      !! sphere when the collision geometry asks for it (swiftest_shape_pair_hit). Each massive body's mesh can also give
+      !! the gravity near it (swiftest_shape_field).
       integer(I4B) :: id = 0
          !! Identifier of the body (0: the central body)
       logical :: lellipsoid = .false.
@@ -210,6 +211,8 @@ module swiftest
          !! Vertices of the mesh in the body frame (NDIM, nvert), DU
       integer(I4B), dimension(:,:), allocatable :: face
          !! Vertices of each face of the mesh, counted from 1, wound counter-clockwise seen from outside (3, nface)
+      integer(I4B) :: heat_offset = -1
+         !! Offset into facet_state, or -1 for instantaneous reradiation
       type(body_shape_mesh) :: mesh
          !! The mesh, set up for queries
       integer(I4B) :: igeom = 0
@@ -235,11 +238,16 @@ module swiftest
    ! The following extended types or their children should be used, where possible, as the base of any types defined in additional
    ! modules, such as new integrators.
    type, extends(base_parameters) :: swiftest_parameters
-      character(STRMAX) :: yorp_file = ""
+      character(STRMAX) :: yorp_file = "", byorp_file = ""
+      character(STRMAX) :: tide_pairs_file = ""
+      integer(I4B), allocatable :: tide_ids(:,:)
+         !! Directed pairs (dissipating body, tide raiser), identified by persistent ids.
+      real(DP), allocatable :: tide_factor(:)
+         !! Multiplier of the source Love number, either lag or inverse Q.
       character(STRMAX) :: tide_model = "CONSTANT_TIME_LAG"
       integer(I4B) :: itide_model = TIDE_MODEL_CONSTANT_TIME_LAG
          !! Integer code of tide_model, set by the parameter reader
-      type(swiftest_yorp_table), allocatable :: yorp_tables(:)
+      type(swiftest_yorp_table), allocatable :: yorp_tables(:), byorp_tables(:)
    contains
       procedure :: dump        => swiftest_io_dump_param
       procedure :: reader      => swiftest_io_param_reader
@@ -321,6 +329,7 @@ module swiftest
       real(DP),                     dimension(:),   allocatable :: Q
       real(DP),                     dimension(:),   allocatable :: tlag
       real(DP),                     dimension(:),   allocatable :: luminosity
+      real(DP),                     dimension(:),   allocatable :: byorp_accel
       integer(I4B),                 dimension(:),   allocatable :: hslot
          !! Hash index of the ids: the row of each id, by open addressing (0 for an empty slot), with a power of two slots
    contains
@@ -615,6 +624,8 @@ module swiftest
          !! YARKOVSKY_RHO_CP sets the volumetric heat capacity)
       real(DP),                dimension(:),   allocatable :: luminosity
          !! Luminosity (units MU DU**2 / TU**3); a body with a positive luminosity is a light source for the radiation forces
+      real(DP),                dimension(:),   allocatable :: byorp_accel
+         !! Signed acceleration along the secondary body frame +y axis (DU / TU**2)
       real(DP),                dimension(:,:), allocatable :: rbeg
          !! Position at beginning of step
       real(DP),                dimension(:,:), allocatable :: rend
@@ -1103,6 +1114,9 @@ module swiftest
          !! Work array that holds the other accelerations while a ledger process computes its own
       integer(I4B) :: ledger_id_yarkovsky = 0
          !! Cached ledger index of "yarkovsky" (0 until first looked up), so the step does not search names
+      real(DP), allocatable :: facet_state(:)
+         !! Time step defining the depth grid, then temperatures in input face order, for each conductive mesh
+      real(DP) :: facet_time = 0.0_DP
       real(DP) :: thermal_t = -huge(1.0_DP)
          !! Time to which the thermal states of the bodies were last advanced (none until it is set)
       integer(I4B) :: ledger_id_user_force = 0
@@ -3136,6 +3150,17 @@ module swiftest
    end interface
 
    interface
+      pure module function yorp_rate(table, tilt) result(rate)
+         type(swiftest_yorp_table), intent(in) :: table
+         real(DP), intent(in) :: tilt
+         real(DP) :: rate(2)
+      end function yorp_rate
+
+      module subroutine swiftest_source_mean_flux(r, v, mu, lum, normal, flux)
+         real(DP), intent(in) :: r(3), v(3), mu, lum
+         real(DP), intent(out) :: normal(3), flux
+      end subroutine swiftest_source_mean_flux
+
       module subroutine swiftest_spin_read_yorp(param)
          implicit none
          type(swiftest_parameters), intent(inout) :: param
@@ -3146,7 +3171,7 @@ module swiftest
          implicit none
          class(swiftest_nbody_system), target, intent(in)    :: self
             !! Swiftest nbody system object
-         class(swiftest_parameters),   intent(in)    :: param
+         class(swiftest_parameters),   intent(inout) :: param
             !! Current run configuration parameters
       end subroutine swiftest_tides_validate
 
@@ -3534,6 +3559,15 @@ module swiftest
             !! Potential energies per unit mass beyond the monopole's (n); left alone at masked points
       end subroutine swiftest_shape_cb_field
 
+      module subroutine swiftest_shape_field(shp, gm, radius, clm, responding, phase, axis, r, acc, lmask, pot)
+         type(swiftest_shape), intent(in) :: shp
+         real(DP), intent(in) :: gm, radius, clm(:,:,:), phase, axis(NDIM), r(:,:)
+         logical, intent(in) :: responding
+         real(DP), intent(inout) :: acc(:,:)
+         logical, optional, intent(in) :: lmask(:)
+         real(DP), optional, intent(inout) :: pot(:)
+      end subroutine swiftest_shape_field
+
       pure module subroutine swiftest_figure_frame(a, axis, phase)
          implicit none
          real(DP), dimension(NDIM, NDIM), intent(in)  :: a
@@ -3717,6 +3751,28 @@ module swiftest
             !! Lag angle (radians)
       end function swiftest_radiation_seasonal_lag
 
+      module subroutine swiftest_facet_radiation(self, param, t, dt, torques)
+         class(swiftest_nbody_system), target, intent(inout) :: self
+         class(swiftest_parameters), intent(in) :: param
+         real(DP), intent(in) :: t
+         real(DP), optional, intent(in) :: dt
+         real(DP), optional, intent(out) :: torques(:,0:)
+      end subroutine swiftest_facet_radiation
+
+      module function swiftest_spherical_mask(self, param) result(mask)
+         class(swiftest_nbody_system), intent(in) :: self
+         class(swiftest_parameters), intent(in) :: param
+         logical :: mask(self%pl%nbody)
+      end function swiftest_spherical_mask
+
+      module subroutine swiftest_byorp(self, param, t, dt)
+         implicit none
+         class(swiftest_nbody_system), target, intent(inout) :: self
+         class(swiftest_parameters), intent(in) :: param
+         real(DP), intent(in) :: t
+         real(DP), optional, intent(in) :: dt
+      end subroutine swiftest_byorp
+
       module subroutine swiftest_radiation_getacch_pl(pl, nbody_system, param, t, lbary, ldrag)
          implicit none
          class(swiftest_pl),           intent(inout) :: pl
@@ -3814,6 +3870,17 @@ module swiftest
          logical,  dimension(:),       intent(out)   :: ldamped
             !! Test particles that are damped
       end subroutine swiftest_damping_matrix
+
+      module subroutine swiftest_facet_radiation_resolve(nbody_system, param)
+         !! author: David A. Minton
+         !!
+         !! Settles whether the run resolves photon forces on the meshes, by the rule the Python frontend applies
+         implicit none
+         class(swiftest_nbody_system), intent(inout) :: nbody_system
+            !! Swiftest nbody system object
+         class(swiftest_parameters),   intent(inout) :: param
+            !! Current run configuration parameters
+      end subroutine swiftest_facet_radiation_resolve
 
       module subroutine swiftest_radiation_check_sources(nbody_system, param)
          !! author: David A. Minton
@@ -4734,7 +4801,7 @@ module swiftest
       end function swiftest_util_find_body_registry
 
       module subroutine swiftest_util_upsert_body_registry(self, id, info, albedo, emissivity, rot_k, gamma, k2, Q, tlag, &
-                                                           luminosity, heat_capacity)
+                                                           luminosity, heat_capacity, byorp_accel)
          implicit none
          class(swiftest_body_registry), intent(inout) :: self
             !! Body registry object
@@ -4758,6 +4825,8 @@ module swiftest
             !! Tidal time lag of the body in simulation time units (left unchanged if absent)
          real(DP), optional,            intent(in)    :: luminosity
             !! Luminosity of the body
+         real(DP), optional,            intent(in)    :: byorp_accel
+         !! Signed acceleration along the secondary body frame +y axis (DU / TU**2)
          real(DP), optional,            intent(in)    :: heat_capacity
             !! Specific heat capacity of the body for the Yarkovsky thermal model (left unchanged if absent)
       end subroutine swiftest_util_upsert_body_registry

@@ -13,7 +13,6 @@ If not, see: https://www.gnu.org/licenses.
 from __future__ import annotations
 
 import contextlib
-import dataclasses
 import datetime
 import difflib
 import fnmatch
@@ -996,6 +995,40 @@ class Simulation:
                 "gives it its luminosity), or give a body a luminosity with add_body or modify_body."
             )
 
+        if self._uses_facet_radiation(self.param) and not self.restart:
+            frame = self._first_frame()
+            targets = [i for i, shape in self.shapes.items() if shape.mesh is not None]
+            for key in ("gamma", "albedo", "emissivity"):
+                if key not in frame:
+                    continue
+                values = frame[key].where(frame.id.isin(targets)).values
+                values = values[~np.isnan(values)]
+                if not np.isfinite(values).all() or np.any(values < 0):
+                    raise ValueError(f"Facet radiation requires finite, nonnegative {key}")
+                if key != "gamma" and np.any(values > 1):
+                    raise ValueError(f"Facet radiation requires {key} at most 1")
+                if key == "emissivity" and np.any(values == 0):
+                    raise ValueError("Facet radiation requires positive emissivity")
+
+        if self.param.get("TIDES") and self.param.get("TIDE_PAIRS_FILE"):
+            path = self.simdir / self.param["TIDE_PAIRS_FILE"]
+            with path.open(encoding="ascii") as stream:
+                if stream.readline().split()[:1] != [self.param["TIDE_MODEL"]]:
+                    raise ValueError("TIDE_MODEL changed. Set the tidal pairs again using the new model.")
+        if self.param.get("BYORP_FILE"):
+            if not self._has_light_source(include_central=False):
+                raise ValueError("Tabulated BYORP needs a light source other than the primary")
+            path = self.simdir / self.param["BYORP_FILE"]
+            if not path.is_file():
+                raise FileNotFoundError(f"BYORP table file does not exist at {path}")
+            if not self.restart:
+                with path.open(encoding="utf-8") as stream:
+                    for _ in range(int(stream.readline())):
+                        name, _, n = stream.readline().rsplit(maxsplit=2)
+                        self._check_byorp_targets([name.strip('"')])
+                        for _ in range(int(n)):
+                            next(stream)
+
         if self.param.get("YORP", False):
             if not self.param["CHK_CLOSE"]:
                 raise ValueError("YORP requires close_encounter_check to retain body radii")
@@ -1082,6 +1115,8 @@ class Simulation:
                 ("tides", self.param.get("TIDES", False)),
                 ("yarkovsky", self.param.get("YARKOVSKY", False)),
                 ("yorp", self.param.get("YORP", False)),
+                ("tabulated BYORP", self.param.get("BYORP_FILE")),
+                ("facet radiation", self._uses_facet_radiation(self.param)),
                 ("radiation", self.param.get("RADIATION", False)),
                 ("collision_model='fraggle'", str(self.param.get("COLLISION_MODEL", "")).upper() == "FRAGGLE"),
                 (f"integrator={self.integrator!r}", self._uses_ringmoons),
@@ -2045,11 +2080,11 @@ class Simulation:
             without the one asked for falls back to its ellipsoid, then to its radius.
             Parameter input file equivalent is "COLLISION_GEOMETRY"
         shape_gravity_inner : float, default 1.5
-            For a central body whose shape gives its gravity (``shape_gravity`` in ``add_body``): inside this many times
+            For a massive body whose shape gives its gravity (``shape_gravity`` in ``add_body``): inside this many times
             the radius of the sphere about its centre of mass that holds its mesh, its field is that of a uniform body
             filling the mesh. Must be above 1. Parameter input file equivalent is `SHAPE_GRAVITY_INNER`
         shape_gravity_outer : float, default 2.0
-            Beyond this many times that radius the field is the central body's spherical harmonics; the two are blended
+            Beyond this many times that radius the field is the body's spherical harmonics; the two are blended
             in between, conserving energy. Must be above ``shape_gravity_inner``. Parameter input file equivalent is
             `SHAPE_GRAVITY_OUTER`
         minimum_fragment_gmass : float, optional
@@ -2567,6 +2602,53 @@ class Simulation:
 
         return integrator_dict
 
+    def set_tidal_pairs(self, pairs: dict[tuple[str, str], float] | None) -> None:
+        """Select directed equilibrium tides by (responding body, tide raiser).
+
+        Values are positive time lags in simulation time units for CONSTANT_TIME_LAG or
+        positive Q for CONSTANT_Q. The first body supplies k2. Include both directions
+        for both bodies to dissipate. Unlisted equilibrium interactions are disabled.
+        Passing None restores the body-based defaults. A rheological figure always
+        responds to the full tidal field independently of this selection.
+        """
+        if pairs is None:
+            self.param["TIDE_PAIRS_FILE"] = ""
+            return
+        if not pairs:
+            raise ValueError("Provide at least one directed pair or None")
+        if not self.param.get("ROTATION") or not self.param.get("CHK_CLOSE"):
+            raise ValueError("Tidal pairs need rotation and close_encounter_check")
+        frame = self._first_frame()
+        model = self.param["TIDE_MODEL"]
+        lines = [f"{model} {len(pairs)}"]
+        for names, value in pairs.items():
+            if not isinstance(names, tuple) or len(names) != 2 or names[0] == names[1]:
+                raise ValueError("Give two distinct names as (responding body, tide raiser)")
+            ids = []
+            for name in names:
+                if name not in frame.name.values:
+                    raise ValueError(f"Unknown tidal body {name!r}")
+                body = frame.sel(name=name)
+                if not float(body.Gmass) > 0:
+                    raise ValueError(f"Tidal pairs require massive bodies, got {name}")
+                ids.append(int(body.id))
+            source = frame.sel(name=names[0])
+            if "k2_mode" in source and np.isfinite(source.k2_mode.values).any():
+                raise ValueError(f"{names[0]} already has a responding figure")
+            if "k2" not in source or not float(source.k2) > 0:
+                raise ValueError(f"{names[0]} needs a positive k2")
+            number = float(value)
+            if model == "CONSTANT_TIME_LAG":
+                number *= float(self.param["TU2S"])
+            if not np.isfinite(number) or number <= 0:
+                raise ValueError("Pair lag or Q must be positive and finite")
+            lines.append(f"{ids[0]} {ids[1]} {number:.17g}")
+        self.simdir.mkdir(parents=True, exist_ok=True)
+        path = self.simdir / "tide_pairs.python.in"
+        path.write_text("\n".join(lines) + "\n", encoding="ascii")
+        self.param["TIDE_PAIRS_FILE"] = path.name
+        self.set_parameter(tides=True)
+
     def set_yorp_tables(
         self,
         tables: Mapping[str, npt.ArrayLike],
@@ -2606,10 +2688,101 @@ class Simulation:
         Use ``set_feature(yorp=False)`` to disable the torque while retaining the
         tables or ``set_feature(yorp=True, yorp_file=...)`` to use an external file.
         """
+        path = self._write_recoil_tables("YORP", tables, efficiency)
+        self.set_parameter(yorp=enabled, yorp_file=path.name, verbose=False, _verbose_call_only=True)
+        return path
+
+    def set_shape_recoil(
+        self,
+        names: str | Sequence[str],
+        *,
+        yorp: bool = True,
+        byorp: bool = False,
+        angles: npt.ArrayLike | None = None,
+        nphase: int = 72,
+        efficiency: float | Mapping[str, float] = 1.0,
+    ) -> None:
+        """
+        Compute and select YORP and/or BYORP tables from the named bodies' stored triangle meshes.
+
+        Call after adding the bodies with shape=. Each selected effect replaces its complete generated table file.
+        Unselected effects are unchanged. Regenerate after changing a shape. The mesh must be in its principal
+        frame (the default for shape= without a gravity field). Angle nodes are in degrees. The default
+        efficiency uses unit normal recoil as in Ćuk & Burns (2005). Pass 2/3 for Lambertian reradiation.
+        """
+        if not (yorp or byorp):
+            raise ValueError("Select yorp or byorp")
+        frame = self._first_frame()
+        spin, orbit = {}, {}
+        if isinstance(names, str):
+            names = [names]
+        for name in names:
+            if "name" not in frame or name not in frame.name.values:
+                raise ValueError(f"Unknown recoil body {name!r}")
+            body = frame.sel(name=name)
+            if body.id.item() == 0 or not body.Gmass.item() > 0:
+                raise ValueError("Shape recoil requires an orbiting massive body")
+            shape = self.shapes.get(int(body.id.item()))
+            if shape is None or shape.mesh is None:
+                raise ValueError(f"{name} needs a triangle mesh supplied with shape=")
+            mesh = shape.mesh
+            tensor = mesh.inertia
+            if not np.allclose(tensor, np.diag(np.linalg.eigvalsh(tensor)), atol=1e-9 * np.linalg.norm(tensor)):
+                raise ValueError(f"{name} needs a principal-axis mesh with moments ordered A <= B <= C")
+            y, b = mesh.recoil_tables(angles, nphase=nphase)
+            # The reference radius in the simulation can differ from the equal-volume radius of the mesh.
+            ratio = mesh.radius * mesh.unit.to(self._distance_unit()) / float(body.radius.item())
+            y[:, 1:] *= ratio**3
+            b[:, 1:] *= ratio**2
+            spin[name], orbit[name] = y, b
+        if byorp:
+            self.set_byorp_tables(orbit, efficiency=efficiency)
+        if yorp:
+            self.set_yorp_tables(spin, efficiency=efficiency)
+
+    def set_byorp_tables(
+        self, tables: Mapping[str, npt.ArrayLike] | None, *, efficiency: float | Mapping[str, float] = 1.0
+    ) -> Path | None:
+        """
+        Select dimensionless BYORP tables for massive secondaries with an attitude.
+
+        Rows give inclination in degrees, transverse and inclination coefficients. See
+        :meth:`swiftest.shape.ShapeModel.recoil_tables`. A luminous body other than the primary is required
+        at run time. Keep byorp.python.in with the restart. Pass None to disable the tables.
+        """
+        if tables is None:
+            self.param["BYORP_FILE"] = ""
+            self._edited(verbose=False)
+            return None
+        self._check_byorp_targets(tables)
+        path = self._write_recoil_tables("BYORP", tables, efficiency)
+        self.param["BYORP_FILE"] = path.name
+        self.param["BYORP"] = True
+        return path
+
+    def _check_byorp_targets(self, names) -> None:
+        frame = self._first_frame()
+        for name in names:
+            if "name" not in frame or name not in frame.name.values:
+                raise ValueError(f"Unknown BYORP body {name!r}")
+            body = frame.sel(name=name)
+            if (
+                body.id.item() == 0
+                or not body.Gmass.item() > 0
+                or "radius" not in body
+                or not body.radius.item() > 0
+                or "attitude" not in body
+                or not np.isfinite(body.attitude.values).all()
+            ):
+                raise ValueError(f"BYORP table for {name} requires a massive secondary with radius and attitude")
+            if "byorp_accel" in body and body.byorp_accel.fillna(0).item() != 0:
+                raise ValueError(f"Clear byorp_accel on {name} before using a BYORP table")
+
+    def _write_recoil_tables(self, kind, tables, efficiency) -> Path:
         if not tables:
-            raise ValueError("Supply at least one YORP table")
+            raise ValueError(f"Supply at least one {kind} table")
         if isinstance(efficiency, Mapping) and efficiency.keys() - tables.keys():
-            raise ValueError("YORP efficiency names must also appear in tables")
+            raise ValueError(f"{kind} efficiency names must also appear in tables")
 
         validated = {}
         for name, rows in tables.items():
@@ -2619,20 +2792,20 @@ class Simulation:
                 or name != name.strip()
                 or any(not char.isprintable() or char == '"' for char in name)
             ):
-                raise ValueError("YORP table names must match body names and contain no double quotes")
+                raise ValueError(f"{kind} table names must match body names and contain no double quotes")
             table = np.asarray(rows, dtype=np.float64)
             if table.ndim != 2 or table.shape[1] != 3 or table.shape[0] < 2 or not np.isfinite(table).all():
-                raise ValueError(f"YORP table for {name} must have at least two finite rows with three columns")
+                raise ValueError(f"{kind} table for {name} must have at least two finite rows with three columns")
             angles = table[:, 0]
             if angles[0] != 0 or angles[-1] != 180 or np.any(np.diff(angles) <= 0):
-                raise ValueError(f"YORP obliquities for {name} must increase strictly from 0 to 180 degrees")
+                raise ValueError(f"{kind} angles for {name} must increase strictly from 0 to 180 degrees")
             multiplier = float(efficiency.get(name, 1.0) if isinstance(efficiency, Mapping) else efficiency)
             if not np.isfinite(multiplier) or multiplier < 0:
-                raise ValueError(f"YORP efficiency for {name} must be finite and nonnegative")
+                raise ValueError(f"{kind} efficiency for {name} must be finite and nonnegative")
             validated[name] = (multiplier, table)
 
         self.simdir.mkdir(parents=True, exist_ok=True)
-        path = self.simdir / "yorp.python.in"
+        path = self.simdir / f"{kind.lower()}.python.in"
         with tempfile.TemporaryDirectory(dir=self.simdir) as temp_dir:
             temp_path = Path(temp_dir) / path.name
             with temp_path.open("w", encoding="utf-8") as out:
@@ -2642,7 +2815,6 @@ class Simulation:
                     np.savetxt(out, table, fmt="%.17g")
             temp_path.replace(path)
 
-        self.set_parameter(yorp=enabled, yorp_file=path.name, verbose=False, _verbose_call_only=True)
         return path
 
     def _set_feature(
@@ -2669,6 +2841,7 @@ class Simulation:
         rhill_present: bool | None = None,
         yarkovsky: bool | None = None,
         yarkovsky_schach: bool | None = None,
+        facet_radiation: bool | None = None,
         radiation: bool | None = None,
         radiation_shadow_min_radius: float | None = None,
         tp_damping_tau_e: float | None = None,
@@ -2722,11 +2895,11 @@ class Simulation:
             ``add_body``); a body without the one asked for falls back to its ellipsoid, then to its radius.
             Parameter input file equivalent is `COLLISION_GEOMETRY`
         shape_gravity_inner : float, default 1.5
-            For a central body whose shape gives its gravity (``shape_gravity`` in ``add_body``): inside this many times
+            For a massive body whose shape gives its gravity (``shape_gravity`` in ``add_body``): inside this many times
             the radius of the sphere about its centre of mass that holds its mesh, its field is that of a uniform body
             filling the mesh. Must be above 1. Parameter input file equivalent is `SHAPE_GRAVITY_INNER`
         shape_gravity_outer : float, default 2.0
-            Beyond this many times that radius the field is the central body's spherical harmonics; the two are blended
+            Beyond this many times that radius the field is the body's spherical harmonics; the two are blended
             in between, conserving energy. Must be above ``shape_gravity_inner``. Parameter input file equivalent is
             `SHAPE_GRAVITY_OUTER`
         minimum_fragment_gmass : float, optional
@@ -2811,7 +2984,7 @@ class Simulation:
             ``close_encounter_check=True`` when using a dissipating body.
         tide_model : {"CONSTANT_TIME_LAG", "CONSTANT_Q"}, optional
             Select the constant-time-lag model (default) or the orbit-averaged
-            constant-Q model for the central body and its massive orbiters.
+            constant-Q model. Use set_tidal_pairs to select a bound binary anywhere in the system.
             Supply per-body ``tidal_time_lag`` or ``Q``, respectively, along with ``k2``.
         yarkovsky : bool, optional
             Enable thermal recoil on rotating massive bodies and on test particles that have a radius and density
@@ -2829,6 +3002,9 @@ class Simulation:
             the Yarkovsky force grows in proportion. A restart must keep the number its run started with.
         yarkovsky_schach : bool, optional
             Turns on Yarkovsky-Schach model
+        facet_radiation : bool, optional
+            Automatically resolve illumination and recoil on rotating triangle meshes with a light source (default True).
+            Explicit YORP or BYORP prescriptions select the averaged models instead.
         radiation : bool, optional
             Apply radiation pressure and Poynting-Robertson drag from every body with a luminosity, dimmed by the shadows
             of the bodies in the way. It acts on the massive bodies and on test particles that have a radius and density.
@@ -3056,6 +3232,10 @@ class Simulation:
                 self.param["YARKOVSKY_SCHACH"] = yarkovsky_schach
                 update_list.append("yarkovsky_schach")
 
+            if facet_radiation is not None:
+                self.param["FACET_RADIATION"] = bool(facet_radiation)
+                update_list.append("facet_radiation")
+
             if radiation is not None:
                 self.param["RADIATION"] = bool(radiation)
                 update_list.append("radiation")
@@ -3211,6 +3391,7 @@ class Simulation:
             "yarkovsky_rho_cp",
             "yarkovsky_nlayer",
             "yarkovsky_schach",
+            "facet_radiation",
             "radiation",
             "radiation_shadow_min_radius",
             "tp_damping_tau_e",
@@ -4508,6 +4689,7 @@ class Simulation:
         core_rot: list[float] | list[npt.NDArray[np.float64]] | npt.NDArray[np.float64] | None = None,
         frozen_inertia: list[float] | npt.NDArray[np.float64] | None = None,
         luminosity: float | list[float] | npt.NDArray[np.float64] | None = None,
+        byorp_accel: float | list[float] | npt.NDArray[np.float64] | None = None,
         density: float | list[float] | npt.NDArray[np.float64] | None = None,
         tau_a: float | list[float] | npt.NDArray[np.float64] | None = None,
         **kwargs: Any,
@@ -4653,6 +4835,9 @@ class Simulation:
             By default it is worked out at the start as the observed tensor (from ``Ip`` and ``c_lm``) less its
             response in the steady state of its spin and orbit, which for a body in synchronous rotation such as the Moon
             holds the mean tide in its frame. NaN leaves it so.
+        byorp_accel : float or array-like of float, optional
+            Signed, illumination-averaged BYORP acceleration (DU / TU**2) along the secondary's body-frame +y axis.
+            A nonzero value requires a massive satellite with an attitude. Zero disables the force.
         luminosity : float or array-like of float, optional
             Luminosity of a massive body or the central body, in system units (MU DU**2 / TU**3). A body with a
             positive luminosity is a light source for the radiation forces, which take its position and radius from the
@@ -4827,6 +5012,9 @@ class Simulation:
             nbodies = frozen_inertia.shape[0]
             if not np.allclose(frozen_inertia, np.swapaxes(frozen_inertia, 1, 2), equal_nan=True):
                 raise ValueError("frozen_inertia must be symmetric")
+        byorp_accel, nbodies = input_to_array(byorp_accel, "f", nbodies)
+        if byorp_accel is not None and not np.all(np.isfinite(byorp_accel)):
+            raise ValueError("byorp_accel must be finite")
         luminosity, nbodies = input_to_array(luminosity, "f", nbodies)
         if luminosity is not None and np.any(~np.isfinite(luminosity) | (luminosity < 0)):
             raise ValueError("luminosity must be finite and nonnegative")
@@ -4915,6 +5103,7 @@ class Simulation:
             "core_rot": core_rot,
             "frozen_inertia": frozen_inertia,
             "luminosity": luminosity,
+            "byorp_accel": byorp_accel,
             "nbodies": nbodies,
             "kwargs": kwargs,
         }
@@ -4963,6 +5152,7 @@ class Simulation:
         core_rot: list[float] | list[npt.NDArray[np.float64]] | npt.NDArray[np.float64] | None = None,
         frozen_inertia: list[float] | npt.NDArray[np.float64] | None = None,
         luminosity: float | list[float] | npt.NDArray[np.float64] | None = None,
+        byorp_accel: float | list[float] | npt.NDArray[np.float64] | None = None,
         *,
         obliquity: npt.ArrayLike | None = None,
         precession_angle: npt.ArrayLike | None = None,
@@ -5141,6 +5331,9 @@ class Simulation:
             By default it is worked out at the start as the observed tensor (from ``Ip`` and ``c_lm``) less its
             response in the steady state of its spin and orbit, which for a body in synchronous rotation such as the Moon
             holds the mean tide in its frame. NaN leaves it so.
+        byorp_accel : float or array-like of float, optional
+            Signed, illumination-averaged BYORP acceleration (DU / TU**2) along the secondary's body-frame +y axis.
+            A nonzero value requires a massive satellite with an attitude. Zero disables the force.
         luminosity : float or array-like of float, optional
             Luminosity of a massive body or the central body, in system units (MU DU**2 / TU**3). A body with a
             positive luminosity is a light source for the radiation forces, which take its position and radius from the
@@ -5162,6 +5355,7 @@ class Simulation:
             an identity ``attitude`` when ``rotation`` is on, and with ``shape_lmax`` its ``c_lm``. The body frame is the
             shape's principal frame (axes of increasing moment), into which the mesh is turned, unless
             ``shape_lmax >= 2``, when it is the model's own frame; an ``attitude`` given is that of the model's frame.
+            With rotation and a light source, a mesh also receives photon forces and torques by default.
             A body with a shape needs ``mass``, ``Gmass`` or ``density``. Kept in :attr:`shapes`.
         semi_axes : (3,) array-like of float, optional
             Semi-axes of an ellipsoid (DU, or an astropy Quantity) along the axes of the body frame, which stands in for
@@ -5175,11 +5369,11 @@ class Simulation:
             Largest degree of the spherical harmonic gravity field worked out from ``shape`` for a uniform density (0:
             none). A field changes the body's gravity, which then acts while it has an attitude.
         shape_gravity : bool, default False
-            The central body's ``shape`` gives its gravity near it: inside ``shape_gravity_inner`` times the radius of
+            The massive body's ``shape`` gives its gravity near it: inside ``shape_gravity_inner`` times the radius of
             the sphere about its centre of mass that holds the mesh, the field of a uniform body filling the mesh (exact
             on and near the surface, where spherical harmonics diverge); beyond ``shape_gravity_outer`` times that
             radius, its spherical harmonics (``c_lm``, from ``shape_lmax``, which defaults to 16 here); blended in
-            between, conserving energy. Only the central body, with ``rotation`` on. With a figure that responds
+            between, conserving energy. Requires ``rotation``. With a figure that responds
             (``k2_fluid``), the mesh is its observed shape and the near field adds the degree-2 field of the change of
             its figure. It costs about 20 ns per face for each body inside the outer radius at each evaluation (bodies
             are taken eight at a time), so a mesh of a few thousand faces is best.
@@ -5245,6 +5439,7 @@ class Simulation:
         core_rot = arguments["core_rot"]
         frozen_inertia = arguments["frozen_inertia"]
         luminosity = arguments["luminosity"]
+        byorp_accel = arguments["byorp_accel"]
         Q = arguments["Q"]
 
         # Adding new bodies imposes additional constraints on arguments that are not present when modifying existing bodies
@@ -5289,7 +5484,12 @@ class Simulation:
         # A test particle without a radius is a point, which the Yarkovsky force skips, and the first body added is the
         # central body, which it does not act on
         is_central = nbodies == 1 and ("name" not in self.init_cond or self.init_cond.sizes.get("name", 0) == 0)
-        if self.param["YARKOVSKY"] and not (Gmass is None and radius is None) and not is_central:
+        if (
+            self.param["YARKOVSKY"]
+            and not (Gmass is None and radius is None)
+            and not is_central
+            and not (body_shape is not None and body_shape.mesh is not None and self.param.get("FACET_RADIATION"))
+        ):
             if albedo is None:
                 raise ValueError("Yarkovsky effect modeling requires albedo values for all bodies")
             if emissivity is None:
@@ -5351,17 +5551,15 @@ class Simulation:
             frozen_inertia=frozen_inertia,
             Q=Q,
             luminosity=luminosity,
+            byorp_accel=byorp_accel,
         )
 
         ids_before = set(np.ravel(self.init_cond["id"].values).tolist()) if "id" in self.init_cond else set()
         dsnew, _, GMcb = self._place_new_bodies(dsnew, default_named=default_named)
         new_ids = [int(i) for i in np.ravel(dsnew["id"].values)]
-        if body_shape is not None and body_shape.gravity and new_ids[0] != 0:
-            raise ValueError("shape_gravity is only for the central body")
         if 0 in new_ids and 0 in ids_before and 0 in self.shapes:
-            # A new central body displaces the old one, which takes the id after the largest in use, with its shape,
-            # whose mesh no longer gives its gravity
-            self.shapes[max(ids_before) + 1] = dataclasses.replace(self.shapes.pop(0), gravity=False)
+            # A new central body displaces the old one, which takes the id after the largest in use, with its shape.
+            self.shapes[max(ids_before) + 1] = self.shapes.pop(0)
         if body_shape is not None:
             # Known before the central body fixes rmin from it (_combine_and_fix_dsnew)
             self.shapes[new_ids[0]] = body_shape
@@ -5707,6 +5905,7 @@ class Simulation:
         core_rot: list[float] | list[npt.NDArray[np.float64]] | npt.NDArray[np.float64] | None = None,
         frozen_inertia: list[float] | npt.NDArray[np.float64] | None = None,
         luminosity: float | list[float] | npt.NDArray[np.float64] | None = None,
+        byorp_accel: float | list[float] | npt.NDArray[np.float64] | None = None,
         density: float | list[float] | npt.NDArray[np.float64] | None = None,
         tau_a: float | list[float] | npt.NDArray[np.float64] | None = None,
         **kwargs: Any,
@@ -5838,6 +6037,9 @@ class Simulation:
             By default it is worked out at the start as the observed tensor (from ``Ip`` and ``c_lm``) less its
             response in the steady state of its spin and orbit, which for a body in synchronous rotation such as the Moon
             holds the mean tide in its frame. NaN leaves it so.
+        byorp_accel : float or array-like of float, optional
+            Signed, illumination-averaged BYORP acceleration (DU / TU**2) along the secondary's body-frame +y axis.
+            A nonzero value requires a massive satellite with an attitude. Zero disables the force.
         luminosity : float or array-like of float, optional
             Luminosity of a massive body or the central body, in system units (MU DU**2 / TU**3). A body with a
             positive luminosity is a light source for the radiation forces, which take its position and radius from the
@@ -5896,6 +6098,7 @@ class Simulation:
             "core_friction",
             "Q",
             "luminosity",
+            "byorp_accel",
         ]
         sph_vars = ["c_lm"]
         time_vars = [
@@ -6306,6 +6509,7 @@ class Simulation:
         core_rot: list[float] | list[npt.NDArray[np.float64]] | npt.NDArray[np.float64] | None = None,
         frozen_inertia: list[float] | npt.NDArray[np.float64] | None = None,
         luminosity: float | list[float] | npt.NDArray[np.float64] | None = None,
+        byorp_accel: float | list[float] | npt.NDArray[np.float64] | None = None,
         align_to_central_body_rotation: bool = False,
         framenum: int | None = None,
         *,
@@ -6466,6 +6670,9 @@ class Simulation:
             By default it is worked out at the start as the observed tensor (from ``Ip`` and ``c_lm``) less its
             response in the steady state of its spin and orbit, which for a body in synchronous rotation such as the Moon
             holds the mean tide in its frame. NaN leaves it so.
+        byorp_accel : float or array-like of float, optional
+            Signed, illumination-averaged BYORP acceleration (DU / TU**2) along the secondary's body-frame +y axis.
+            A nonzero value requires a massive satellite with an attitude. Zero disables the force.
         luminosity : float or array-like of float, optional
             Luminosity of a massive body or the central body, in system units (MU DU**2 / TU**3). A body with a
             positive luminosity is a light source for the radiation forces, which take its position and radius from the
@@ -6661,6 +6868,9 @@ class Simulation:
             massive = ds["Gmass"].fillna(0.0) > 0
             sized = ds["radius"].fillna(0.0) > 0 if "radius" in ds else xr.zeros_like(massive)
             orbiting = orbiting & (massive | sized)
+        if self.param.get("FACET_RADIATION") and not (self.param.get("BYORP") or self.param.get("YORP")) and "id" in ds:
+            resolved = [i for i, shape in self.shapes.items() if shape.mesh is not None]
+            orbiting = orbiting & ~ds.id.isin(resolved)
         if not bool(orbiting.any()):
             return
         for var, label in required.items():
@@ -7004,6 +7214,16 @@ class Simulation:
         self.init_cond = io.swiftest2xr(param_tmp, verbose=verbose, dask=dask)
         self.init_cond.load()
 
+    def _uses_facet_radiation(self, param: dict) -> bool:
+        """Resolve the automatic choice after the mesh and any outer sources are known."""
+        return bool(
+            param.get("FACET_RADIATION", True)
+            and param.get("RIGID_ROTATION")
+            and not (param.get("BYORP") or param.get("YORP"))
+            and any(shape.mesh is not None for shape in self.shapes.values())
+            and (self.restart or self._has_light_source())
+        )
+
     def write_param(
         self,
         codename: Literal["Swiftest", "Swifter", "Swift"] | None = None,
@@ -7048,6 +7268,7 @@ class Simulation:
             param_file = Path(param_file).with_suffix(".in")
         # A copy: writing a file never changes the simulation's parameters or the caller's dictionary
         param = dict(self.param if param is None else param)
+        param["FACET_RADIATION"] = self._uses_facet_radiation(param)
 
         _log.info(f"Writing parameter inputs to file {str(self.simdir / param_file)}", verbose)
         param["! VERSION"] = f"{codename} input file"
@@ -7577,6 +7798,7 @@ class Simulation:
             "core_rot",
             "Q",
             "luminosity",
+            "byorp_accel",
             *extensions.pl_state_columns(),
         ]
 
@@ -7690,6 +7912,7 @@ class Simulation:
             self._write_external_perturbers(verbose=verbose)
         # A copy, so that saving never changes the caller's dictionary
         param = dict(self.param if param is None else param)
+        param["FACET_RADIATION"] = self._uses_facet_radiation(param)
 
         if not self.simdir.exists():
             self.simdir.mkdir(parents=True, exist_ok=True)
@@ -7773,6 +7996,9 @@ class Simulation:
         if rigid and not self.param.get("ROTATION", False):
             raise ValueError("Bodies with an attitude need rotation: set rotation=True")
         self.param["RIGID_ROTATION"] = rigid
+        self.param["BYORP"] = bool(self.param.get("BYORP_FILE")) or (
+            "byorp_accel" in ds and bool((ds["byorp_accel"].fillna(0) != 0).any())
+        )
         if not getattr(self, "_autosave_enabled", False):
             return
         if self.codename == "Swift":
@@ -8368,8 +8594,7 @@ class Simulation:
             if cbid in self.shapes:
                 self.shapes[0] = self.shapes.pop(cbid)
             if old_cb_shape is not None:
-                # Only the central body's mesh can give its gravity
-                self.shapes[int(cbid)] = dataclasses.replace(old_cb_shape, gravity=False)
+                self.shapes[int(cbid)] = old_cb_shape
             if "name" in self.init_cond.dims:
                 if 0 in self.init_cond.id.values:
                     name_0 = str(self.init_cond.name.isel(name=self.init_cond.id == 0).values[0])
@@ -8443,6 +8668,8 @@ class Simulation:
         fit = str(arguments.pop("ellipsoid_fit", "inertia")).lower()
         lmax = arguments.pop("shape_lmax", 0)
         gravity = bool(arguments.pop("shape_gravity", False))
+        if gravity and lmax and int(lmax) < 2:
+            raise ValueError("shape_gravity requires shape_lmax >= 2 or the default")
         if gravity and not lmax:
             lmax = 16
         for key in ("CB_TYPE_NAME", "verbose", "kwargs"):
@@ -8483,7 +8710,7 @@ class Simulation:
                 raise TypeError("shape must be a ShapeModel or the path of a shape model file")
         rotating = bool(self.param.get("ROTATION", False))
         if gravity and not rotating:
-            raise ValueError("shape_gravity needs rotation=True: the central body's field turns with its attitude")
+            raise ValueError("shape_gravity needs rotation=True: the body's field turns with its attitude")
         body, props = body_shape_properties(
             shape,
             semi_axes,

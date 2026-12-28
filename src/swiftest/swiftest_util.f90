@@ -257,6 +257,7 @@ contains
          call util_append(self%gamma, source%gamma, lsource_mask=lsource_mask)
          call util_append(self%heat_capacity, source%heat_capacity, lsource_mask=lsource_mask)
          call util_append(self%luminosity, source%luminosity, lsource_mask=lsource_mask)
+         call util_append(self%byorp_accel, source%byorp_accel, lsource_mask=lsource_mask)
          call util_append(self%Ip, source%Ip, lsource_mask=lsource_mask)
          call util_append(self%rot, source%rot, lsource_mask=lsource_mask)
          call util_append(self%attitude, source%attitude, lsource_mask=lsource_mask)
@@ -1128,6 +1129,7 @@ contains
             call util_fill(keeps%gamma,      inserts%gamma,      lfill_list)
             call util_fill(keeps%heat_capacity,      inserts%heat_capacity,      lfill_list)
             call util_fill(keeps%luminosity, inserts%luminosity, lfill_list)
+            call util_fill(keeps%byorp_accel, inserts%byorp_accel, lfill_list)
             call util_fill(keeps%Ip,      inserts%Ip,      lfill_list)
             call util_fill(keeps%rot,     inserts%rot,     lfill_list)
             call util_fill(keeps%attitude,       inserts%attitude,       lfill_list)
@@ -3129,6 +3131,7 @@ contains
       if (allocated(self%gamma)) deallocate(self%gamma)
       if (allocated(self%heat_capacity)) deallocate(self%heat_capacity)
       if (allocated(self%luminosity)) deallocate(self%luminosity)
+      if (allocated(self%byorp_accel)) deallocate(self%byorp_accel)
       if (allocated(self%k2)) deallocate(self%k2)
       if (allocated(self%Q)) deallocate(self%Q)
       if (allocated(self%tlag)) deallocate(self%tlag)
@@ -3246,7 +3249,7 @@ contains
 
 
    module subroutine swiftest_util_upsert_body_registry(self, id, info, albedo, emissivity, rot_k, gamma, k2, Q, tlag, &
-                                                        luminosity, heat_capacity)
+                                                        luminosity, heat_capacity, byorp_accel)
       !! author: David A. Minton
       !!
       !! Inserts a body into the registry, or updates it if its id is already there, growing the
@@ -3275,6 +3278,8 @@ contains
          !! Tidal time lag of the body in simulation time units
       real(DP), optional,            intent(in)    :: luminosity
          !! Luminosity of the body
+      real(DP), optional,            intent(in)    :: byorp_accel
+         !! Signed acceleration along the secondary body frame +y axis (DU / TU**2)
       real(DP), optional,            intent(in)    :: heat_capacity
          !! Specific heat capacity of the body for the Yarkovsky thermal model
       ! Internals
@@ -3306,6 +3311,10 @@ contains
             allocate(r_tmp(new_cap)); r_tmp = 0.0_DP
             if (self%n > 0) r_tmp(1:self%n) = self%emissivity(1:self%n)
             call move_alloc(r_tmp, self%emissivity)
+
+            allocate(r_tmp(new_cap)); r_tmp = 0.0_DP
+            if (self%n > 0) r_tmp(1:self%n) = self%byorp_accel(1:self%n)
+            call move_alloc(r_tmp, self%byorp_accel)
 
             allocate(r_tmp(new_cap)); r_tmp = 0.0_DP
             if (self%n > 0) r_tmp(1:self%n) = self%luminosity(1:self%n)
@@ -3350,6 +3359,7 @@ contains
       if (present(gamma))      self%gamma(idx)      = gamma
       if (present(heat_capacity)) self%heat_capacity(idx) = heat_capacity
       if (present(luminosity)) self%luminosity(idx) = luminosity
+      if (present(byorp_accel)) self%byorp_accel(idx) = byorp_accel
       if (present(k2))         self%k2(idx)         = k2
       if (present(Q))          self%Q(idx)          = Q
       if (present(tlag))       self%tlag(idx)       = tlag
@@ -3406,7 +3416,7 @@ contains
          end if
          call self%body_registry%upsert(pl%id(i), pl%info(i), &
                                         albedo=alb, emissivity=emis, rot_k=rk, gamma=gam, k2=k2v, Q=qv, tlag=tlagv, &
-                                        luminosity=lumv, heat_capacity=cp)
+                                        luminosity=lumv, heat_capacity=cp, byorp_accel=pl%byorp_accel(i))
       end do
    end subroutine swiftest_util_record_pl_system
 
@@ -3984,7 +3994,9 @@ contains
       end if
 
       allocate(self%luminosity(n))
+      allocate(self%byorp_accel(n))
       self%luminosity(:) = 0.0_DP
+      self%byorp_accel(:) = 0.0_DP
 
       if (param%ltides) then
          allocate(self%k2(n))
@@ -4091,6 +4103,7 @@ contains
 
       ! Take a minimal snapshot wihout all of the extra storage objects
       allocate(snapshot, mold=nbody_system)
+      if (allocated(nbody_system%facet_state)) snapshot%facet_state = nbody_system%facet_state
       allocate(snapshot%cb, source=nbody_system%cb )
       allocate(snapshot%pl, source=nbody_system%pl )
       allocate(snapshot%tp, source=nbody_system%tp )
@@ -4652,6 +4665,7 @@ contains
             call util_spill(keeps%gamma,      discards%gamma,      lspill_list, ldestructive)
             call util_spill(keeps%heat_capacity,      discards%heat_capacity,      lspill_list, ldestructive)
             call util_spill(keeps%luminosity, discards%luminosity, lspill_list, ldestructive)
+            call util_spill(keeps%byorp_accel, discards%byorp_accel, lspill_list, ldestructive)
             call util_spill(keeps%rend,    discards%rend,    lspill_list, ldestructive)
             call util_spill(keeps%vbeg,    discards%vbeg,    lspill_list, ldestructive)
             call util_spill(keeps%Ip,      discards%Ip,      lspill_list, ldestructive)
@@ -5096,7 +5110,9 @@ contains
 
       if (.not. param%lenergy) return
       if (param%lyarkovsky) id = self%register_ledger("yarkovsky")
+      if (param%lfacet_radiation) id = self%register_ledger("facet_radiation")
       if (param%lradiation) id = self%register_ledger("radiation")
+      if (param%lbyorp) id = self%register_ledger("byorp")
       if (param%lyorp) id = self%register_ledger("yorp")
       if (param%ltides .or. param%lfigure_response) id = self%register_ledger("tides")
       if (param%lrotation) id = self%register_ledger("spin_precession")

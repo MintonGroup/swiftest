@@ -1,5 +1,6 @@
       ! The checks and set-up of the small-system fast path that do not depend on the integrator (see
       ! swiftest_fast_decl.inc), from inside its select type on the bodies and its associate of the central body cb.
+         if (allocated(param%tide_ids)) return
          n = pl%nbody
          if ((n < 1) .or. (n > NL)) return
          if (.not. all(pl%lmask(1:n))) return
