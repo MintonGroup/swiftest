@@ -59,8 +59,6 @@ module whm
          !! Deallocates all allocatable arrays
       procedure :: fill        => whm_util_fill_pl
          !! "Fills" bodies from one object into another depending on the results of a mask (uses the UNPACK intrinsic)
-      procedure :: resize      => whm_util_resize_pl
-         !! Checks the current size of a Swiftest body against the requested size and resizes it if it is too small.
       procedure :: set_ir3     => whm_util_set_ir3j
          !! Sets both the heliocentric and jacobi inverse radius terms (1/rj**3 and 1/rh**3)
       procedure :: set_mu      => whm_util_set_mu_eta_pl
@@ -392,13 +390,6 @@ module whm
             !! Logical array of bodies to merge into the keeps
       end subroutine whm_util_fill_pl
 
-      module subroutine whm_util_resize_pl(self, nnew)
-         implicit none
-         class(whm_pl), intent(inout) :: self
-            !! WHM massive body object
-         integer(I4B),  intent(in)    :: nnew
-            !! New size neded
-      end subroutine whm_util_resize_pl
 
       module subroutine whm_util_set_ir3j(self)
          implicit none

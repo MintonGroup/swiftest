@@ -99,7 +99,6 @@ contains
    end subroutine symba_parts
 
 
-
    module subroutine symba_util_append_pl(self, source, lsource_mask)
       !! author: David A. Minton
       !!
@@ -332,45 +331,6 @@ contains
       return
    end subroutine symba_util_flatten_eucl_plpl
 
-
-   module subroutine symba_util_resize_pl(self, nnew)
-      !! author: David A. Minton
-      !!
-      !! Checks the current size of a SyMBA massive body object against the requested size and resizes it if it is too small.
-      implicit none
-      ! Arguments
-      class(symba_pl), intent(inout) :: self
-         !! SyMBA massive body object
-      integer(I4B), intent(in) :: nnew
-         !! New size neded
-
-      call util_resize(self%levelg, nnew)
-      call util_resize(self%levelm, nnew)
-      call util_resize(self%rhill_shell, nnew)
-
-      call swiftest_util_resize_pl(self, nnew)
-
-      return
-   end subroutine symba_util_resize_pl
-
-   module subroutine symba_util_resize_tp(self, nnew)
-      !! author: David A. Minton
-      !!
-      !! Checks the current size of a test particle object against the requested size and resizes it if it is too small.
-      implicit none
-      ! Arguments
-      class(symba_tp), intent(inout) :: self
-         !! SyMBA test particle object
-      integer(I4B), intent(in):: nnew
-         !! New size neded
-
-      call util_resize(self%levelg, nnew)
-      call util_resize(self%levelm, nnew)
-
-      call swiftest_util_resize_tp(self, nnew)
-
-      return
-   end subroutine symba_util_resize_tp
 
    pure module subroutine symba_util_pl_at_level(pl, plpl, pltp, extra, nextra, ilev, plist, m)
       !! author: David A. Minton
@@ -1139,7 +1099,6 @@ contains
 
       return
    end subroutine symba_util_spill_tp
-
 
 
 end submodule s_symba_util

@@ -8,19 +8,16 @@
 #! If not, see: https://www.gnu.org/licenses.
 #!
 #! Field table of the Swiftest body types, and the template that writes the per-field statements of their utility
-#! methods. CMake runs fypp on this file once for each pair of TYPE (body, pl, tp) and OP (dealloc, resize, rearrange),
-#! writing generated/swiftest_<TYPE>_<OP>.inc into the build directory. The hand-written methods in swiftest_util.f90
+#! methods. buildscripts/fypp/generate_body_fields.py runs fypp on this file once for each pair of TYPE (body, pl, tp) and
+#! OP (dealloc, rearrange), writing swiftest_<TYPE>_<OP>.inc into the build directory. The hand-written methods in swiftest_util.f90
 #! include those files and keep everything that is not a plain per-field statement.
 #!
 #! Each field is a dict with:
 #!   name       the component name
-#!   ops        the operations it takes part in (default: all of 'dealloc resize rearrange')
-#!   resize     'always' calls util_resize, which allocates an unallocated array; 'alloc' resizes only an allocated one,
-#!              for optional fields (default: 'always')
-#! A type lists the fields it declares. A field of swiftest_body that a subtype handles in an operation the body leaves
-#! out is listed again under the subtype with only that operation (e.g. isperi, peri and atp are resized by tp only).
+#!   ops        the operations it takes part in (default: all of 'dealloc rearrange')
+#! A type lists the fields it declares.
 #!
-#:set ALL = 'dealloc resize rearrange'
+#:set ALL = 'dealloc rearrange'
 #:set FIELDS = { &
    & 'body': [ &
       & dict(name='id'), &
@@ -39,9 +36,9 @@
       & dict(name='aobl'), &
       & dict(name='agr'), &
       & dict(name='ir3h'), &
-      & dict(name='isperi', ops='dealloc rearrange'), &
-      & dict(name='peri', ops='dealloc rearrange'), &
-      & dict(name='atp', ops='dealloc rearrange'), &
+      & dict(name='isperi'), &
+      & dict(name='peri'), &
+      & dict(name='atp'), &
       & dict(name='a'), &
       & dict(name='e'), &
       & dict(name='inc'), &
@@ -63,17 +60,17 @@
       & dict(name='heat_capacity'), &
       & dict(name='luminosity'), &
       & dict(name='rbeg'), &
-      & dict(name='rend', ops='dealloc resize'), &
+      & dict(name='rend'), &
       & dict(name='vbeg'), &
       & dict(name='Ip'), &
       & dict(name='rot'), &
-      & dict(name='attitude', resize='alloc'), &
-      & dict(name='thermal', resize='alloc'), &
+      & dict(name='attitude'), &
+      & dict(name='thermal'), &
       & dict(name='k2'), &
       & dict(name='Q'), &
       & dict(name='tlag'), &
       & dict(name='k_plpl', ops='dealloc'), &
-      & dict(name='kin', ops='resize rearrange'), &
+      & dict(name='kin', ops='rearrange'), &
       & dict(name='lmtiny'), &
       & dict(name='nplenc'), &
       & dict(name='ntpenc'), &
@@ -81,19 +78,16 @@
    & 'tp': [ &
       & dict(name='k_pltp', ops='dealloc'), &
       & dict(name='nplenc'), &
-      & dict(name='isperi', ops='resize'), &
-      & dict(name='peri', ops='resize'), &
-      & dict(name='atp', ops='resize'), &
-      & dict(name='radius', resize='alloc'), &
-      & dict(name='density', resize='alloc'), &
-      & dict(name='albedo', resize='alloc'), &
-      & dict(name='emissivity', resize='alloc'), &
-      & dict(name='rot_k', resize='alloc'), &
-      & dict(name='gamma', resize='alloc'), &
-      & dict(name='heat_capacity', resize='alloc'), &
-      & dict(name='rot', resize='alloc'), &
-      & dict(name='thermal', resize='alloc'), &
-      & dict(name='tau_a', resize='alloc'), &
+      & dict(name='radius'), &
+      & dict(name='density'), &
+      & dict(name='albedo'), &
+      & dict(name='emissivity'), &
+      & dict(name='rot_k'), &
+      & dict(name='gamma'), &
+      & dict(name='heat_capacity'), &
+      & dict(name='rot'), &
+      & dict(name='thermal'), &
+      & dict(name='tau_a'), &
    & ], &
 & }
 #!
@@ -103,10 +97,6 @@
 #:if OP in f.get('ops', ALL).split()
 #:if OP == 'dealloc'
 if (allocated(self%${f['name']}$)) deallocate(self%${f['name']}$)
-#:elif OP == 'resize' and f.get('resize', 'always') == 'alloc'
-if (allocated(self%${f['name']}$)) call util_resize(self%${f['name']}$, nnew)
-#:elif OP == 'resize'
-call util_resize(self%${f['name']}$, nnew)
 #:elif OP == 'rearrange'
 call util_sort_rearrange(self%${f['name']}$, ind, n)
 #:endif

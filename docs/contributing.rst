@@ -114,12 +114,11 @@ vendored in ``buildscripts/fypp``) on the table and writes one file, ``swiftest_
 operation into the build directory. The methods in ``swiftest_util.f90`` include those files and keep everything that
 is not a plain per-field statement. The generated files are never committed, and are not to be edited.
 
-So far the table covers deallocation, resizing and reordering (``dealloc``, ``resize`` and ``sort_rearrange``). To add
-a field to a body type:
+So far the table covers deallocation and reordering (``dealloc`` and ``sort_rearrange``). To add a field to a body
+type:
 
 1. Declare it in the type in ``swiftest_module.f90``.
-2. Add it to the type's list in the field table. A field that is allocated only for some runs takes
-   ``resize='alloc'``, so that resizing never allocates it; one that takes part in only some operations lists them in
+2. Add it to the type's list in the field table. A field that takes part in only some operations lists them in
    ``ops``.
 3. Update the methods that still traverse the fields by hand, such as setup, append, fill and spill.
 

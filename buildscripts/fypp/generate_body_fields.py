@@ -25,7 +25,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 TEMPLATE = HERE.parents[1] / "src" / "swiftest" / "swiftest_body_fields.fypp"
 TYPES = ("body", "pl", "tp")
-OPS = ("dealloc", "resize", "rearrange")
+OPS = ("dealloc", "rearrange")
 
 
 def outputs():

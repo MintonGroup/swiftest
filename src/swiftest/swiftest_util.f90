@@ -66,7 +66,6 @@ contains
    end subroutine swiftest_parts
 
 
-
    module subroutine swiftest_util_append_arr_info(arr, source, nold, lsource_mask)
       !! author: David A. Minton
       !!
@@ -2800,60 +2799,6 @@ contains
 
       return
    end subroutine swiftest_util_resize_arr_kin
-
-
-   module subroutine swiftest_util_resize_body(self, nnew)
-      !! author: David A. Minton
-      !!
-      !! Checks the current size of a Swiftest body against the requested size and resizes it if it is too small.
-      implicit none
-      ! Arguments
-      class(swiftest_body), intent(inout) :: self  !! Swiftest body object
-      integer(I4B),         intent(in)    :: nnew  !! New size neded
-
-      include "swiftest_body_resize.inc"
-      self%nbody = count(self%status(1:nnew) /= INACTIVE)
-
-      return
-   end subroutine swiftest_util_resize_body
-
-
-   module subroutine swiftest_util_resize_pl(self, nnew)
-      !! author: David A. Minton
-      !!
-      !! Checks the current size of a Swiftest massive body against the requested size and resizes it if it is too small.
-      implicit none
-      ! Arguments
-      class(swiftest_pl), intent(inout) :: self  !! Swiftest massive body object
-      integer(I4B),       intent(in)    :: nnew  !! New size neded
-
-      call swiftest_util_resize_body(self, nnew)
-
-      include "swiftest_pl_resize.inc"
-
-      if (allocated(self%k_plpl)) deallocate(self%k_plpl)
-
-      return
-   end subroutine swiftest_util_resize_pl
-
-
-   module subroutine swiftest_util_resize_tp(self, nnew)
-      !! author: David A. Minton
-      !!
-      !! Checks the current size of a Swiftest test particle against the requested size and resizes it if it is too small.
-      implicit none
-      ! Arguments
-      class(swiftest_tp), intent(inout) :: self  !! Swiftest test particle object
-      integer(I4B),       intent(in)    :: nnew  !! New size neded
-
-      call swiftest_util_resize_body(self, nnew)
-
-      ! The physical properties exist only when param%ltp_physical is set, so the generated list resizes them only when
-      ! they are allocated (util_resize would allocate them otherwise)
-      include "swiftest_tp_resize.inc"
-
-      return
-   end subroutine swiftest_util_resize_tp
 
 
    module subroutine swiftest_util_save_discard_body(self, ldiscard_mask, nbody_system, snapshot)
