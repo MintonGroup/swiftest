@@ -124,8 +124,6 @@ module rmvs
          !! Deallocates all allocatable arrays
       procedure :: fill            => rmvs_util_fill_tp
          !! "Fills" bodies from one object into another depending on the results of a mask (uses the UNPACK intrinsic)
-      procedure :: resize          => rmvs_util_resize_tp
-         !! Checks the current size of a Swiftest body against the requested size and resizes it if it is too small.
       procedure :: sort            => rmvs_util_sort_tp
          !! Sorts body arrays by a sortable componen
       procedure :: rearrange       => rmvs_util_sort_rearrange_tp
@@ -162,8 +160,6 @@ module rmvs
          !! Deallocates all allocatable arrays
       procedure :: fill      => rmvs_util_fill_pl
          !! "Fills" bodies from one object into another depending on the results of a mask (uses the UNPACK intrinsic)
-      procedure :: resize    => rmvs_util_resize_pl
-         !! Checks the current size of a Swiftest body against the requested size and resizes it if it is too small.
       procedure :: sort      => rmvs_util_sort_pl
          !! Sorts body arrays by a sortable componen
       procedure :: rearrange => rmvs_util_sort_rearrange_pl
@@ -341,21 +337,6 @@ module rmvs
             !! Logical array of bodies to merge into the keeps
       end subroutine rmvs_util_fill_tp
 
-      module subroutine rmvs_util_resize_pl(self, nnew)
-         implicit none
-         class(rmvs_pl), intent(inout) :: self
-            !! RMVS massive body object
-         integer(I4B),   intent(in)    :: nnew
-            !! New size neded
-      end subroutine rmvs_util_resize_pl
-
-      module subroutine rmvs_util_resize_tp(self, nnew)
-         implicit none
-         class(rmvs_tp), intent(inout) :: self
-            !! RMVS test particle object
-         integer(I4B),   intent(in)    :: nnew
-            !! New size neded
-      end subroutine rmvs_util_resize_tp
 
       module subroutine rmvs_util_sort_pl(self, sortby, ascending)
          implicit none

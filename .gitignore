@@ -85,6 +85,7 @@ swiftest/_version.py
 !src/user/
 !src/dust/
 !src/globals/*.f90.in
+!src/**/*.fypp
 !environments/
 !environments/*.yml
 !buildscripts/
@@ -94,6 +95,9 @@ swiftest/_version.py
 !buildscripts/ci/
 !buildscripts/ci/*.sh
 !buildscripts/ci/*.py
+!buildscripts/fypp/
+!buildscripts/fypp/*.py
+!buildscripts/fypp/LICENSE.txt
 !environments/
 !environments/swiftest-dev.yml
 !examples/

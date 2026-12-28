@@ -89,8 +89,6 @@ module symba
          !! Deallocates all allocatable arrays
       procedure :: fill            => symba_util_fill_pl
          !! "Fills" bodies from one object into another depending on the results of a mask (uses the UNPACK intrinsic)
-      procedure :: resize          => symba_util_resize_pl
-         !! Checks the current size of a SyMBA massive body against the requested size and resizes it if it is too small.
       procedure :: set_renc_I4B    => symba_util_set_renc
          !! Sets the critical radius for encounter given an input recursion depth
       procedure :: shell_radius    => symba_util_shell_radius_pl
@@ -131,8 +129,6 @@ module symba
          !! Deallocates all allocatable arrays
       procedure :: fill            => symba_util_fill_tp
          !! "Fills" bodies from one object into another depending on the results of a mask (uses the UNPACK intrinsic)
-      procedure :: resize          => symba_util_resize_tp
-         !! Checks the current size of a Swiftest body against the requested size and resizes it if it is too small.
       procedure :: sort            => symba_util_sort_tp
          !! Sorts body arrays by a sortable componen
       procedure :: rearrange       => symba_util_sort_rearrange_tp
@@ -744,21 +740,7 @@ module symba
    end interface
 
    interface
-      module subroutine symba_util_resize_pl(self, nnew)
-         implicit none
-         class(symba_pl), intent(inout) :: self
-            !! SyMBA massive body object
-         integer(I4B),    intent(in)    :: nnew
-            !! New size neded
-      end subroutine symba_util_resize_pl
 
-      module subroutine symba_util_resize_tp(self, nnew)
-         implicit none
-         class(symba_tp), intent(inout) :: self
-            !! SyMBA massive body object
-         integer(I4B),    intent(in)    :: nnew
-            !! New size neded
-      end subroutine symba_util_resize_tp
 
       module subroutine symba_util_sort_pl(self, sortby, ascending)
          implicit none

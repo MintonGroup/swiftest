@@ -387,8 +387,9 @@ module swiftest
          !! Argument of pericenter
       real(DP),                      dimension(:),   allocatable :: capm
          !! Mean anomaly
-      ! Note to developers: If you add components to this class, be sure to update methods and subroutines that traverse the
-      ! component list, such as setup_body and util_spill
+      ! Note to developers: If you add components to this class, add them to the field table in swiftest_body_fields.fypp,
+      ! which generates their dealloc and rearrange statements, and update the methods that still traverse the
+      ! component list by hand, such as setup_body and util_spill
    contains
       procedure(abstract_discard_body), deferred :: discard
       procedure(abstract_kick_body),    deferred :: kick
@@ -421,8 +422,6 @@ module swiftest
          !! "Fills" bodies from one object into another depending on the results of a mask (uses the UNPACK intrinsic)
       procedure :: get_peri        => swiftest_util_peri_body
          !! Determine nbody_system pericenter passages for test particles
-      procedure :: resize          => swiftest_util_resize_body
-         !! Checks the current size of a Swiftest body against the requested size and resizes it if it is too small.
       procedure :: set_ir3         => swiftest_util_set_ir3h
          !! Sets the inverse heliocentric radius term (1/rh**3)
       procedure :: sort            => swiftest_util_sort_body
@@ -669,8 +668,9 @@ module swiftest
       integer(I4B),            dimension(:),   allocatable :: ntpenc
          !! number of encounters with test particles this time step
 
-      ! Note to developers: If you add components to this class, be sure to update methods and subroutines that traverse the
-      !    component list, such as setup_pl and util_spill_pl
+      ! Note to developers: If you add components to this class, add them to the field table in swiftest_body_fields.fypp,
+      ! which generates their dealloc and rearrange statements, and update the methods that still traverse the
+      ! component list by hand, such as setup_pl and util_spill_pl
    contains
       ! Massive body-specific concrete methods
       ! These are concrete because they are the same implemenation for all integrators
@@ -712,8 +712,6 @@ module swiftest
          !! Sets up the (i, j) -> k indexing used for the single-loop blocking Euclidean distance matrix
       procedure :: rearray        => swiftest_util_rearray_pl
          !! Clean up the massive body structures to remove discarded bodies and add new bodies
-      procedure :: resize         => swiftest_util_resize_pl
-         !! Checks the current size of a Swiftest body against the requested size and resizes it if it is too small.
       procedure :: reset_kinship  => swiftest_util_reset_kinship_pl
          !! Resets the kinship status of bodies
       procedure :: set_beg_end    => swiftest_util_set_beg_end_pl
@@ -772,8 +770,9 @@ module swiftest
          !! Migration timescale: the e-folding time of the semimajor axis under the drag -v / (2 tau_a), inward when
          !! positive and outward when negative; zero for none. Allocated only when param%ltp_migration is set
 
-      ! Note to developers: If you add components to this class, be sure to update methods and subroutines that traverse the
-      ! component list, such as swiftest_util_setup_tp and util_spill_tp
+      ! Note to developers: If you add components to this class, add them to the field table in swiftest_body_fields.fypp,
+      ! which generates their dealloc and rearrange statements, and update the methods that still traverse the
+      ! component list by hand, such as swiftest_util_setup_tp and util_spill_tp
    contains
       ! Test particle-specific concrete methods
       ! These are concrete because they are the same implemenation for all integrators
@@ -803,8 +802,6 @@ module swiftest
          !! "Fills" bodies from one object into another depending on the results of a mask (uses the UNPACK intrinsic)
       procedure :: rearray   => swiftest_util_rearray_tp
          !! Clean up the test particle structures to remove discarded bodies
-      procedure :: resize    => swiftest_util_resize_tp
-         !! Checks the current size of a Swiftest body against the requested size and resizes it if it is too small.
       procedure :: set_mu    => swiftest_util_set_mu_tp
          !! Method used to construct the vectorized form of the central body mass
       procedure :: sort      => swiftest_util_sort_tp
@@ -4580,30 +4577,6 @@ module swiftest
    end interface
 
    interface
-      module subroutine swiftest_util_resize_body(self, nnew)
-         implicit none
-         class(swiftest_body), intent(inout) :: self
-            !! Swiftest body object
-         integer(I4B),         intent(in)    :: nnew
-            !! New size neded
-      end subroutine swiftest_util_resize_body
-
-      module subroutine swiftest_util_resize_pl(self, nnew)
-         implicit none
-         class(swiftest_pl), intent(inout) :: self
-            !! Swiftest massive body object
-         integer(I4B),       intent(in)    :: nnew
-            !! New size neded
-      end subroutine swiftest_util_resize_pl
-
-      module subroutine swiftest_util_resize_tp(self, nnew)
-         implicit none
-         class(swiftest_tp), intent(inout) :: self
-            !! Swiftest test particle object
-         integer(I4B),       intent(in)    :: nnew
-            !! New size neded
-      end subroutine swiftest_util_resize_tp
-
       module subroutine swiftest_util_save_discard_body(self, ldiscard_mask, nbody_system, snapshot)
          implicit none
          class(swiftest_body), intent(inout) :: self

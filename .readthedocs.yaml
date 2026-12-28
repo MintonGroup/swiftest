@@ -30,7 +30,9 @@ build:
       - git fetch --prune --unshallow
       - git fetch --depth=1 origin +refs/tags/*:refs/tags/*
       - FC=/usr/bin/gfortran-13 pip install -v .
-      - ford docs/fortran_docs.md 
+      # FORD reads the files swiftest_util.f90 includes, which the build generates (see src/swiftest/swiftest_body_fields.fypp)
+      - python buildscripts/fypp/generate_body_fields.py build/ford_generated
+      - ford -I "$(pwd)/build/ford_generated" docs/fortran_docs.md
 
 python:
   install: 
