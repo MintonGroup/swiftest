@@ -2392,9 +2392,17 @@ def _rewrite_param_file_text(
     old_data_name: str | None,
     has_ring: bool,
 ) -> str:
-    """Update NetCDF4 keys in a Swiftest parameter file while preserving all comments and unrelated parameters."""
+    """
+    Update NetCDF4 keys in a Swiftest parameter file while preserving all comments and unrelated parameters. The removed
+    integrator names ringmoons and ringmoons-symba become SYMBA with RINGMOONS (and RINGMOONS_CONVERSIONS) set.
+    """
     # Detect whether this param file is a RESTART file (so NC_IN should point to data.swiftest!)
     is_restart = bool(re.search(r"^\s*RESTART\s+(?:T|TRUE|YES|Y|\.TRUE\.)\b", text, flags=re.IGNORECASE | re.MULTILINE))
+
+    # Files from before the Ringmoons extension name the integrator ringmoons (SyMBA with a ring) or ringmoons-symba (and
+    # conversions between seeds and bodies): they become SYMBA with RINGMOONS, unless the file sets those keys itself
+    given_keys = {ln.split()[0].upper() for ln in text.splitlines() if ln.split() and not ln.strip().startswith("!")}
+    added_lines: list[str] = []
 
     lines = text.splitlines(keepends=True)
     new_lines: list[str] = []
@@ -2433,6 +2441,12 @@ def _rewrite_param_file_text(
                 replacement = data_name
             elif key == "RING_FILE" and has_ring and val.lower().endswith(".nc"):
                 replacement = data_name if is_restart else ic_name
+            elif key == "INTEGRATOR" and val.upper().replace("_", "-") in {"RINGMOONS", "RINGMOONS-SYMBA"}:
+                replacement = "SYMBA"
+                if "RINGMOONS" not in given_keys:
+                    added_lines.append("RINGMOONS T")
+                if "RINGMOONS_CONVERSIONS" not in given_keys:
+                    added_lines.append(f"RINGMOONS_CONVERSIONS {'T' if val.upper() != 'RINGMOONS' else 'F'}")
 
             if replacement is not None:
                 # Preserve spacing between key and value
@@ -2442,6 +2456,11 @@ def _rewrite_param_file_text(
                     continue
 
         new_lines.append(line)
+    if added_lines:
+        eol = "\r\n" if text.endswith("\r\n") else "\n"
+        if new_lines and not new_lines[-1].endswith(("\n", "\r")):
+            new_lines[-1] += eol
+        new_lines.extend(f"{ln}{eol}" for ln in added_lines)
     return "".join(new_lines)
 
 

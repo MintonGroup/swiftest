@@ -368,7 +368,7 @@ class TestEnergyLedger(unittest.TestCase):
         sim.save()
         # The driver stops the process it runs in, so run it in its own
         run = subprocess.run(
-            [sys.executable, "-c", "from swiftest.core import driver; driver('ringmoons', 'param.yaml', 'QUIET')"],
+            [sys.executable, "-c", "from swiftest.core import driver; driver('symba', 'param.yaml', 'QUIET')"],
             cwd=self.simdir,
             capture_output=True,
             text=True,

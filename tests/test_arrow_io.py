@@ -928,22 +928,28 @@ def test_fortran_arrow_ringmoons_and_restart(tmp_path: Path):
     # Full Arrow Ringmoons run (t = 0..400)
     _patch_param_file(
         full_dir / "param.yaml",
-        {"OUT_TYPE": "ARROW", "OUT_FORM": "XV", "BIN_OUT": "data.swiftest"},
+        {"OUT_TYPE": "ARROW", "OUT_FORM": "XV", "BIN_OUT": "data.swiftest", "RINGMOONS_CONVERSIONS": False},
     )
     with chdir(full_dir):
-        driver("ringmoons", "param.yaml", "QUIET")
+        driver("symba", "param.yaml", "QUIET")
 
     # Split Arrow Ringmoons run (t = 0..200 -> Arrow RESTART to t = 400)
     _patch_param_file(
         part_dir / "param.yaml",
-        {"OUT_TYPE": "ARROW", "OUT_FORM": "XV", "BIN_OUT": "data.swiftest", "TSTOP": "200.0"},
+        {
+            "OUT_TYPE": "ARROW",
+            "OUT_FORM": "XV",
+            "BIN_OUT": "data.swiftest",
+            "TSTOP": "200.0",
+            "RINGMOONS_CONVERSIONS": False,
+        },
     )
     with chdir(part_dir):
-        driver("ringmoons", "param.yaml", "QUIET")
+        driver("symba", "param.yaml", "QUIET")
 
     _patch_param_file(part_dir / "param.yaml", {"TSTOP": "400.0", "RESTART": True})
     with chdir(part_dir):
-        driver("ringmoons", "param.yaml", "QUIET")
+        driver("symba", "param.yaml", "QUIET")
 
     full_ring = _read_arrow_table(full_dir / "data.swiftest" / "ring_states.arrows")
     part_ring = _read_arrow_table(part_dir / "data.swiftest" / "ring_states.arrows")

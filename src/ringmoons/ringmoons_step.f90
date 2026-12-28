@@ -885,6 +885,7 @@ contains
       logical                             :: lbodies, lbook
       real(DP), dimension(:), allocatable :: apl, mpl, apl_save, mpl_save
       real(DP)                            :: E_before, Lz_before
+      real(DP), dimension(NDIM)           :: L_before
       logical,  dimension(:), allocatable :: lswarm
       real(DP), dimension(:), allocatable :: radius_member
 
@@ -904,6 +905,7 @@ contains
          call nbody_system%get_energy_and_momentum(param)
          E_before = nbody_system%te + nbody_system%dbe_cb
          Lz_before = nbody_system%L_total(3)
+         L_before(:) = nbody_system%L_total(:)
       end if
 
       subcount = 0
@@ -1032,10 +1034,12 @@ contains
       ! Book the energy the half-step changed: the ring's viscous dissipation, the orbital energy of ring material and
       ! seeds that fall onto the central body or are destroyed inside the rigid Roche limit, the binding energy the
       ! central body gains from them, seed mergers, and the accretion and Lindblad torques that move energy between the
-      ! ring, the seeds and the bodies
+      ! ring, the seeds and the bodies. The kick moves the bodies in semimajor axis alone, which changes the x and y angular
+      ! momentum of inclined orbits that the ring, in its plane, does not take up: that is booked too.
       if (lbook) then
          call nbody_system%get_energy_and_momentum(param)
-         call nbody_system%book_ledger(self%ledger_id, dE=nbody_system%te + nbody_system%dbe_cb - E_before)
+         call nbody_system%book_ledger(self%ledger_id, dE=nbody_system%te + nbody_system%dbe_cb - E_before, &
+                                       dL=[nbody_system%L_total(1) - L_before(1), nbody_system%L_total(2) - L_before(2), 0.0_DP])
       end if
 
       return

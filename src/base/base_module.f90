@@ -289,7 +289,7 @@ module base
          !! output frame
       logical           :: lringmoons           = .false.
          !! RINGMOONS: a Ringmoons ring and seeds ride on the system as an add-on, under SyMBA or under IAS15 with
-         !! CHK_CLOSE. The integrator names ringmoons and ringmoons-symba are aliases of SyMBA that turn it on
+         !! CHK_CLOSE
       logical           :: lringmoons_conversions = .false.
          !! RINGMOONS_CONVERSIONS: seeds that grow past MIN_GMFRAG become massive bodies, and bodies that are too small or
          !! inside the rigid Roche limit become seeds. Without the keyword this is on whenever MIN_GMFRAG is positive
@@ -920,7 +920,7 @@ module base
          character(*), parameter :: SUCCESS_MSG = '(/, "Normal termination of Swiftest (version ", A, ")")'
          character(*), parameter :: FAIL_MSG    = '(/, "Terminating Swiftest (version ", A, ") due to error!")'
          character(*), parameter :: USAGE_MSG = '("Usage: swiftest <param.yaml> [style]", /, "or: swiftest ' // &
-                                                '<whm|helio|rmvs|symba|ringmoons|ringmoons-symba|tu|tu4|ias15> ' // &
+                                                '<whm|helio|rmvs|symba|tu|tu4|ias15> ' // &
                                                 '<paramfile> [{progress}|classic|quiet]")'
          character(*), parameter :: HELP_MSG  = USAGE_MSG
          integer(I4B) :: iu
