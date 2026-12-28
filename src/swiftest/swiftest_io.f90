@@ -880,10 +880,11 @@ contains
             integrator = INT_RMVS
          case('SYMBA')
             integrator = INT_SYMBA
-         case('RINGMOONS')
-            integrator = INT_RINGMOONS
-         case('RINGMOONS-SYMBA', 'RINGMOONS_SYMBA')
-            integrator = INT_RINGMOONS_SYMBA
+         case('RINGMOONS', 'RINGMOONS-SYMBA', 'RINGMOONS_SYMBA')
+            write(*,*) 'The integrator name ' // trim(adjustl(arg(1))) // ' was removed. Use symba with RINGMOONS = T ' // &
+                       '(and RINGMOONS_CONVERSIONS = T for ringmoons-symba); swiftest.Simulation reads such a file and ' // &
+                       'writes it anew, and swiftest migrate rewrites a legacy one.'
+            call base_util_exit(FAILURE)
          case default
             ! An extension's integrator is passed on by its own name; set_integrator gives the built-in one it runs as
             if (swiftest_extension_integrator(arg(1), integrator, extension)) then
@@ -1973,8 +1974,8 @@ contains
             end if
          end if
 
-         ! Seeds can only become SyMBA bodies when min_GMfrag is positive. Without the RINGMOONS_CONVERSIONS keyword
-         ! (or the ringmoons-symba alias), conversions are on whenever they can be. Asked for without a positive
+         ! Seeds can only become SyMBA bodies when min_GMfrag is positive. Without the RINGMOONS_CONVERSIONS keyword,
+         ! conversions are on whenever they can be. Asked for without a positive
          ! min_GMfrag, they add nothing, so the run continues without them.
          if (param%lringmoons) then
             if (.not. param%lringmoons_conversions_given) then
@@ -2838,15 +2839,7 @@ contains
 
       name = trim(adjustl(integrator))
       call swiftest_io_toupper(name)
-      ! ringmoons and ringmoons-symba are SyMBA with the Ringmoons add-on, without and with conversions between seeds and
-      ! SyMBA bodies. The parameter file can still set RINGMOONS and RINGMOONS_CONVERSIONS itself
-      if ((name == INT_RINGMOONS) .or. (name == "RINGMOONS_SYMBA")) then
-         self%integrator = INT_SYMBA
-         self%extension = ""
-         self%lringmoons = .true.
-         self%lringmoons_conversions = (name == "RINGMOONS_SYMBA")
-         self%lringmoons_conversions_given = .true.
-      else if (swiftest_extension_integrator(name, base, extension)) then
+      if (swiftest_extension_integrator(name, base, extension)) then
          self%integrator = base
          self%extension = extension
       else

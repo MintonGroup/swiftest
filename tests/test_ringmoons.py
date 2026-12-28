@@ -1,6 +1,6 @@
 """
-Ringmoons-symba: how seeds and SyMBA bodies turn into each other, merge, and are destroyed, and that the ring, seeds and
-bodies keep the system's energy budget and angular momentum and restart exactly.
+Ringmoons with conversions on SyMBA: how seeds and SyMBA bodies turn into each other, merge, and are destroyed, and that
+the ring, seeds and bodies keep the system's energy budget and angular momentum and restart exactly.
 
 The runs are a few dozen steps around Mars. Most use a nearly massless ring, so that the moons can be checked on their
 own. Seeds are made from bodies lighter than the minimum fragment mass, which turn into seeds at the end of the first
@@ -214,6 +214,41 @@ def test_body_inside_the_rigid_roche_limit_becomes_ring(tmp_path):
     np.testing.assert_allclose(_lz_change(sim), 0, atol=1e-14)
 
 
+def _l_change(sim) -> np.ndarray:
+    """
+    The size of the change in the angular momentum vector, less the changes in the ledger, relative to its initial
+    size.
+    """
+    c, ledger = sim.conservation, sim.ledger
+    frame_index = {int(f): i for i, f in enumerate(np.asarray(c.frame_id))}
+    rows = np.array([frame_index.get(int(f), -1) for f in np.asarray(ledger.frame_id)])
+    lvec = np.stack([np.asarray(getattr(c.L_orbit, k)) + np.asarray(getattr(c.L_rot, k)) for k in "xyz"], axis=-1)
+    booked = np.zeros_like(lvec)
+    for j, k in enumerate("xyz"):
+        np.add.at(booked[:, j], rows[rows >= 0], np.asarray(getattr(ledger.L, k))[rows >= 0])
+    dl = (lvec - booked) - (lvec[0] - booked[0])
+    return np.linalg.norm(dl, axis=-1) / np.linalg.norm(lvec[0])
+
+
+def test_inclined_bodies_hand_their_tilt_to_the_ledger(tmp_path):
+    """
+    Seeds and ring material move in Mars's equatorial plane, so the x and y angular momentum of an inclined body that
+    turns into a seed or into ring material, which they cannot hold, is booked to the conversions' ledger entry, and
+    the angular momentum vector less the ledger is kept.
+    """
+    sim = _mars_ring_sim(tmp_path, tstop=20 * DT)
+    _add_moon(sim, "Light", 9.0, 0.3 * MFRAG, inc=5.0)
+    _add_moon(sim, "Doomed", 1.7, 1e-7, inc=3.0)
+    _run(sim)
+
+    assert set(_final_bodies(sim)) == {"Mars"}
+    conversions = sim.ledger[sim.ledger.name == "ringmoons_conversions"]
+    assert np.hypot(np.asarray(conversions.L.x)[-1], np.asarray(conversions.L.y)[-1]) > 0.0
+    np.testing.assert_allclose(_energy_budget(sim), 0, atol=1e-14)
+    np.testing.assert_allclose(_lz_change(sim), 0, atol=1e-14)
+    np.testing.assert_allclose(_l_change(sim), 0, atol=1e-14)
+
+
 def _spawning_ring_sim(simdir: Path, tstop: float):
     """
     The Hesselbrock & Minton (2017) Mars ring, with a minimum fragment mass small enough that the seeds the ring spawns
@@ -292,8 +327,8 @@ def _patch_param_file(param_path: Path, updates: dict[str, str]) -> None:
 
 def test_ringmoons_symba_restart(tmp_path):
     """
-    A ringmoons-symba run restarted halfway ends where the run made in one go does, seeds, bodies made from seeds,
-    ring and ledger alike, and reopens as ringmoons-symba. Ringmoons keeps a body's density fixed as its mass changes,
+    A Ringmoons run with conversions restarted halfway ends where the run made in one go does, seeds, bodies made from
+    seeds, ring and ledger alike, and reopens with conversions. Ringmoons keeps a body's density fixed as its mass changes,
     so the output saves the densities: worked out again from the masses and radii they would differ in the last bit on
     some platforms, and the radii they give would drift apart from there.
     """
@@ -541,32 +576,41 @@ def test_ringmoons_needs_collisions(tmp_path, integrator, extra):
         sim.run(verbose=False)
 
 
-def test_ringmoons_flag_matches_alias(tmp_path):
+def test_old_ringmoons_files_still_open(tmp_path):
     """
-    SyMBA with the Ringmoons extension runs exactly as the ringmoons-symba integrator did, and a parameter file from
-    before the RINGMOONS keys existed still runs under the ringmoons-symba alias of the solver.
+    A parameter file from before the Ringmoons extension, which names the integrator ringmoons-symba and has no RINGMOONS
+    keys, is refused by the solver with a message saying what to write instead. Python reads it as SyMBA with the
+    Ringmoons extension and conversions, with a warning, and the file it writes then runs exactly as one made with the
+    extension does.
     """
     tstop = 20 * DT
     flag_dir = tmp_path / "flag"
     old_dir = tmp_path / "old"
     sim = _mars_ring_sim(flag_dir, tstop=tstop, sigma0=1.05e5 * 2 / 115.7181, nbins=64, tstep_out=tstop / 2)
     gm = sim.init_cond["Gmass"].values.ravel()[0]
-    sim.set_parameter(
-        minimum_fragment_gmass=1e-14 * gm,
-        gmtiny=1e-12 * gm,
-        seed=12345,
-        verbose=False,
-    )
+    sim.set_parameter(minimum_fragment_gmass=1e-14 * gm, gmtiny=1e-12 * gm, seed=12345, verbose=False)
     sim.save()
     shutil.copytree(flag_dir, old_dir)
     param = sw_io.read_yaml_param(old_dir / "param.yaml", {}, verbose=False)
     del param["RINGMOONS"], param["RINGMOONS_CONVERSIONS"]
+    param["INTEGRATOR"] = "RINGMOONS-SYMBA"
     sw_io.write_yaml_param(param, old_dir / "param.yaml")
+
+    proc = subprocess.run(["swiftest", "param.yaml", "quiet"], cwd=old_dir, capture_output=True, text=True)
+    assert proc.returncode != 0
+    assert "RINGMOONS-SYMBA was removed. Use symba with RINGMOONS = T" in " ".join(proc.stdout.split())
+
+    with pytest.warns(DeprecationWarning, match="integrator name 'RINGMOONS-SYMBA'"):
+        old = swiftest.Simulation(simdir=old_dir, read_param=True, verbose=False)
+    assert old.integrator == "symba"
+    assert list(old.extensions) == ["ringmoons"]
+    assert old.ringmoons.get_parameter("conversions") == {"RINGMOONS_CONVERSIONS": True}
+    old.write_param()
 
     with chdir(flag_dir):
         driver("symba", "param.yaml", "QUIET")
     with chdir(old_dir):
-        driver("ringmoons-symba", "param.yaml", "QUIET")
+        driver("symba", "param.yaml", "QUIET")
 
     flag = swiftest.Simulation(simdir=flag_dir, read_data=True, verbose=False)
     old = swiftest.Simulation(simdir=old_dir, read_data=True, verbose=False)
@@ -582,6 +626,28 @@ def test_ringmoons_flag_matches_alias(tmp_path):
     for col in ("id", "a", "mass"):
         np.testing.assert_array_equal(old_seeds[col].to_numpy(), flag_seeds[col].to_numpy())
     np.testing.assert_array_equal(np.asarray(old.ring["sigma"].isel(time=-1)), np.asarray(flag.ring["sigma"].isel(time=-1)))
+
+
+@pytest.mark.parametrize(
+    ("integrator", "given", "added"),
+    [
+        ("RINGMOONS", "", ["RINGMOONS T", "RINGMOONS_CONVERSIONS F"]),
+        ("ringmoons-symba", "", ["RINGMOONS T", "RINGMOONS_CONVERSIONS T"]),
+        ("RINGMOONS_SYMBA", "RINGMOONS_CONVERSIONS F\n", ["RINGMOONS T"]),
+    ],
+)
+def test_migrate_rewrites_old_ringmoons_integrators(integrator, given, added):
+    """The migration turns the removed integrator names into SYMBA with the Ringmoons keys the file does not set."""
+    from swiftest.migrate import _rewrite_param_file_text
+
+    text = f"T0 0.0\nINTEGRATOR   {integrator}  ! old name\n{given}DT 1.0"
+    out = _rewrite_param_file_text(
+        text, in_type="ARROW", out_type="ARROW", out_form="XVEL", ic_name="i", data_name="d", old_data_name=None, has_ring=True
+    )
+    lines = out.splitlines()
+    assert "INTEGRATOR   SYMBA  ! old name" in lines
+    assert lines[-len(added) :] == added
+    assert out.endswith("\n")
 
 
 def test_solver_refuses_a_ring_that_does_not_match_the_settings(tmp_path):

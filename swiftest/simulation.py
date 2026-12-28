@@ -6866,6 +6866,23 @@ class Simulation:
 
         # The explicit Python selection takes precedence, as on the command line.
         saved_integrator = self.param.pop("INTEGRATOR", None)
+        if saved_integrator and extensions.normalize_integrator_name(saved_integrator) in ("ringmoons", "ringmoons-symba"):
+            # Files written before the Ringmoons extension name the integrator ringmoons (SyMBA with a ring) or
+            # ringmoons-symba (and conversions between seeds and bodies). A setting the file gives itself wins, and
+            # self.param already holds this object's defaults, so the file is read again on its own to tell.
+            conversions = extensions.normalize_integrator_name(saved_integrator) == "ringmoons-symba"
+            _warn.warn(
+                f"The integrator name {saved_integrator!r} in {param_file} was removed: this file is read as "
+                f"integrator='symba' with the Ringmoons extension (conversions={conversions}). Saving the simulation "
+                "writes it that way.",
+                DeprecationWarning,
+            )
+            read = io.read_yaml_param if _is_yaml_name(param_file) else io.read_swiftest_param
+            given = read(param_file, {}, verbose=False)
+            for key, value in (("RINGMOONS", True), ("RINGMOONS_CONVERSIONS", conversions)):
+                if key not in given:
+                    self.param[key] = value
+            saved_integrator = "symba"
         if saved_integrator and not self._integrator_explicit:
             if "COMPOSITION" in self.param and extensions.normalize_integrator_name(saved_integrator) != "tu4":
                 raise ValueError("composition requires integrator='tu'")

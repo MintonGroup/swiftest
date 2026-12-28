@@ -796,12 +796,16 @@ def ring_mass(sim: Any) -> np.ndarray:
     Returns
     -------
     numpy.ndarray
-        :math:`\sum 2 \pi r \Delta r \, \sigma` over the bins, one value per frame of ``sim.ring``.
+        :math:`\sum \sigma \, \pi X^3 \Delta X / 4` over the bins, one value per frame of ``sim.ring``, with
+        :math:`X = 2 \sqrt{r}`: the bins are evenly spaced in :math:`X`, and this is their area exactly as the solver
+        counts it (:math:`2 \pi r \Delta r` to first order in the bin width), so the mass agrees with the solver's to
+        round-off.
     """
-    r = np.asarray(sim.ring["r"].values, dtype=np.float64)
+    x = 2 * np.sqrt(np.asarray(sim.ring["r"].values, dtype=np.float64))
     sigma = np.asarray(sim.ring["sigma"].values, dtype=np.float64)
-    r = np.broadcast_to(r, sigma.shape)
-    return np.sum(2 * np.pi * r * np.gradient(r, axis=-1) * sigma, axis=-1)
+    x = np.broadcast_to(x, sigma.shape)
+    dx = x[..., 1:2] - x[..., 0:1]
+    return np.sum(sigma * 0.25 * np.pi * x**3 * dx, axis=-1)
 
 
 def ring(

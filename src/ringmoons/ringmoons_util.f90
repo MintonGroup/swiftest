@@ -944,6 +944,7 @@ contains
       real(DP),     dimension(:), allocatable :: rand_e, rand_capom, rand_omega, rand_m
       integer(I4B)                            :: i, j, nconvert
       real(DP)                                :: E_before, vesc, vorb, Lz_before
+      real(DP),     dimension(NDIM)           :: L_before
       character(*), parameter                 :: SEEDFMT = '("Seed",I0.7)'
       character(NAMELEN)                      :: newname
 
@@ -968,6 +969,7 @@ contains
          call sys%get_energy_and_momentum(param)
          E_before = sys%te
          Lz_before = sys%L_total(3)
+         L_before(:) = sys%L_total(:)
 
          ! Build the new bodies from the seeds
          allocate(plnew, mold=pl)
@@ -1051,7 +1053,8 @@ contains
 
          if (param%lenergy) then
             call sys%get_energy_and_momentum(param)
-            call sys%book_ledger(self%ledger_id_conversions, dE=sys%te - E_before)
+            call sys%book_ledger(self%ledger_id_conversions, dE=sys%te - E_before, &
+                                 dL=[sys%L_total(1) - L_before(1), sys%L_total(2) - L_before(2), 0.0_DP])
          end if
       end associate
 
@@ -1069,8 +1072,9 @@ contains
       !! would be inside the central body, are left to SyMBA's own discard checks. A seed inside the rigid Roche limit is
       !! turned into ring material by seed%restructure in ringmoons_addon_after_orbits, right after this conversion. The
       !! change in the system energy is booked to the "ringmoons_conversions" ledger entry. The seeds' semimajor axes are
-      !! then adjusted at order m / M to keep the system's z angular momentum. The body's x and y angular momentum and its
-      !! spin are not carried over (problem 22).
+      !! then adjusted at order m / M to keep the system's z angular momentum. Seeds move in the ring plane and do not spin,
+      !! so the x and y angular momentum of the body's orbit and spin, which they cannot hold, is booked to the same
+      !! ledger entry (problem 22), as is the energy of its spin.
       !!
       !! A swarm, a body that stands for many smaller bodies such as a LIPAD tracer (see swiftest_addon_swarm_bodies), is
       !! light by design, so the mass threshold does not apply to it: it is handed to Ringmoons only once its osculating
@@ -1096,6 +1100,7 @@ contains
       real(DP),     dimension(NDIM)           :: vh
       real(DP)                                :: a, e, inc, capom, omega, capm, varpi, lam, f, cape, capf, hz, E_before
       real(DP)                                :: Lz_before, dLz, Lz_seed
+      real(DP),     dimension(NDIM)           :: L_before
       integer(I4B)                            :: i, j, k, k0, nconvert, ibin
       logical,      dimension(:), allocatable :: lswarm, ltoring
       real(DP),     dimension(:), allocatable :: radius_member
@@ -1146,6 +1151,7 @@ contains
          call sys%get_energy_and_momentum(param)
          E_before = sys%te
          Lz_before = sys%L_total(3)
+         L_before(:) = sys%L_total(:)
 
          ! Build the new seeds from the bodies. Each seed keeps the body's id and name, so its history in the output
          ! continues as a seed.
@@ -1203,7 +1209,8 @@ contains
 
          if (param%lenergy) then
             call sys%get_energy_and_momentum(param)
-            call sys%book_ledger(self%ledger_id_conversions, dE=sys%te - E_before)
+            call sys%book_ledger(self%ledger_id_conversions, dE=sys%te - E_before, &
+                                 dL=[sys%L_total(1) - L_before(1), sys%L_total(2) - L_before(2), 0.0_DP])
          end if
       end associate
 
@@ -1294,6 +1301,7 @@ contains
       real(DP),     dimension(NDIM)           :: vh, rt, vt, rrel, vrel, vhat, phat, qhat, zhat
       real(DP)                                :: a, e, inc, capom, omega, capm, varpi, lam, f, cape, capf, hz
       real(DP)                                :: impact_b, best, rel, E_before, Lz_before, rsum, sintheta, costheta
+      real(DP),     dimension(NDIM)           :: L_before
       integer(I4B)                            :: i, j, k, nimpact, i1, i2
       logical                                 :: lcollision
       class(swiftest_pl),         allocatable :: plnew
@@ -1357,6 +1365,7 @@ contains
          call sys%get_energy_and_momentum(param)
          E_before = sys%te
          Lz_before = sys%L_total(3)
+         L_before(:) = sys%L_total(:)
 
          ! Make a massive body of each seed, in contact with the body it meets
          allocate(plnew, mold=pl)
@@ -1453,7 +1462,8 @@ contains
          call ringmoons_util_restore_lz(nbody_system, param, Lz_before, idseed(:), plnew%mass(1:nimpact))
          if (param%lenergy) then
             call sys%get_energy_and_momentum(param)
-            call sys%book_ledger(self%ledger_id_conversions, dE=sys%te - E_before)
+            call sys%book_ledger(self%ledger_id_conversions, dE=sys%te - E_before, &
+                                 dL=[sys%L_total(1) - L_before(1), sys%L_total(2) - L_before(2), 0.0_DP])
          end if
 
          ! Resolve the impacts as collisions between massive bodies

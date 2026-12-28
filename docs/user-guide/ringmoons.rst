@@ -217,6 +217,11 @@ seeds and bodies are all at the same time.
   density and spin angular momentum.
 * **Bodies and the ring.** Bound, prograde bodies take up ring material and feel the ring's Lindblad torques, as seeds
   do. These change only the body's semimajor axis and mass. Its eccentricity, inclination and orbital angles are kept.
+* **Swarms.** A body that stands for many smaller bodies, such as a LIPAD tracer of many planetesimals, is light by
+  design, so the mass threshold does not apply to it. It is handed to Ringmoons once its semimajor axis is inside the
+  outer edge of the ring's grid, by the size of its members: where they are no larger than the ring particles, or
+  inside the rigid Roche limit, its mass becomes ring material; otherwise it becomes one seed with its total mass, as if
+  its members had gathered into one body. Outside the ring a swarm does not feel the ring as one body.
 
 Set ``gmtiny`` to ``minimum_fragment_gmass`` to make every SyMBA body interact fully with the others. A smaller
 ``gmtiny`` makes the lighter bodies semi-interacting, as in SyMBA.
@@ -230,6 +235,11 @@ barycenter, by a fraction of order :math:`m/M`. Whenever the two meet, the bodie
 along their direction of motion that keeps the system's :math:`L_z`. The two meet when seeds and bodies convert, when a
 seed merges into a body, and when the ring moves a body.
 
+The ring and seeds lie in the central body's equatorial plane, so they hold no :math:`x` or :math:`y` angular momentum.
+What an inclined body gives up of it, when it becomes a seed or ring material or when the ring moves it in semimajor
+axis, is booked to the ledger entries below, with the energy, so the total angular momentum less the ledger also stays
+constant.
+
 The energy the ring and satellites change is booked to the energy ledger, so the total energy, less the ledger, stays
 constant:
 
@@ -239,8 +249,9 @@ constant:
     of seeds into bodies, and the transfer of energy by accretion and Lindblad torques also go here.
 
 ``ringmoons_conversions``
-    The energy changed when seeds and bodies turn into each other (only with ``conversions=True``). It comes mostly from the
-    eccentricity a new body is given.
+    The energy changed when seeds and bodies turn into each other (only with ``conversions=True``). It comes mostly
+    from the eccentricity a new body is given, and from the eccentricity, inclination and spin a body loses when it
+    becomes a seed.
 
 ``tides``
     The tidal heat, as in any other run with tides.
