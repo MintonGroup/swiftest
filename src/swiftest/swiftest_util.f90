@@ -780,31 +780,7 @@ contains
 
       self%lfirst = .true.
       self%nbody = 0
-      if (allocated(self%id)) deallocate(self%id)
-      if (allocated(self%info)) deallocate(self%info)
-      if (allocated(self%status)) deallocate(self%status)
-      if (allocated(self%lmask)) deallocate(self%lmask)
-      if (allocated(self%ldiscard)) deallocate(self%ldiscard)
-      if (allocated(self%lcollision)) deallocate(self%lcollision)
-      if (allocated(self%lencounter)) deallocate(self%lencounter)
-      if (allocated(self%mu)) deallocate(self%mu)
-      if (allocated(self%rh)) deallocate(self%rh)
-      if (allocated(self%vh)) deallocate(self%vh)
-      if (allocated(self%rb)) deallocate(self%rb)
-      if (allocated(self%vb)) deallocate(self%vb)
-      if (allocated(self%ah)) deallocate(self%ah)
-      if (allocated(self%aobl)) deallocate(self%aobl)
-      if (allocated(self%agr)) deallocate(self%agr)
-      if (allocated(self%ir3h)) deallocate(self%ir3h)
-      if (allocated(self%isperi)) deallocate(self%isperi)
-      if (allocated(self%peri)) deallocate(self%peri)
-      if (allocated(self%atp)) deallocate(self%atp)
-      if (allocated(self%a)) deallocate(self%a)
-      if (allocated(self%e)) deallocate(self%e)
-      if (allocated(self%inc)) deallocate(self%inc)
-      if (allocated(self%capom)) deallocate(self%capom)
-      if (allocated(self%omega)) deallocate(self%omega)
-      if (allocated(self%capm)) deallocate(self%capm)
+      include "swiftest_body_dealloc.inc"
 
       return
    end subroutine swiftest_util_dealloc_body
@@ -882,33 +858,7 @@ contains
       ! Internals
       integer(I4B) :: i
 
-      if (allocated(self%mass)) deallocate(self%mass)
-      if (allocated(self%Gmass)) deallocate(self%Gmass)
-      if (allocated(self%rhill)) deallocate(self%rhill)
-      if (allocated(self%renc)) deallocate(self%renc)
-      if (allocated(self%radius)) deallocate(self%radius)
-      if (allocated(self%density)) deallocate(self%density)
-      if (allocated(self%albedo)) deallocate(self%albedo)
-      if (allocated(self%emissivity)) deallocate(self%emissivity)
-      if (allocated(self%rot_k)) deallocate(self%rot_k)
-      if (allocated(self%gamma)) deallocate(self%gamma)
-      if (allocated(self%heat_capacity)) deallocate(self%heat_capacity)
-      if (allocated(self%luminosity)) deallocate(self%luminosity)
-      if (allocated(self%rbeg)) deallocate(self%rbeg)
-      if (allocated(self%rend)) deallocate(self%rend)
-      if (allocated(self%vbeg)) deallocate(self%vbeg)
-      if (allocated(self%Ip)) deallocate(self%Ip)
-      if (allocated(self%rot)) deallocate(self%rot)
-      if (allocated(self%attitude)) deallocate(self%attitude)
-      if (allocated(self%thermal)) deallocate(self%thermal)
-      if (allocated(self%k2)) deallocate(self%k2)
-      if (allocated(self%Q)) deallocate(self%Q)
-      if (allocated(self%tlag)) deallocate(self%tlag)
-      if (allocated(self%k_plpl)) deallocate(self%k_plpl)
-      if (allocated(self%lmtiny)) deallocate(self%lmtiny)
-      if (allocated(self%nplenc)) deallocate(self%nplenc)
-      if (allocated(self%ntpenc)) deallocate(self%ntpenc)
-
+      include "swiftest_pl_dealloc.inc"
 
       if (allocated(self%kin)) then
          do i = 1, self%nbody
@@ -1046,18 +996,7 @@ contains
       ! Argument
       class(swiftest_tp),  intent(inout) :: self !! Swiftest test particle object
 
-      if (allocated(self%k_pltp)) deallocate(self%k_pltp)
-      if (allocated(self%nplenc)) deallocate(self%nplenc)
-      if (allocated(self%radius)) deallocate(self%radius)
-      if (allocated(self%density)) deallocate(self%density)
-      if (allocated(self%albedo)) deallocate(self%albedo)
-      if (allocated(self%emissivity)) deallocate(self%emissivity)
-      if (allocated(self%rot_k)) deallocate(self%rot_k)
-      if (allocated(self%gamma)) deallocate(self%gamma)
-      if (allocated(self%heat_capacity)) deallocate(self%heat_capacity)
-      if (allocated(self%rot)) deallocate(self%rot)
-      if (allocated(self%thermal)) deallocate(self%thermal)
-      if (allocated(self%tau_a)) deallocate(self%tau_a)
+      include "swiftest_tp_dealloc.inc"
 
       call swiftest_util_dealloc_body(self)
 
@@ -2872,28 +2811,7 @@ contains
       class(swiftest_body), intent(inout) :: self  !! Swiftest body object
       integer(I4B),         intent(in)    :: nnew  !! New size neded
 
-      call util_resize(self%info, nnew)
-      call util_resize(self%id, nnew)
-      call util_resize(self%status, nnew)
-      call util_resize(self%lcollision, nnew)
-      call util_resize(self%lencounter, nnew)
-      call util_resize(self%ldiscard, nnew)
-      call util_resize(self%lmask, nnew)
-      call util_resize(self%mu, nnew)
-      call util_resize(self%rh, nnew)
-      call util_resize(self%vh, nnew)
-      call util_resize(self%rb, nnew)
-      call util_resize(self%vb, nnew)
-      call util_resize(self%ah, nnew)
-      call util_resize(self%aobl, nnew)
-      call util_resize(self%agr, nnew)
-      call util_resize(self%ir3h, nnew)
-      call util_resize(self%a, nnew)
-      call util_resize(self%e, nnew)
-      call util_resize(self%inc, nnew)
-      call util_resize(self%capom, nnew)
-      call util_resize(self%omega, nnew)
-      call util_resize(self%capm, nnew)
+      include "swiftest_body_resize.inc"
       self%nbody = count(self%status(1:nnew) /= INACTIVE)
 
       return
@@ -2911,34 +2829,7 @@ contains
 
       call swiftest_util_resize_body(self, nnew)
 
-      call util_resize(self%mass, nnew)
-      call util_resize(self%Gmass, nnew)
-      call util_resize(self%rhill, nnew)
-      call util_resize(self%renc, nnew)
-      call util_resize(self%radius, nnew)
-      call util_resize(self%rbeg, nnew)
-      call util_resize(self%rend, nnew)
-      call util_resize(self%vbeg, nnew)
-      call util_resize(self%density, nnew)
-      call util_resize(self%albedo, nnew)
-      call util_resize(self%emissivity, nnew)
-      call util_resize(self%rot_k, nnew)
-      call util_resize(self%gamma, nnew)
-      call util_resize(self%heat_capacity, nnew)
-      call util_resize(self%luminosity, nnew)
-      call util_resize(self%Ip, nnew)
-      call util_resize(self%rot, nnew)
-      if (allocated(self%attitude)) call util_resize(self%attitude, nnew)
-      if (allocated(self%thermal)) call util_resize(self%thermal, nnew)
-      call util_resize(self%k2, nnew)
-      call util_resize(self%Q, nnew)
-      call util_resize(self%tlag, nnew)
-      call util_resize(self%kin, nnew)
-      call util_resize(self%lmtiny, nnew)
-      call util_resize(self%nplenc, nnew)
-      call util_resize(self%ntpenc, nnew)
-
-
+      include "swiftest_pl_resize.inc"
 
       if (allocated(self%k_plpl)) deallocate(self%k_plpl)
 
@@ -2957,21 +2848,9 @@ contains
 
       call swiftest_util_resize_body(self, nnew)
 
-      call util_resize(self%nplenc, nnew)
-      call util_resize(self%isperi, nnew)
-      call util_resize(self%peri, nnew)
-      call util_resize(self%atp, nnew)
-      ! The physical properties exist only when param%ltp_physical is set; util_resize would allocate them otherwise
-      if (allocated(self%radius)) call util_resize(self%radius, nnew)
-      if (allocated(self%density)) call util_resize(self%density, nnew)
-      if (allocated(self%albedo)) call util_resize(self%albedo, nnew)
-      if (allocated(self%emissivity)) call util_resize(self%emissivity, nnew)
-      if (allocated(self%rot_k)) call util_resize(self%rot_k, nnew)
-      if (allocated(self%gamma)) call util_resize(self%gamma, nnew)
-      if (allocated(self%heat_capacity)) call util_resize(self%heat_capacity, nnew)
-      if (allocated(self%rot)) call util_resize(self%rot, nnew)
-      if (allocated(self%thermal)) call util_resize(self%thermal, nnew)
-      if (allocated(self%tau_a)) call util_resize(self%tau_a, nnew)
+      ! The physical properties exist only when param%ltp_physical is set, so the generated list resizes them only when
+      ! they are allocated (util_resize would allocate them otherwise)
+      include "swiftest_tp_resize.inc"
 
       return
    end subroutine swiftest_util_resize_tp
@@ -4548,31 +4427,7 @@ contains
                                                                 !!  (should contain all 1:n index values in the desired order)
 
       associate(n => self%nbody)
-         call util_sort_rearrange(self%id,       ind, n)
-         call util_sort_rearrange(self%lmask,    ind, n)
-         call util_sort_rearrange(self%info,     ind, n)
-         call util_sort_rearrange(self%status,   ind, n)
-         call util_sort_rearrange(self%ldiscard, ind, n)
-         call util_sort_rearrange(self%lcollision, ind, n)
-         call util_sort_rearrange(self%lencounter, ind, n)
-         call util_sort_rearrange(self%rh,       ind, n)
-         call util_sort_rearrange(self%vh,       ind, n)
-         call util_sort_rearrange(self%rb,       ind, n)
-         call util_sort_rearrange(self%vb,       ind, n)
-         call util_sort_rearrange(self%ah,       ind, n)
-         call util_sort_rearrange(self%aobl,     ind, n)
-         call util_sort_rearrange(self%agr,      ind, n)
-         call util_sort_rearrange(self%ir3h,     ind, n)
-         call util_sort_rearrange(self%isperi,   ind, n)
-         call util_sort_rearrange(self%peri,     ind, n)
-         call util_sort_rearrange(self%atp,      ind, n)
-         call util_sort_rearrange(self%mu,       ind, n)
-         call util_sort_rearrange(self%a,        ind, n)
-         call util_sort_rearrange(self%e,        ind, n)
-         call util_sort_rearrange(self%inc,      ind, n)
-         call util_sort_rearrange(self%capom,    ind, n)
-         call util_sort_rearrange(self%omega,    ind, n)
-         call util_sort_rearrange(self%capm,     ind, n)
+         include "swiftest_body_rearrange.inc"
       end associate
 
       return
@@ -4639,36 +4494,12 @@ contains
       integer(I4B),       dimension(:), intent(in)    :: ind  !! Index array used to restructure the body
                                                               !!  (should contain all 1:n index values in the desired order)
 
-      associate(pl => self, npl => self%nbody)
-         call util_sort_rearrange(pl%mass,    ind, npl)
-         call util_sort_rearrange(pl%Gmass,   ind, npl)
-         call util_sort_rearrange(pl%rhill,   ind, npl)
-         call util_sort_rearrange(pl%renc,    ind, npl)
-         call util_sort_rearrange(pl%radius,  ind, npl)
-         call util_sort_rearrange(pl%density, ind, npl)
-         call util_sort_rearrange(pl%albedo,     ind, npl)
-         call util_sort_rearrange(pl%emissivity, ind, npl)
-         call util_sort_rearrange(pl%rot_k,      ind, npl)
-         call util_sort_rearrange(pl%gamma,      ind, npl)
-         call util_sort_rearrange(pl%heat_capacity,      ind, npl)
-         call util_sort_rearrange(pl%luminosity, ind, npl)
-         call util_sort_rearrange(pl%rbeg,    ind, npl)
-         call util_sort_rearrange(pl%vbeg,    ind, npl)
-         call util_sort_rearrange(pl%Ip,      ind, npl)
-         call util_sort_rearrange(pl%rot,     ind, npl)
-         call util_sort_rearrange(pl%attitude,       ind, npl)
-         call util_sort_rearrange(pl%thermal, ind, npl)
-         call util_sort_rearrange(pl%k2,      ind, npl)
-         call util_sort_rearrange(pl%Q,       ind, npl)
-         call util_sort_rearrange(pl%tlag,    ind, npl)
-         call util_sort_rearrange(pl%kin,     ind, npl)
-         call util_sort_rearrange(pl%lmtiny,  ind, npl)
-         call util_sort_rearrange(pl%nplenc,  ind, npl)
-         call util_sort_rearrange(pl%ntpenc,  ind, npl)
+      associate(n => self%nbody)
+         include "swiftest_pl_rearrange.inc"
 
-         if (allocated(pl%k_plpl)) deallocate(pl%k_plpl)
+         if (allocated(self%k_plpl)) deallocate(self%k_plpl)
 
-         call swiftest_util_sort_rearrange_body(pl, ind)
+         call swiftest_util_sort_rearrange_body(self, ind)
       end associate
 
       return
@@ -4686,22 +4517,12 @@ contains
       integer(I4B),         dimension(:), intent(in)    :: ind  !! Index array used to restructure the body
                                                                 !!  (should contain all 1:n index values in the desired order)
 
-      associate(tp => self, ntp => self%nbody)
-         call util_sort_rearrange(tp%nplenc,  ind, ntp)
-         call util_sort_rearrange(tp%radius, ind, ntp)
-         call util_sort_rearrange(tp%density, ind, ntp)
-         call util_sort_rearrange(tp%albedo, ind, ntp)
-         call util_sort_rearrange(tp%emissivity, ind, ntp)
-         call util_sort_rearrange(tp%rot_k, ind, ntp)
-         call util_sort_rearrange(tp%gamma, ind, ntp)
-         call util_sort_rearrange(tp%heat_capacity, ind, ntp)
-         call util_sort_rearrange(tp%rot, ind, ntp)
-         call util_sort_rearrange(tp%thermal, ind, ntp)
-         call util_sort_rearrange(tp%tau_a, ind, ntp)
+      associate(n => self%nbody)
+         include "swiftest_tp_rearrange.inc"
 
-         if (allocated(tp%k_pltp)) deallocate(tp%k_pltp)
+         if (allocated(self%k_pltp)) deallocate(self%k_pltp)
 
-         call swiftest_util_sort_rearrange_body(tp, ind)
+         call swiftest_util_sort_rearrange_body(self, ind)
       end associate
 
       return

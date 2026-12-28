@@ -65,7 +65,8 @@ clean:
 
 .PHONY: fortran-doc
 fortran-doc:
-	ford fortran_docs.md
+	python3 ../buildscripts/fypp/generate_body_fields.py $(BUILDDIR)/ford_generated
+	ford -I $(BUILDDIR)/ford_generated fortran_docs.md
 
 .PHONY: html
 html:

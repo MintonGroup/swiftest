@@ -387,8 +387,9 @@ module swiftest
          !! Argument of pericenter
       real(DP),                      dimension(:),   allocatable :: capm
          !! Mean anomaly
-      ! Note to developers: If you add components to this class, be sure to update methods and subroutines that traverse the
-      ! component list, such as setup_body and util_spill
+      ! Note to developers: If you add components to this class, add them to the field table in swiftest_body_fields.fypp,
+      ! which generates their dealloc, resize and rearrange statements, and update the methods that still traverse the
+      ! component list by hand, such as setup_body and util_spill
    contains
       procedure(abstract_discard_body), deferred :: discard
       procedure(abstract_kick_body),    deferred :: kick
@@ -669,8 +670,9 @@ module swiftest
       integer(I4B),            dimension(:),   allocatable :: ntpenc
          !! number of encounters with test particles this time step
 
-      ! Note to developers: If you add components to this class, be sure to update methods and subroutines that traverse the
-      !    component list, such as setup_pl and util_spill_pl
+      ! Note to developers: If you add components to this class, add them to the field table in swiftest_body_fields.fypp,
+      ! which generates their dealloc, resize and rearrange statements, and update the methods that still traverse the
+      ! component list by hand, such as setup_pl and util_spill_pl
    contains
       ! Massive body-specific concrete methods
       ! These are concrete because they are the same implemenation for all integrators
@@ -772,8 +774,9 @@ module swiftest
          !! Migration timescale: the e-folding time of the semimajor axis under the drag -v / (2 tau_a), inward when
          !! positive and outward when negative; zero for none. Allocated only when param%ltp_migration is set
 
-      ! Note to developers: If you add components to this class, be sure to update methods and subroutines that traverse the
-      ! component list, such as swiftest_util_setup_tp and util_spill_tp
+      ! Note to developers: If you add components to this class, add them to the field table in swiftest_body_fields.fypp,
+      ! which generates their dealloc, resize and rearrange statements, and update the methods that still traverse the
+      ! component list by hand, such as swiftest_util_setup_tp and util_spill_tp
    contains
       ! Test particle-specific concrete methods
       ! These are concrete because they are the same implemenation for all integrators

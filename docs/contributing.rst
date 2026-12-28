@@ -103,6 +103,30 @@ documentation shows the entries under "Unreleased" at the top of :doc:`whats-new
 ``uvx towncrier build --version X.Y.Z`` moves them into ``docs/whats-new.rst`` and deletes the fragments.
 
 
+Adding a field to a body type
+=============================
+
+The per-field statements of the body types' utility methods are generated rather than written by hand. Their field
+table is ``src/swiftest/swiftest_body_fields.fypp``, which lists each component of ``swiftest_body``, ``swiftest_pl``
+and ``swiftest_tp`` with the operations it takes part in. At build time CMake runs
+``buildscripts/fypp/generate_body_fields.py``, which runs `fypp <https://fypp.readthedocs.io>`__ (a single file,
+vendored in ``buildscripts/fypp``) on the table and writes one file, ``swiftest_<type>_<op>.inc``, for each type and
+operation into the build directory. The methods in ``swiftest_util.f90`` include those files and keep everything that
+is not a plain per-field statement. The generated files are never committed, and are not to be edited.
+
+So far the table covers deallocation, resizing and reordering (``dealloc``, ``resize`` and ``sort_rearrange``). To add
+a field to a body type:
+
+1. Declare it in the type in ``swiftest_module.f90``.
+2. Add it to the type's list in the field table. A field that is allocated only for some runs takes
+   ``resize='alloc'``, so that resizing never allocates it; one that takes part in only some operations lists them in
+   ``ops``.
+3. Update the methods that still traverse the fields by hand, such as setup, append, fill and spill.
+
+The FORD build of the Fortran API documentation needs the generated files too: ``make fortran-doc`` in ``docs`` and
+the Read the Docs build both generate them first and pass their directory to FORD with ``-I``.
+
+
 Writing an extension
 ====================
 
