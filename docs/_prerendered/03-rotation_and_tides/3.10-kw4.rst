@@ -18,29 +18,25 @@
 .. _sphx_glr_auto_examples_03-rotation_and_tides_3.10-kw4.py:
 
 
-Sunlight and rubble-pile tides on Moshup and Squannit
-=====================================================
+Which fruit is Squannit?
+========================
 
-How much does the mutual orbit of (66391) 1999 KW4 expand as the binary
-passes perihelion? In example 3.9 we saw why the leading hemisphere
-matters. Here we turn on all the physics that Swiftest has for such a pair:
+The orbit of Squannit about Moshup, (66391) 1999 KW4, is slowly growing.
+`Scheirich et al. (2021) <https://doi.org/10.1016/j.icarus.2021.114321>`_
+timed the mutual events of the pair from 2000 to 2019 and found that its mean
+anomaly drifts by :math:`\Delta M_d = -0.65 \pm 0.16` degrees per year
+squared, or a semimajor axis that grows by **1.2 ± 0.3 cm per year**. Sunlight
+on the radar shape of Squannit should push it out much faster. They calculate
+8.5 cm per year, and suggest that the shape may not be good enough for this.
 
-- the exact gravity of both radar shapes,
-- free rotation of both bodies, with no synchronization imposed,
-- general relativity,
-- tides in two rubble piles, and
-- photon forces and torques summed over the triangles of both meshes, with
-  eclipses, shadows, thermal inertia, the light that facets exchange and the
-  light that each body sends to the other. No BYORP rate is prescribed.
+Here we measure the same :math:`\Delta M_d` in simulations with all the physics
+that Swiftest has for such a pair: the Sun and eight planets, general
+relativity, free rotation, tides in two rubble piles, and photon forces
+and torques on the triangles of both meshes, with shadows, eclipses, thermal
+inertia and the light that the surfaces send to each other. We then
+replace Squannit with three kinds of fruit.
 
-We compare with the roughly **7 cm per year** expansion predicted by
-`McMahon & Scheeres (2010) <https://doi.org/10.1016/j.icarus.2010.05.016>`_
-for radiation alone, and with the **1.2 ± 0.3 cm per year** that
-`Scheirich et al. (2021) <https://arxiv.org/abs/1912.06456>`_ measured
-from two decades of mutual events. At the end we replace Squannit with bumpy
-ellipsoids, to see how much of the difference its shape can explain.
-
-.. GENERATED FROM PYTHON SOURCE LINES 24-42
+.. GENERATED FROM PYTHON SOURCE LINES 20-39
 
 .. code-block:: Python
 
@@ -55,8 +51,9 @@ ellipsoids, to see how much of the difference its shape can explain.
     import matplotlib.pyplot as plt
     import numpy as np
     import requests
+    from astropy.time import Time
     from matplotlib.collections import PolyCollection
-    from scipy.constants import Julian_year, astronomical_unit, c
+    from scipy.constants import G, Julian_year, astronomical_unit, c, day, hour
     from scipy.spatial.transform import Rotation
 
     import swiftest
@@ -69,16 +66,44 @@ ellipsoids, to see how much of the difference its shape can explain.
 
 
 
-.. GENERATED FROM PYTHON SOURCE LINES 43-49
+.. GENERATED FROM PYTHON SOURCE LINES 40-47
 
-The radar shapes
-----------------
+The pair of Scheirich et al.
+----------------------------
 
-Download the `Ostro et al. radar models <https://doi.org/10.26033/xtkf-wz81>`_
-from NASA PDS. Work in meters, kilograms and seconds. Center both meshes
-assuming uniform density and retain the archived axes.
+These are the values of their Table 4: the mean separation and period of the
+mutual orbit, the ecliptic longitude and latitude of its pole, the longitude
+of Squannit at an epoch, and the spin period of Moshup. The albedo follows from
+their :math:`p_V` and :math:`G`. They give both bodies the density of Moshup.
 
-.. GENERATED FROM PYTHON SOURCE LINES 49-71
+.. GENERATED FROM PYTHON SOURCE LINES 47-56
+
+.. code-block:: Python
+
+
+    A, PERIOD = 2548.0, 17.45763 * hour
+    POLE = np.radians([329.6, -62.3])
+    L0, EPOCH, DRIFT = 40.0, 2455305.0, -0.65
+    SPIN = 360 / (2.7645 * hour)
+    DENSITY = 1970.0
+    ALBEDO = 0.162 * (0.290 + 0.684 * 0.24)
+    N = 2 * np.pi / PERIOD
+
+
+
+
+
+
+
+
+.. GENERATED FROM PYTHON SOURCE LINES 57-61
+
+Download the `radar shapes of Ostro et al. <https://doi.org/10.26033/xtkf-wz81>`_
+from NASA PDS. The depths of the mutual events need a Squannit that is 30% larger
+than its radar shape, so scale it as Scheirich et al. do. Turn both bodies to
+their principal axes.
+
+.. GENERATED FROM PYTHON SOURCE LINES 61-93
 
 .. code-block:: Python
 
@@ -90,64 +115,125 @@ assuming uniform density and retain the archived axes.
     raw = response.content
     if hashlib.sha256(raw).hexdigest() != SHA:
         raise ValueError("Unexpected PDS bundle")
-    models = []
+
+
+    def principal(mesh):
+        """Center a mesh and turn its principal axes to x, y and z, by the smallest angle."""
+        mesh = mesh.centered()
+        _, axes = mesh.principal_axes()
+        axes = axes * np.sign(np.diag(axes))
+        axes[:, 1] = np.cross(axes[:, 2], axes[:, 0])
+        return mesh.rotated(axes.T)
+
+
+    radar = {}
     with tempfile.TemporaryDirectory() as tmp, ZipFile(io.BytesIO(raw)) as bundle:
         for body in ["primary", "secondary"]:
             name = f"a66391_1999kw4_{body}.obj"
             path = Path(tmp) / name
             path.write_bytes(bundle.read(next(p for p in bundle.namelist() if p.endswith("/" + name))))
-            m = load_shape(path, unit="km", repair=False).to("m").centered()
-            m.check()
-            if m.nface != (9168 if body == "primary" else 2292):
-                raise ValueError(f"Unexpected face count for {body}")
-            models.append(m)
+            radar[body] = principal(load_shape(path, unit="km", repair=False).to("m"))
 
-    alpha, beta = models
-
+    moshup = radar["primary"]
+    squannit = radar["secondary"].scaled(1.3)
+    MASS = DENSITY * squannit.volume
+    print(f"Diameters of equal volume: {2 * moshup.radius:.0f} m and {2 * squannit.radius:.0f} m")
 
 
 
 
 
+.. rst-class:: sphx-glr-script-out
+
+ .. code-block:: none
+
+    Diameters of equal volume: 1317 m and 586 m
 
 
-.. GENERATED FROM PYTHON SOURCE LINES 72-75
 
-Show both meshes to scale. Squannit's archived +x points toward Moshup.
-This orientation matches the signs of the in-plane coefficients in
-Figure 10 of the paper. A half-turn swaps the leading and trailing sides.
 
-.. GENERATED FROM PYTHON SOURCE LINES 75-97
+.. GENERATED FROM PYTHON SOURCE LINES 94-107
+
+Three kinds of fruit
+--------------------
+
+A symmetric body feels no net push along its orbit, so the drift comes from
+the lumps of Squannit. Compare its radar shape with ellipsoids of the same volume
+and ratios of moments:
+
+- a **watermelon** is smooth,
+- a **durian** has many small bumps. Each vertex moves at random by up to 5%
+  of the shortest semiaxis, close to the case :math:`i = 4`, :math:`h = 0.1` of
+  `Ćuk et al. (2024) <https://arxiv.org/abs/2406.20064>`_, and
+- a **kiwano**, or horned melon, has 40 large horns in random places. Each is
+  20% of the shortest semiaxis high.
+
+.. GENERATED FROM PYTHON SOURCE LINES 107-164
 
 .. code-block:: Python
 
 
-    A, E = 2548.0, 0.0004
-    alpha_rot = Rotation.from_euler("x", 3, degrees=True)
-    view = Rotation.from_euler("x", -65, degrees=True)
-    fig, ax = plt.subplots(figsize=(10, 4), layout="constrained")
-    for shape, spin, offset, name in [
-        (alpha, alpha_rot, 0, "Moshup"),
-        (beta, Rotation.from_quat([0, 0, 1, 0]), A * (1 - E), "Squannit"),
-    ]:
-        triangles = view.apply(spin.apply(shape.vertices) + [offset, 0, 0])[shape.faces]
-        triangles = triangles[np.argsort(triangles[:, :, 2].mean(axis=1))]
-        normals = np.cross(triangles[:, 1] - triangles[:, 0], triangles[:, 2] - triangles[:, 0])
-        shade = normals @ [-0.5, 0.6, 0.6] / np.linalg.norm(normals, axis=1)
-        colors = plt.cm.bone(0.23 + 0.75 * np.maximum(0, shade))
-        ax.add_collection(PolyCollection(triangles[:, :, :2], facecolors=colors, edgecolors=colors, linewidths=0.3))
-        ax.text(offset, -740, f"{name}   ·   {shape.nface:,} facets", ha="center")
-    ax.plot([1000, 1500], [0, 0], lw=2, color="#126877")
-    ax.text(1250, 80, "500 m", ha="center")
-    ax.set(xlim=(-850, 3160), ylim=(-830, 730), aspect="equal")
-    ax.axis("off")
+    semiaxes, _ = squannit.ellipsoid()
+
+
+    def fruit(kind, seed=0):
+        mesh = ShapeModel.from_ellipsoid(*semiaxes, subdivisions=4, unit="m")
+        points, short = mesh.vertices, semiaxes[2]
+        up = points / np.linalg.norm(points, axis=1)[:, None]
+        if kind == "durian":
+            random = np.random.default_rng([2024, seed])
+            points = points + 0.05 * short * random.uniform(-1, 1, (len(points), 1)) * up
+        elif kind == "kiwano":
+            random = np.random.default_rng([2025, seed])
+            width, horns = 0.15 * short, []
+            while len(horns) < 40:
+                # Spread the horns evenly over the area, and keep them apart.
+                ray = random.normal(size=3)
+                ray /= np.linalg.norm(ray)
+                even = random.random() < np.linalg.norm(ray / semiaxes) * short
+                if even and all(np.linalg.norm(ray * semiaxes - h) > 3 * width for h in horns):
+                    horns.append(ray * semiaxes)
+            distance = np.linalg.norm(points[:, None] - np.array(horns), axis=2)
+            points = points + 0.2 * short * np.exp(-0.5 * (distance / width) ** 2).sum(axis=1)[:, None] * up
+        mesh = ShapeModel(points, mesh.faces, unit="m")
+        if kind != "watermelon":
+            mesh = principal(mesh)
+        return mesh.scaled((squannit.volume / mesh.volume) ** (1 / 3))
+
+
+    shapes = {"radar": squannit, "watermelon": fruit("watermelon")}
+    shapes |= {f"{kind} {k + 1}": fruit(kind, k) for kind in ("durian", "kiwano") for k in range(3)}
+
+
+    def draw(ax, mesh, view, light=(-0.55, 0.55, 0.65)):
+        """Shade the facets that face the viewer, the far ones first."""
+        corners = view.apply(mesh.vertices)[mesh.faces]
+        normals = np.cross(corners[:, 1] - corners[:, 0], corners[:, 2] - corners[:, 0])
+        normals /= np.linalg.norm(normals, axis=1)[:, None]
+        near = np.flatnonzero(normals[:, 2] > 0)
+        near = near[np.argsort(corners[near, :, 2].mean(axis=1))]
+        shade = np.maximum(0, normals[near] @ np.array(light) / np.linalg.norm(light))
+        colors = plt.cm.bone(0.12 + 0.83 * shade)
+        ax.add_collection(PolyCollection(corners[near, :, :2], facecolors=colors, edgecolors=colors, linewidths=0.2))
+        ax.set(aspect="equal")
+        ax.axis("off")
+
+
+    view = Rotation.from_euler("zx", [-35, -62], degrees=True)
+    fig, axes = plt.subplots(1, 4, figsize=(12, 3.4), layout="constrained")
+    titles = {"radar": "Radar shape × 1.3", "watermelon": "Watermelon", "durian 1": "Durian", "kiwano 1": "Kiwano"}
+    for ax, (name, title) in zip(axes, titles.items(), strict=True):
+        draw(ax, shapes[name], view)
+        ax.set(xlim=(-430, 430), ylim=(-400, 400), title=title)
+    axes[0].plot([-400, -200], [-370, -370], color="k", lw=2)
+    axes[0].text(-300, -350, "200 m", ha="center")
     plt.show()
 
 
 
 
 .. image-sg:: /auto_examples/03-rotation_and_tides/images/sphx_glr_3.10-kw4_001.png
-   :alt: 3.10 kw4
+   :alt: Radar shape × 1.3, Watermelon, Durian, Kiwano
    :srcset: /auto_examples/03-rotation_and_tides/images/sphx_glr_3.10-kw4_001.png
    :class: sphx-glr-single-img
 
@@ -155,81 +241,53 @@ Figure 10 of the paper. A half-turn swaps the leading and trailing sides.
 
 
 
-.. GENERATED FROM PYTHON SOURCE LINES 98-106
+.. GENERATED FROM PYTHON SOURCE LINES 165-185
 
-A nested solar orbit
---------------------
+The simulations
+---------------
 
-Use the masses, elements and radiation scale of Tables 1–3. Start at
-mutual periapse and heliocentric aphelion. These phases are choices for
-the experiment. We take one outer step per mutual period to resolve
-perihelion on this eccentric orbit. The Sun exerts differential gravity
-even in the dark runs. YEAR denotes the binary's heliocentric period.
+Follow the pair for two years from 25 May 2017, just over four of its orbits about the
+Sun. An outer simulation holds the Sun and the eight planets, from JPL Horizons.
+Put Squannit where the solution of Scheirich et al. has it on that date, with
+its long axis toward Moshup.
 
-.. GENERATED FROM PYTHON SOURCE LINES 106-122
+Moshup is oblate, so the period does not follow from the mass and distance
+alone. ``circular_orbit`` finds the total mass and the speed that give the
+period and mean separation of Table 4 to an isolated pair on a circular orbit.
 
-.. code-block:: Python
-
-
-    MA, MB = 2.353e12, 1.35e11
-    AS, ES = 0.642 * astronomical_unit, 0.6884
-    GM = 1.3271244e20
-    G1 = 1e17
-    INC, NODE = 168.07, -28.1487
-    YEAR = 2 * np.pi * np.sqrt(AS**3 / GM)
-    MU = 6.67430e-11 * (MA + MB)
-    N = np.sqrt(MU / A**3)
-    P = 2 * np.pi / N
-    Z = np.array([0.0, 0.0, 1.0])
-
-
-    orbits, steps, samples = 4, 128, 4
-    duration = orbits * YEAR
-
-
-
-
-
-
-
-
-.. GENERATED FROM PYTHON SOURCE LINES 123-140
-
-Every effect at once
---------------------
-
-With ``shape_gravity`` a body near the other feels the gravity of its uniform
-polyhedron. The two settings ``shape_gravity_inner`` and ``shape_gravity_outer``
-move the change to spherical harmonics outside the orbit. The rubble-pile
-preset from example 3.8 supplies the response of both bodies to tides.
-
-The heat that a surface stores delays its emission. Moshup's thermal inertia
-is not well known. We take 150 in SI units, the mean that `Rozitis et al.
+The meshes of both bodies catch and emit the light. For its gravity we give Moshup
+only its overall ellipsoidal figure, of degree two. With the gravity of its whole
+polyhedron the orbit and the spin of Moshup trade a little angular momentum. In our tests this
+changed the baseline below by -0.2 to -1.1 cm per year over two years, depending on where
+Squannit starts. Squannit has the gravity of its polyhedron. The thermal inertia of
+150 in SI units is the mean that `Rozitis et al.
 <https://www.asu.cas.cz/~didymos/contents/abstracts/pdf/abstracts_0014.pdf>`_
-found for seven binary near-Earth asteroids, with an assumed Bond albedo
-of 0.1 and emissivity of 0.9.
+found for seven binary near-Earth asteroids. The emissivity of 0.9 is assumed.
 
-``light`` picks one of three models. *Dark* has no sunlight, *simple* has
-shadows on surfaces that give off at once all that they absorb, and *full*
-adds the rest. General relativity and the Sun's gravity act in all of them.
-
-.. GENERATED FROM PYTHON SOURCE LINES 140-210
+.. GENERATED FROM PYTHON SOURCE LINES 185-291
 
 .. code-block:: Python
 
 
+    START, DAYS = 2457898.5, 752.0
+    STEPS, SAMPLES = 64, 4
+    PLANETS = ["Sun", "Mercury", "Venus", "Earth", "Mars", "Jupiter", "Saturn", "Uranus", "Neptune"]
 
-    def integrate(light, tides, secondary=beta, circular=False):
-        # The circular solar orbit has the same mean sunlight and lasts one revolution.
-        eccentricity, tstop = (0.0, YEAR) if circular else (ES, duration)
-        force = G1 / np.sqrt(1 - ES**2) if circular else G1
+    longitude, latitude = POLE
+    pole = np.array([np.cos(latitude) * np.cos(longitude), np.cos(latitude) * np.sin(longitude), np.sin(latitude)])
+    node = np.cross([0, 0, 1], pole)
+    node /= np.linalg.norm(node)
+    # From axes along the ascending node and the pole of the mutual orbit to the ecliptic
+    frame = Rotation.from_matrix(np.column_stack([node, np.cross(pole, node), pole]))
+    since = START - EPOCH
+    place = Rotation.from_euler("z", L0 + 360 * since * day / PERIOD + DRIFT * (since / 365.25) ** 2, degrees=True)
+
+
+    def integrate(shape, total, speed, *, light=False, tides=False, sun=True, days=DAYS):
         response = {"rheology": "rubble_pile"} if tides else {}
-        settings = {}
-        if light == "full":
-            response.update(gamma=150.0, albedo=0.1, emissivity=0.9)
-            settings = {"mesh_mutual_heating": True}
-        elif light == "simple":
-            settings = {"mesh_self_interaction": "SHADOW"}
+        if light:
+            response |= {"gamma": 150.0, "albedo": ALBEDO, "emissivity": 0.9}
+        tstop = days * day
         with tempfile.TemporaryDirectory() as root:
             sim = swiftest.Simulation(
                 simdir=root,
@@ -241,95 +299,181 @@ adds the rest. General relativity and the Sun's gravity act in all of them.
                 rotation=True,
                 shape_gravity_inner=10.0,
                 shape_gravity_outer=11.0,
-                mesh_radiation=light != "dark",
-                dt=tstop / round(tstop / P * steps),
+                mesh_radiation=light,
+                mesh_mutual_heating=light,
+                dt=tstop / round(tstop / PERIOD * STEPS),
                 tstop=tstop,
-                istep_out=steps // samples,
+                istep_out=STEPS // SAMPLES,
                 verbose=False,
-                **settings,
             )
             sim.add_body(
                 name="Moshup",
-                mass=MA,
-                shape=alpha,
-                shape_lmax=16,
-                shape_gravity=True,
-                rh=Z * 0,
-                vh=Z * 0,
-                rot=alpha_rot.apply(Z) * 360 / (2.7645 * 3600),
-                attitude=np.roll(alpha_rot.as_quat(), 1),
+                mass=total - MASS,
+                shape=moshup,
+                shape_lmax=2,
+                rh=np.zeros(3),
+                vh=np.zeros(3),
+                rot=SPIN * pole,
+                attitude=np.roll(frame.as_quat(), 1),
                 **response,
             )
+            facing = frame * place * Rotation.from_euler("z", 180, degrees=True)
             sim.add_body(
                 name="Squannit",
-                mass=MB,
-                shape=secondary,
+                mass=MASS,
+                shape=shape,
                 shape_lmax=12,
                 shape_gravity=True,
-                rh=[A * (1 - E), 0, 0],
-                vh=[0, N * A * np.sqrt((1 + E) / (1 - E)), 0],
-                rot=Z * np.degrees(N),
-                attitude=[0, 0, 0, 1],
+                rh=(frame * place).apply([A, 0, 0]),
+                vh=(frame * place).apply([0, speed, 0]),
+                rot=np.degrees(N) * pole,
+                attitude=np.roll(facing.as_quat(), 1),
                 **response,
             )
-            # Start at heliocentric aphelion, with the Sun on the solar ascending node.
-            frame = Rotation.from_euler("ZX", [NODE, INC], degrees=True)
-            outer = sim.add_external_perturbers(
-                host_rh=frame.apply([-AS * (1 + eccentricity), 0.0, 0.0]),
-                host_vh=frame.apply([0.0, -np.sqrt(GM / AS * (1 - eccentricity) / (1 + eccentricity)), 0.0]),
-                step_multiplier=steps,
-                verbose=False,
-            )
-            outer.add_body(name="Sun", Gmass=GM, radius=6.957e8, luminosity=4 * np.pi * c * force, rh=Z * 0, vh=Z * 0)
+            if sun:
+                outer = sim.add_external_perturbers(
+                    PLANETS,
+                    host_name="1999 KW4",
+                    date=Time(START, format="jd", scale="tdb"),
+                    step_multiplier=STEPS // SAMPLES,
+                    verbose=False,
+                )
             sim.run()
-
-            moon = sim.to_xarray("data").sel(name="Squannit")
-            return moon.time.values.copy(), moon.a.values.copy(), moon.rh.values.copy()
-
-
-
-
-
-
+            data = sim.to_xarray("data")
+            moon = data.sel(name="Squannit")
+            run = {"t": moon.time.values, "x": moon.rh.values, "v": moon.vh.values, "spin": data.sel(name="Moshup").rot.values}
+            if sun:
+                orbit = outer.to_xarray("data").sel(name="1999 KW4")
+                run["sun"] = -np.column_stack([np.interp(run["t"], orbit.time, orbit.rh[:, k]) for k in range(3)])
+            return {key: np.array(value) for key, value in run.items()}
 
 
+    def turning(x):
+        """Angle that Squannit has turned about Moshup since the start."""
+        turn = np.arctan2(np.linalg.norm(np.cross(x[:-1], x[1:]), axis=1), (x[:-1] * x[1:]).sum(axis=1))
+        return np.concatenate([[0], np.cumsum(turn)])
 
-.. GENERATED FROM PYTHON SOURCE LINES 211-218
 
-Matched experiments
--------------------
+    def circular_orbit(shape):
+        """Total mass and speed for the period and mean separation of Table 4, by Newton's method."""
 
-The integrations take tens of minutes in all, and each one with the full
-light model needs 12 GB of temporary disk space for the temperatures under
-all the facets. Set ``SWIFTEST_KW4_RUNS`` to a directory to keep the
-trajectories there and use them again. The last section adds ten shorter runs.
+        def miss(guess):
+            run = integrate(shape, *guess, sun=False, days=20)
+            whole = run["t"] <= 27 * PERIOD
+            rate = np.polyfit(run["t"], turning(run["x"]), 1)[0]
+            return np.array([N / rate - 1, np.linalg.norm(run["x"][whole], axis=1).mean() / A - 1])
 
-.. GENERATED FROM PYTHON SOURCE LINES 218-241
+        guess = np.array([N**2 * A**3 / G, N * A])
+        for _ in range(6):
+            error = miss(guess)
+            if abs(error).max() < 1e-6:
+                return guess
+            steps = guess * [1e-3, 1e-4]
+            slope = np.column_stack([(miss(guess + step) - error) / step.sum() for step in np.diag(steps)])
+            guess = guess - np.linalg.solve(slope, error)
+        raise RuntimeError("No circular orbit")
+
+
+
+
+
+
+
+
+
+.. GENERATED FROM PYTHON SOURCE LINES 292-310
+
+Measure the drift of the mean anomaly
+-------------------------------------
+
+Scheirich et al. fit the times of the mutual events with
+
+.. math:: M(t) = M(t_0) + n (t - t_0) + \Delta M_d (t - t_0)^2,
+   \qquad \Delta M_d = \dot n / 2.
+
+We know the exact positions at every output, so fit the same equation to the
+angle that Squannit has turned instead. Over two years three small effects of
+gravity would hide a slow drift. We know their form exactly, so fit their sizes too:
+
+- the Sun's tide, which goes as the inverse cube of its distance :math:`R`,
+- the part of it that depends on the height of the Sun above the orbit, and
+- the tilt of the orbit from Moshup's equator, which the Sun keeps changing.
+
+Each changes the mean motion, so its integral over time enters the angle. Average
+over each orbit first. Then :math:`\dot a = -4 a \, \Delta M_d / 3 n`.
+
+.. GENERATED FROM PYTHON SOURCE LINES 310-349
 
 .. code-block:: Python
 
 
 
-    def trajectory(light, tides, name="", **kwargs):
+    def unit(vectors):
+        return vectors / np.linalg.norm(vectors, axis=1)[:, None]
+
+
+    def anomaly(run):
+        """Years from the middle of the run, turned angle less n t in degrees, and the terms of its fit."""
+        years = run["t"] / Julian_year
+        up, sunward = unit(np.cross(run["x"], run["v"])), unit(run["sun"])
+        tide = (0.642 * astronomical_unit / np.linalg.norm(run["sun"], axis=1)) ** 3
+        height = (sunward * up).sum(axis=1)
+        tilt = np.linalg.norm(np.cross(up, unit(run["spin"])), axis=1)
+
+        def smooth(values):
+            weights = np.convolve(np.ones(SAMPLES) / SAMPLES, [0.5, 0.5])
+            return np.convolve(values, weights, "valid")
+
+        def integral(rate):
+            return np.concatenate([[0], np.cumsum((rate[1:] + rate[:-1]) / 2 * np.diff(years))])
+
+        when = smooth(years - years[-1] / 2)
+        terms = [np.ones_like(when), when, when**2] + [smooth(integral(q)) for q in (tide, tide * height**2, tilt**2)]
+        return when, smooth(np.degrees(turning(run["x"]) - N * run["t"])), np.column_stack(terms)
+
+
+    def growth(drift):
+        """Growth of the semimajor axis in cm/yr for a drift of the mean anomaly in deg/yr²."""
+        return -4 / 3 * 100 * A * drift / np.degrees(N * Julian_year)
+
+
+    def mean_anomaly_drift(run):
+        """The drift in deg/yr², and the turned angle without the other fitted terms."""
+        when, angle, terms = anomaly(run)
+        size = np.linalg.norm(terms, axis=0)
+        fit = np.linalg.lstsq(terms / size, angle, rcond=None)[0] / size
+        return fit[2], when, angle - np.delete(terms, 2, axis=1) @ np.delete(fit, 2)
+
+
+
+
+
+
+
+
+
+.. GENERATED FROM PYTHON SOURCE LINES 350-353
+
+Set ``SWIFTEST_KW4_RUNS`` to a directory to keep the runs there and use them
+again. The runs with light take some minutes each, and need about 6 GB
+of temporary disk space for the temperatures under all the facets.
+
+.. GENERATED FROM PYTHON SOURCE LINES 353-367
+
+.. code-block:: Python
+
+
+
+    def simulate(name, light, tides):
         cache = os.getenv("SWIFTEST_KW4_RUNS")
-        if not cache:
-            return integrate(light, tides, **kwargs)
-        path = Path(cache) / f"{light}_{'tide' if tides else 'rigid'}{name}.npz"
-        if not path.exists():
-            time, values, position = integrate(light, tides, **kwargs)
-            np.savez(path, t=time, a=values, r=position)
-        with np.load(path) as run:
-            return run["t"], run["a"], run["r"]
-
-
-    axis = {}
-    for case in [("dark", False), ("dark", True), ("simple", True), ("full", False), ("full", True)]:
-        time, values, _ = trajectory(*case)
-        if not axis:
-            t = time
-        if not np.array_equal(time, t) or not np.isclose(time[-1], duration) or not np.isfinite(values).all():
-            raise ValueError("Expected complete trajectories on the same grid")
-        axis[case] = values
+        path = Path(cache or ".") / f"{name.replace(' ', '')}{'_light' * light}{'_tides' * tides}.npz"
+        if cache and path.exists():
+            with np.load(path) as run:
+                return dict(run)
+        run = integrate(shapes[name], *circular_orbit(shapes[name]), light=light, tides=tides)
+        if cache:
+            np.savez(path, **run)
+        return run
 
 
 
@@ -338,64 +482,118 @@ trajectories there and use them again. The last section adds ten shorter runs.
 
 
 
-.. GENERATED FROM PYTHON SOURCE LINES 242-250
 
-Separate the two contributions
-------------------------------
+.. GENERATED FROM PYTHON SOURCE LINES 368-374
 
-Subtract the matching dark orbit before averaging. The osculating
-semimajor axis oscillates by meters while the drift is only centimeters.
-The time integral of inverse-square flux is proportional to unwrapped
-heliocentric true anomaly. Fit radiation against this measure of exposure
-and tides against elapsed time. Each fit includes an intercept.
+The baseline: gravity alone
+---------------------------
 
-.. GENERATED FROM PYTHON SOURCE LINES 250-295
+Without light or tides nothing should change the orbit for good. This run
+tests the setup and the measurement together. Then turn on the other
+effects, one at a time and all together.
+
+.. GENERATED FROM PYTHON SOURCE LINES 374-387
 
 .. code-block:: Python
 
 
-    mean = 2 * np.pi * t / YEAR - np.pi
-    ecc = mean.copy()
-    for _ in range(10):
-        ecc -= (ecc - ES * np.sin(ecc) - mean) / (1 - ES * np.cos(ecc))
-    true = np.unwrap(np.arctan2(np.sqrt(1 - ES**2) * np.sin(ecc), np.cos(ecc) - ES))
-    exposure = (true - true[0]) / (2 * np.pi) * YEAR / Julian_year
-    years = t / Julian_year
-    groups = np.array_split(np.arange(len(t)), min(len(t), 24 * orbits))
+    labels = {
+        (False, False): "Gravity alone",
+        (False, True): "Tides",
+        (True, False): "Sunlight",
+        (True, True): "Sunlight and tides",
+    }
+    print("Radar shape          deg/yr²   cm/yr")
+    measured = {}
+    for (light, tides), label in labels.items():
+        measured[label] = mean_anomaly_drift(simulate("radar", light, tides))
+        print(f"{label:<20} {measured[label][0]:+7.3f} {growth(measured[label][0]):+7.2f}")
 
 
-    def average(values):
-        return [values[group].mean() for group in groups]
 
 
-    def rate(x, y):
-        return np.polyfit(x, y, 1)[0]
+
+.. rst-class:: sphx-glr-script-out
+
+ .. code-block:: none
+
+    Radar shape          deg/yr²   cm/yr
+    Gravity alone         +0.000   -0.00
+    Tides                 -0.728   +1.37
+    Sunlight              -4.386   +8.24
+    Sunlight and tides    -5.072   +9.53
 
 
-    tidal = 100 * (axis["dark", True] - axis["dark", False])
-    print(f"Tides alone                 {rate(years, tidal):+.2f} cm/yr")
-    recoil = {}
-    for light, tides, label in [
-        ("simple", True, "Simple light, with tides"),
-        ("full", False, "Full light, rigid bodies"),
-        ("full", True, "Full light, with tides"),
-    ]:
-        recoil[light, tides] = 100 * (axis[light, tides] - axis["dark", tides])
-        print(f"{label:<27} {rate(exposure, recoil[light, tides]):+.2f} cm/yr")
-    total = rate(years, tidal) + rate(exposure, recoil["full", True])
-    print(f"Full light and tides        {total:+.2f} cm/yr")
 
+
+.. GENERATED FROM PYTHON SOURCE LINES 388-394
+
+Gravity alone gives no drift, so any drift in the other runs is from tides or light.
+The tides of two rubble piles alone would widen the orbit at about the observed rate.
+Sunlight on the radar shape adds 8 cm per year, close to the 8.5 cm per year that
+Scheirich et al. calculate for it, and the sum is far too fast.
+
+Now give every kind of fruit the same light and tides.
+
+.. GENERATED FROM PYTHON SOURCE LINES 394-401
+
+.. code-block:: Python
+
+
+    print("All physics          deg/yr²   cm/yr")
+    for name in list(shapes)[1:]:
+        measured[name] = mean_anomaly_drift(simulate(name, True, True))
+        print(f"{name:<20} {measured[name][0]:+7.3f} {growth(measured[name][0]):+7.2f}")
+    print(f"{'observed':<20} {DRIFT:+7.3f} {growth(DRIFT):+7.2f}")
+
+
+
+
+
+.. rst-class:: sphx-glr-script-out
+
+ .. code-block:: none
+
+    All physics          deg/yr²   cm/yr
+    watermelon            -0.768   +1.44
+    durian 1              -0.907   +1.70
+    durian 2              -1.957   +3.68
+    durian 3              -1.203   +2.26
+    kiwano 1              -2.087   +3.92
+    kiwano 2              -2.832   +5.32
+    kiwano 3              -0.199   +0.37
+    observed              -0.650   +1.22
+
+
+
+
+.. GENERATED FROM PYTHON SOURCE LINES 402-405
+
+Plot the drift of the mean anomaly, as in Figure 6 of the paper, with the steady
+motion and the three effects of gravity taken away. Downward curves are growing orbits.
+They bend at each perihelion, where the sunlight is strongest.
+
+.. GENERATED FROM PYTHON SOURCE LINES 405-424
+
+.. code-block:: Python
+
+
+    curves = [
+        ("Gravity alone", "Radar shape, gravity alone", "0.35", "-"),
+        ("Sunlight and tides", "Radar shape", "#b3421b", "-"),
+        ("watermelon", "Watermelon", "#3f7f3a", "-"),
+        ("durian 1", "Durians", "#a88a12", "-"),
+        ("kiwano 1", "Kiwanos", "#d9721e", "--"),
+    ]
     fig, ax = plt.subplots(figsize=(9, 5.5), layout="constrained")
-    ax.plot(average(years), average(tidal + recoil["full", True]), lw=2, color="#086978", label="All physics")
-    ax.plot(average(years), average(recoil["full", True]), color="#d1702a", label="Full light alone")
-    ax.plot(average(years), average(recoil["simple", True]), ":", lw=2.5, color="#5b2a0c", label="Simple light alone")
-    ax.plot(average(years), average(tidal), color="#7a4a9e", label="Tides alone")
-    ax.plot(years, 7 * exposure, "--", color="0.35", label="McMahon & Scheeres (2010), light alone, at matched exposure")
-    ax.fill_between(years, 0.9 * years, 1.5 * years, color="0.75", label="Observed, Scheirich et al. (2021)")
-    for passage in range(orbits):
-        ax.axvline((passage + 0.5) * YEAR / Julian_year, color="0.75", ls=":", zorder=0)
-    ax.set(xlabel="Julian years from aphelion", ylabel="Change of the semimajor axis (cm)", xlim=(0, years[-1]))
-    ax.legend(frameon=False, loc="upper left")
+    span = np.linspace(-1.03, 1.03, 100)
+    ax.fill_between(span, -0.81 * span**2, -0.49 * span**2, color="0.8", label="Observed, Scheirich et al. (2021)")
+    for key, label, color, style in curves:
+        for name in [key] if key[-1] != "1" else [f"{key[:-1]}{k}" for k in (1, 2, 3)]:
+            _, when, drift = measured[name]
+            ax.plot(when, drift, style, color=color, lw=2, label=label if name == key else None)
+    ax.set(xlabel="Years from the middle of the run", ylabel="Drift of the mean anomaly (deg)", xlim=(-1.03, 1.03))
+    ax.legend(frameon=False)
     plt.show()
 
 
@@ -407,213 +605,55 @@ and tides against elapsed time. Each fit includes an intercept.
    :class: sphx-glr-single-img
 
 
-.. rst-class:: sphx-glr-script-out
-
- .. code-block:: none
-
-    Tides alone                 +0.85 cm/yr
-    Simple light, with tides    +6.99 cm/yr
-    Full light, rigid bodies    +6.86 cm/yr
-    Full light, with tides      +6.88 cm/yr
-    Full light and tides        +7.72 cm/yr
 
 
 
+.. GENERATED FROM PYTHON SOURCE LINES 425-433
 
-.. GENERATED FROM PYTHON SOURCE LINES 296-307
+A field of fruit
+----------------
 
-The dotted lines mark perihelia. The dashed curve distributes
-the paper's mean rate according to solar exposure.
+Bumps are random, so a few fruit say little about their kind. Estimate the
+drift of many without a simulation: average the push of the light along the orbit
+over a turn of Squannit, with the Sun in the plane of the orbit. The facets shade and
+heat one another, and emit at once what they absorb. The leading side is -y, as +x
+points toward Moshup.
 
-Sunlight alone expands the orbit by 6.9 cm/yr, close to the secular
-estimate. Thermal inertia and the exchange of light change that by about
-0.1 cm/yr here, probably because these shapes have few deep hollows. Tides
-add 0.85 cm/yr, for a sum of +7.7 cm/yr.
-
-That is about six times the observed expansion, so the physics that the
-secular theory leaves out does not explain why the real binary drifts so
-slowly.
-
-.. GENERATED FROM PYTHON SOURCE LINES 309-329
-
-How well is the rate measured?
-------------------------------
-
-We look for a drift of centimeters in an axis that the Sun's gravity makes
-swing by meters. Subtracting the dark run removes these swings only while
-both runs keep the same mutual phase. Sunlight changes the period, so the
-lit Squannit gets slightly ahead or behind. The Sun's pull, strongest at
-perihelion, then probably acts a little differently on the two orbits. What
-is left looks like a drift.
-
-A test shows how much. Sunlight should hardly move the orbit of a smooth
-ellipsoid, yet with one in place of Squannit the same fit gives -2.2 cm/yr.
-**Take the rates of sunlight above as uncertain by about 2 cm/yr.** The four
-revolutions taken one at a time scatter more, with +12.4, +4.4, +4.4 and
-+10.9 cm/yr for the full light model with tides.
-
-Over the first revolution halving the time step changes the rate by less
-than 1%, and thermal inertias from 0 to 480 give +12.1 to +12.6 cm/yr. The
-starting phases are choices for the experiment. A prediction for the
-observed binary would require fitting the initial state and attitude.
-
-.. GENERATED FROM PYTHON SOURCE LINES 331-341
-
-A more ellipsoidal Squannit
----------------------------
-
-A symmetric body feels no BYORP, so the drift comes from the lumps of the
-shape. Scheirich et al. suggest that the radar shape may not be good enough
-to predict it. `Ćuk et al. (2024) <https://arxiv.org/abs/2406.20064>`_ study
-ellipsoids with random bumps. Give the ellipsoid of the same volume and
-ratios of moments as the radar shape 5,120 facets, and move each vertex at
-random by up to 5% of the shortest semiaxis. This is their :math:`i = 4`,
-:math:`h = 0.1`, with offsets within :math:`\pm h/2`, which fits their figures.
-
-.. GENERATED FROM PYTHON SOURCE LINES 341-361
-
-.. code-block:: Python
-
-
-    semiaxes, _ = beta.ellipsoid()
-
-
-    def football(seed=None):
-        m = ShapeModel.from_ellipsoid(*semiaxes, subdivisions=4, unit="m")
-        m = m.scaled((beta.volume / m.volume) ** (1 / 3))
-        if seed is None:
-            return m
-        ray = m.vertices / np.linalg.norm(m.vertices, axis=1)[:, None]
-        bumps = 0.05 * semiaxes[2] * np.random.default_rng([2024, seed]).uniform(-1, 1, (m.nvert, 1))
-        m = ShapeModel(m.vertices + ray * bumps, m.faces, unit="m").centered()
-        # Turn the principal axes to x, y and z, by the smallest angle.
-        _, axes = m.principal_axes()
-        axes = axes * np.sign(np.diag(axes))
-        axes[:, 1] = np.cross(axes[:, 2], axes[:, 0])
-        m = m.rotated(axes.T)
-        return m.scaled((beta.volume / m.volume) ** (1 / 3))
-
-
-
-
-
-
-
-
-
-.. GENERATED FROM PYTHON SOURCE LINES 362-366
-
-First estimate the drift without an integration. Average the recoil along the
-orbit over a turn of a synchronous Squannit, with the Sun in the plane of the
-orbit. The leading side is -y, as +x points toward Moshup. The facets shade
-and heat one another, and emit at once what they absorb.
-
-.. GENERATED FROM PYTHON SOURCE LINES 366-384
+.. GENERATED FROM PYTHON SOURCE LINES 433-465
 
 .. code-block:: Python
 
 
     angle = 2 * np.pi * np.arange(128) / 128
     sunward = np.column_stack([np.cos(angle), np.sin(angle), 0 * angle])
-    pressure = G1 / (AS**2 * np.sqrt(1 - ES**2))
+    pressure = 3.828e26 / (4 * np.pi * c * (0.6423 * astronomical_unit) ** 2 * np.sqrt(1 - 0.6885**2))
 
 
-    def secular(shape):
-        """Drift from sunlight in cm/yr, with Lambertian emission."""
-        push, _ = shape.radiation_recoil(sunward, self_interaction="heating", rays=64)
-        along = -2 / 3 * push[:, 1].mean() * shape.radius**2 * pressure
-        return 100 * Julian_year * 2 * along / (N * MB)
+    def push(shape):
+        """Growth of the orbit from sunlight in cm/yr, with Lambertian emission."""
+        recoil, _ = shape.radiation_recoil(sunward, self_interaction="heating", rays=64)
+        force = -2 / 3 * recoil[:, 1].mean() * shape.radius**2 * pressure
+        return 100 * Julian_year * 2 * force / (N * MASS)
 
 
-    estimate = np.array([secular(football(seed)) for seed in range(1000)])
-    print(f"Radar shape       {secular(beta):+.2f} cm/yr")
-    print(f"Smooth ellipsoid  {abs(secular(football())):.2f} cm/yr")
-    print(f"1000 footballs    {np.sqrt(np.mean(estimate**2)):.2f} cm/yr RMS, largest {abs(estimate).max():.2f}")
+    tide = growth(measured["Tides"][0])
+    field = {kind: np.array([push(fruit(kind, seed)) for seed in range(500)]) for kind in ("durian", "kiwano")}
+    print(f"Radar shape, sunlight alone: {push(squannit):+.1f} cm/yr")
+    for kind, light in field.items():
+        typical, inside = np.sqrt(np.mean(light**2)), np.mean(abs(light + tide - 1.2) < 0.3)
+        print(f"500 {kind}s: sunlight {typical:.1f} cm/yr RMS, {100 * inside:.0f}% within the observed range with tides")
 
-
-
-
-
-.. rst-class:: sphx-glr-script-out
-
- .. code-block:: none
-
-    Radar shape       +7.19 cm/yr
-    Smooth ellipsoid  0.00 cm/yr
-    1000 footballs    0.90 cm/yr RMS, largest 3.03
-
-
-
-
-.. GENERATED FROM PYTHON SOURCE LINES 385-390
-
-Then integrate the radar shape, the smooth ellipsoid and the first three
-footballs with all the physics. A circular solar orbit with the same mean
-sunlight avoids the kicks at perihelion. Measure the drift from the timing of
-the mutual orbit, as observers do. A steady drift makes the longitude of the
-lit run fall behind that of the dark run with the square of time.
-
-.. GENERATED FROM PYTHON SOURCE LINES 390-407
-
-.. code-block:: Python
-
-
-
-    def timing(shape, name):
-        """Drift from sunlight in cm/yr, from the longitudes of a lit and a dark run."""
-        (time, _, lit), (_, _, dark) = [trajectory(k, True, f"_{name}", secondary=shape, circular=True) for k in ("full", "dark")]
-        longitude = [np.arctan2(position[:, 1], position[:, 0]) for position in (lit, dark)]
-        lag = np.unwrap(np.angle(np.exp(1j * (longitude[0] - longitude[1]))))
-        curvature = np.polyfit(time, lag, 2)[0]
-        return 100 * Julian_year * curvature * -4 * A / (3 * N)
-
-
-    simulated = {"Radar shape": timing(beta, "radar"), "Smooth ellipsoid": timing(football(), "smooth")}
-    for seed in range(3):
-        simulated[f"Football {seed + 1}"] = timing(football(seed), f"football{seed}")
-    for name, value in simulated.items():
-        print(f"{name:<17} {value:+.2f} cm/yr")
-
-
-
-
-
-.. rst-class:: sphx-glr-script-out
-
- .. code-block:: none
-
-    Radar shape       +7.07 cm/yr
-    Smooth ellipsoid  +0.12 cm/yr
-    Football 1        +0.15 cm/yr
-    Football 2        +1.86 cm/yr
-    Football 3        +0.63 cm/yr
-
-
-
-
-.. GENERATED FROM PYTHON SOURCE LINES 408-409
-
-Add the drift from tides to both.
-
-.. GENERATED FROM PYTHON SOURCE LINES 409-425
-
-.. code-block:: Python
-
-
-    tide = rate(years, tidal)
-    fig, ax = plt.subplots(figsize=(9, 4.8), layout="constrained")
-    ax.hist(estimate + tide, bins=40, color="#8fb8bf", label="1000 footballs, orbit-averaged estimate")
-    ax.axvspan(0.9, 1.5, color="0.75", zorder=0, label="Observed, Scheirich et al. (2021)")
-    for (name, value), marker in zip(simulated.items(), "sD^^^", strict=True):
-        color = {"s": "#b3421b", "D": "#7a4a9e", "^": "#086978"}[marker]
-        label = None if name in ("Football 2", "Football 3") else name.replace(" 1", "s 1 to 3") + ", integrated"
-        ax.plot(value + tide, 4, marker, ms=9, color=color, mec="white", label=label)
-    ax.set(xlabel="Drift of the semimajor axis from sunlight and tides (cm/yr)", ylabel="Footballs per bin")
-    ax.legend(frameon=False)
+    fig, axes = plt.subplots(2, 1, figsize=(9, 5.5), layout="constrained", sharex=True)
+    for ax, (kind, light), color in zip(axes, field.items(), ["#a88a12", "#d9721e"], strict=True):
+        ax.axvspan(0.9, 1.5, color="0.8", label="Observed")
+        ax.hist(light + tide, bins=np.arange(-14, 16, 0.5), color=color, alpha=0.75, label=f"500 {kind}s, estimated")
+        ax.plot([growth(measured[f"{kind} {k}"][0]) for k in (1, 2, 3)], [5] * 3, "^", ms=9, color="k", mec="w", label="Simulated")
+        ax.axvline(growth(measured["watermelon"][0]), color="#3f7f3a", lw=2, label="Watermelon")
+        ax.axvline(growth(measured["Sunlight and tides"][0]), color="#b3421b", lw=2, label="Radar shape")
+        ax.set(ylabel=f"{kind.capitalize()}s per bin")
+    axes[0].legend(frameon=False, loc="upper left")
+    axes[1].set_xlabel("Growth of the semimajor axis from sunlight and tides (cm/yr)")
     plt.show()
-
-    inside = np.mean(abs(estimate + tide - 1.2) < 0.3)
-    print(f"{100 * inside:.0f}% of the footballs fall within the observed range")
 
 
 
@@ -628,31 +668,26 @@ Add the drift from tides to both.
 
  .. code-block:: none
 
-    25% of the footballs fall within the observed range
+    Radar shape, sunlight alone: +8.0 cm/yr
+    500 durians: sunlight 1.0 cm/yr RMS, 22% within the observed range with tides
+    500 kiwanos: sunlight 4.0 cm/yr RMS, 6% within the observed range with tides
 
 
 
 
-.. GENERATED FROM PYTHON SOURCE LINES 426-439
+.. GENERATED FROM PYTHON SOURCE LINES 466-472
 
-On the circular orbit the smooth ellipsoid drifts by only 0.1 cm/yr, and the
-integrations agree with the estimate to about 0.3 cm/yr.
-
-Footballs of Squannit's size typically feel 0.9 cm/yr of drift from sunlight,
-outward or inward at random, and none of the thousand reaches half of the
-7 cm/yr of the radar shape. The lumps of the radar shape are broad, so their
-pushes probably add up where those of small random bumps cancel. With tides
-a quarter of the footballs fall within the observed range.
-
-A more ellipsoidal Squannit can therefore explain the slow drift, but this
-does not show that the radar shape is wrong. The bumps are random, so they
-cannot predict the drift of the real body, and the rate of the tides rests
-on a poorly known rheology.
+The watermelon feels only the tides, and drifts at the observed rate. The small bumps
+of a durian push it either way by about 1 cm per year, so about one in five still
+falls within the observed range. The horns of a kiwano push four times as hard, and few
+of them do. With these tides the observed drift favors a Squannit that is
+smoother, or at least more even, than its radar shape. The tides themselves are uncertain, however:
+other tides would favor other fruit.
 
 
 .. rst-class:: sphx-glr-timing
 
-   **Total running time of the script:** (1 minutes 8.929 seconds)
+   **Total running time of the script:** (1 minutes 9.308 seconds)
 
 
 .. _sphx_glr_download_auto_examples_03-rotation_and_tides_3.10-kw4.py:

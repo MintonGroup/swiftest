@@ -1,4 +1,4 @@
-Gallery example 3.10 (Moshup and Squannit) now runs with all the physics that applies to the pair: general relativity, the
-gravity of both polyhedra, free rotation, rubble-pile tides, and light with thermal inertia, self-heating and mutual heating.
-It compares the expansion of the orbit with the observed one.
-A new section replaces Squannit with bumpy ellipsoids and finds that they bring the drift close to the observed one.
+Gallery example 3.10 (Moshup and Squannit) now runs with general relativity, free rotation, rubble-pile tides, the Sun and
+eight planets, and light with thermal inertia, self-heating and mutual heating, on the orbit of Scheirich et al. (2021).
+It measures the drift of the mean anomaly from the exact positions, checks that gravity alone gives none, and compares the
+radar shape of Squannit with smooth and bumpy ellipsoids.

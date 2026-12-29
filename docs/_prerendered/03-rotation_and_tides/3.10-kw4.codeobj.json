@@ -8,7 +8,7 @@
    "name": "float"
   }
  ],
- "AS": [
+ "ALBEDO": [
   {
    "is_class": false,
    "is_explicit": false,
@@ -17,7 +17,7 @@
    "name": "float"
   }
  ],
- "E": [
+ "DAYS": [
   {
    "is_class": false,
    "is_explicit": false,
@@ -26,7 +26,7 @@
    "name": "float"
   }
  ],
- "ES": [
+ "DENSITY": [
   {
    "is_class": false,
    "is_explicit": false,
@@ -35,7 +35,7 @@
    "name": "float"
   }
  ],
- "G1": [
+ "DRIFT": [
   {
    "is_class": false,
    "is_explicit": false,
@@ -44,7 +44,7 @@
    "name": "float"
   }
  ],
- "GM": [
+ "EPOCH": [
   {
    "is_class": false,
    "is_explicit": false,
@@ -53,13 +53,20 @@
    "name": "float"
   }
  ],
- "INC": [
+ "G": [
   {
    "is_class": false,
    "is_explicit": false,
    "module": "builtins",
    "module_short": "builtins",
    "name": "float"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "scipy.constants",
+   "module_short": "scipy.constants",
+   "name": "G"
   }
  ],
  "Julian_year": [
@@ -78,7 +85,7 @@
    "name": "Julian_year"
   }
  ],
- "MA": [
+ "L0": [
   {
    "is_class": false,
    "is_explicit": false,
@@ -87,16 +94,7 @@
    "name": "float"
   }
  ],
- "MB": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "builtins",
-   "module_short": "builtins",
-   "name": "float"
-  }
- ],
- "MU": [
+ "MASS": [
   {
    "is_class": false,
    "is_explicit": false,
@@ -109,12 +107,12 @@
   {
    "is_class": false,
    "is_explicit": false,
-   "module": "numpy",
-   "module_short": "numpy",
-   "name": "float64"
+   "module": "builtins",
+   "module_short": "builtins",
+   "name": "float"
   }
  ],
- "NODE": [
+ "PERIOD": [
   {
    "is_class": false,
    "is_explicit": false,
@@ -123,13 +121,22 @@
    "name": "float"
   }
  ],
- "P": [
+ "PLANETS": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "builtins",
+   "module_short": "builtins",
+   "name": "list"
+  }
+ ],
+ "POLE": [
   {
    "is_class": false,
    "is_explicit": false,
    "module": "numpy",
    "module_short": "numpy",
-   "name": "float64"
+   "name": "ndarray"
   }
  ],
  "Path": [
@@ -278,7 +285,7 @@
    "name": "from_euler"
   }
  ],
- "Rotation.from_quat": [
+ "Rotation.from_matrix": [
   {
    "is_class": false,
    "is_explicit": false,
@@ -291,7 +298,16 @@
    "is_explicit": false,
    "module": "scipy.spatial.transform.Rotation",
    "module_short": "scipy.spatial.transform.Rotation",
-   "name": "from_quat"
+   "name": "from_matrix"
+  }
+ ],
+ "SAMPLES": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "builtins",
+   "module_short": "builtins",
+   "name": "int"
   }
  ],
  "SHA": [
@@ -301,6 +317,33 @@
    "module": "builtins",
    "module_short": "builtins",
    "name": "str"
+  }
+ ],
+ "SPIN": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "builtins",
+   "module_short": "builtins",
+   "name": "float"
+  }
+ ],
+ "START": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "builtins",
+   "module_short": "builtins",
+   "name": "float"
+  }
+ ],
+ "STEPS": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "builtins",
+   "module_short": "builtins",
+   "name": "int"
   }
  ],
  "ShapeModel": [
@@ -349,6 +392,127 @@
    "name": "from_ellipsoid"
   }
  ],
+ "Time": [
+  {
+   "is_class": true,
+   "is_explicit": false,
+   "module": "astropy.time.core",
+   "module_short": "astropy.time",
+   "name": "Time"
+  },
+  {
+   "is_class": true,
+   "is_explicit": false,
+   "module": "astropy.time",
+   "module_short": "astropy.time",
+   "name": "Time"
+  },
+  {
+   "is_class": true,
+   "is_explicit": false,
+   "module": "astropy",
+   "module_short": "astropy",
+   "name": "Time"
+  },
+  {
+   "is_class": true,
+   "is_explicit": false,
+   "module": "astropy.time.core",
+   "module_short": "astropy.time",
+   "name": "TimeBase"
+  },
+  {
+   "is_class": true,
+   "is_explicit": false,
+   "module": "astropy.time",
+   "module_short": "astropy.time",
+   "name": "TimeBase"
+  },
+  {
+   "is_class": true,
+   "is_explicit": false,
+   "module": "astropy",
+   "module_short": "astropy",
+   "name": "TimeBase"
+  },
+  {
+   "is_class": true,
+   "is_explicit": false,
+   "module": "astropy.utils.masked.core",
+   "module_short": "astropy.utils.masked",
+   "name": "MaskableShapedLikeNDArray"
+  },
+  {
+   "is_class": true,
+   "is_explicit": false,
+   "module": "astropy.utils.masked",
+   "module_short": "astropy.utils.masked",
+   "name": "MaskableShapedLikeNDArray"
+  },
+  {
+   "is_class": true,
+   "is_explicit": false,
+   "module": "astropy.utils",
+   "module_short": "astropy.utils",
+   "name": "MaskableShapedLikeNDArray"
+  },
+  {
+   "is_class": true,
+   "is_explicit": false,
+   "module": "astropy",
+   "module_short": "astropy",
+   "name": "MaskableShapedLikeNDArray"
+  },
+  {
+   "is_class": true,
+   "is_explicit": false,
+   "module": "astropy.utils.shapes",
+   "module_short": "astropy.utils",
+   "name": "ShapedLikeNDArray"
+  },
+  {
+   "is_class": true,
+   "is_explicit": false,
+   "module": "astropy.utils",
+   "module_short": "astropy.utils",
+   "name": "ShapedLikeNDArray"
+  },
+  {
+   "is_class": true,
+   "is_explicit": false,
+   "module": "astropy",
+   "module_short": "astropy",
+   "name": "ShapedLikeNDArray"
+  },
+  {
+   "is_class": true,
+   "is_explicit": false,
+   "module": "astropy.utils.shapes",
+   "module_short": "astropy.utils",
+   "name": "NDArrayShapeMethods"
+  },
+  {
+   "is_class": true,
+   "is_explicit": false,
+   "module": "astropy.utils",
+   "module_short": "astropy.utils",
+   "name": "NDArrayShapeMethods"
+  },
+  {
+   "is_class": true,
+   "is_explicit": false,
+   "module": "astropy",
+   "module_short": "astropy",
+   "name": "NDArrayShapeMethods"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "astropy.time",
+   "module_short": "astropy.time",
+   "name": "Time"
+  }
+ ],
  "URL": [
   {
    "is_class": false,
@@ -356,24 +520,6 @@
    "module": "builtins",
    "module_short": "builtins",
    "name": "str"
-  }
- ],
- "YEAR": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "numpy",
-   "module_short": "numpy",
-   "name": "float64"
-  }
- ],
- "Z": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "numpy",
-   "module_short": "numpy",
-   "name": "ndarray"
   }
  ],
  "ZipFile": [
@@ -398,113 +544,7 @@
    "is_explicit": false,
    "module": "numpy",
    "module_short": "numpy",
-   "name": "ndarray"
-  }
- ],
- "alpha": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "swiftest.shape",
-   "module_short": "swiftest.shape",
-   "name": "ShapeModel"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "swiftest",
-   "module_short": "swiftest",
-   "name": "ShapeModel"
-  }
- ],
- "alpha_rot": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "scipy.spatial.transform._rotation",
-   "module_short": "scipy.spatial.transform",
-   "name": "Rotation"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "scipy.spatial.transform",
-   "module_short": "scipy.spatial.transform",
-   "name": "Rotation"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "scipy.spatial",
-   "module_short": "scipy.spatial",
-   "name": "Rotation"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "scipy",
-   "module_short": "scipy",
-   "name": "Rotation"
-  }
- ],
- "alpha_rot.apply": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "scipy.spatial.transform._rotation",
-   "module_short": "scipy.spatial.transform",
-   "name": "Rotation.apply"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "scipy.spatial.transform",
-   "module_short": "scipy.spatial.transform",
-   "name": "Rotation.apply"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "scipy.spatial",
-   "module_short": "scipy.spatial",
-   "name": "Rotation.apply"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "scipy",
-   "module_short": "scipy",
-   "name": "Rotation.apply"
-  }
- ],
- "alpha_rot.as_quat": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "scipy.spatial.transform._rotation",
-   "module_short": "scipy.spatial.transform",
-   "name": "Rotation.as_quat"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "scipy.spatial.transform",
-   "module_short": "scipy.spatial.transform",
-   "name": "Rotation.as_quat"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "scipy.spatial",
-   "module_short": "scipy.spatial",
-   "name": "Rotation.as_quat"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "scipy",
-   "module_short": "scipy",
-   "name": "Rotation.as_quat"
+   "name": "float64"
   }
  ],
  "angle": [
@@ -514,6 +554,15 @@
    "module": "numpy",
    "module_short": "numpy",
    "name": "ndarray"
+  }
+ ],
+ "anomaly": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "builtins",
+   "module_short": "builtins",
+   "name": "function"
   }
  ],
  "astronomical_unit": [
@@ -530,15 +579,6 @@
    "module": "scipy.constants",
    "module_short": "scipy.constants",
    "name": "astronomical_unit"
-  }
- ],
- "average": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "builtins",
-   "module_short": "builtins",
-   "name": "function"
   }
  ],
  "ax": [
@@ -1086,119 +1126,22 @@
    "name": "Artist.set"
   }
  ],
- "ax.text": [
+ "axes": [
   {
    "is_class": false,
    "is_explicit": false,
-   "module": "matplotlib.axes._axes",
-   "module_short": "matplotlib.axes",
-   "name": "Axes.text"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "matplotlib.axes",
-   "module_short": "matplotlib.axes",
-   "name": "Axes.text"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "matplotlib",
-   "module_short": "matplotlib",
-   "name": "Axes.text"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "matplotlib.axes._base",
-   "module_short": "matplotlib.axes._base",
-   "name": "_AxesBase.text"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "matplotlib.axes",
-   "module_short": "matplotlib.axes",
-   "name": "_AxesBase.text"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "matplotlib",
-   "module_short": "matplotlib",
-   "name": "_AxesBase.text"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "matplotlib.artist",
-   "module_short": "matplotlib.artist",
-   "name": "Artist.text"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "matplotlib",
-   "module_short": "matplotlib",
-   "name": "Artist.text"
+   "module": "numpy",
+   "module_short": "numpy",
+   "name": "ndarray"
   }
  ],
- "axis": [
+ "axes.T": [
   {
    "is_class": false,
    "is_explicit": false,
-   "module": "builtins",
-   "module_short": "builtins",
-   "name": "dict"
-  }
- ],
- "beta": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "swiftest.shape",
-   "module_short": "swiftest.shape",
-   "name": "ShapeModel"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "swiftest",
-   "module_short": "swiftest",
-   "name": "ShapeModel"
-  }
- ],
- "beta.ellipsoid": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "swiftest.shape",
-   "module_short": "swiftest.shape",
-   "name": "ShapeModel.ellipsoid"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "swiftest",
-   "module_short": "swiftest",
-   "name": "ShapeModel.ellipsoid"
-  }
- ],
- "beta.volume": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "swiftest.shape",
-   "module_short": "swiftest.shape",
-   "name": "ShapeModel.volume"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "swiftest",
-   "module_short": "swiftest",
-   "name": "ShapeModel.volume"
+   "module": "numpy",
+   "module_short": "numpy",
+   "name": "ndarray"
   }
  ],
  "body": [
@@ -1253,13 +1196,13 @@
    "name": "c"
   }
  ],
- "case": [
+ "circular_orbit": [
   {
    "is_class": false,
    "is_explicit": false,
    "module": "builtins",
    "module_short": "builtins",
-   "name": "tuple"
+   "name": "function"
   }
  ],
  "color": [
@@ -1271,7 +1214,41 @@
    "name": "str"
   }
  ],
- "colors": [
+ "curves": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "builtins",
+   "module_short": "builtins",
+   "name": "list"
+  }
+ ],
+ "day": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "builtins",
+   "module_short": "builtins",
+   "name": "float"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "scipy.constants",
+   "module_short": "scipy.constants",
+   "name": "day"
+  }
+ ],
+ "draw": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "builtins",
+   "module_short": "builtins",
+   "name": "function"
+  }
+ ],
+ "drift": [
   {
    "is_class": false,
    "is_explicit": false,
@@ -1280,40 +1257,22 @@
    "name": "ndarray"
   }
  ],
- "duration": [
+ "field": [
   {
    "is_class": false,
    "is_explicit": false,
-   "module": "numpy",
-   "module_short": "numpy",
-   "name": "float64"
+   "module": "builtins",
+   "module_short": "builtins",
+   "name": "dict"
   }
  ],
- "ecc": [
+ "field.items": [
   {
    "is_class": false,
    "is_explicit": false,
-   "module": "numpy",
-   "module_short": "numpy",
-   "name": "ndarray"
-  }
- ],
- "estimate": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "numpy",
-   "module_short": "numpy",
-   "name": "ndarray"
-  }
- ],
- "exposure": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "numpy",
-   "module_short": "numpy",
-   "name": "ndarray"
+   "module": "builtins",
+   "module_short": "builtins",
+   "name": "builtin_function_or_method"
   }
  ],
  "fig": [
@@ -1332,7 +1291,67 @@
    "name": "Figure"
   }
  ],
- "football": [
+ "frame": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "scipy.spatial.transform._rotation",
+   "module_short": "scipy.spatial.transform",
+   "name": "Rotation"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "scipy.spatial.transform",
+   "module_short": "scipy.spatial.transform",
+   "name": "Rotation"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "scipy.spatial",
+   "module_short": "scipy.spatial",
+   "name": "Rotation"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "scipy",
+   "module_short": "scipy",
+   "name": "Rotation"
+  }
+ ],
+ "frame.as_quat": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "scipy.spatial.transform._rotation",
+   "module_short": "scipy.spatial.transform",
+   "name": "Rotation.as_quat"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "scipy.spatial.transform",
+   "module_short": "scipy.spatial.transform",
+   "name": "Rotation.as_quat"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "scipy.spatial",
+   "module_short": "scipy.spatial",
+   "name": "Rotation.as_quat"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "scipy",
+   "module_short": "scipy",
+   "name": "Rotation.as_quat"
+  }
+ ],
+ "fruit": [
   {
    "is_class": false,
    "is_explicit": false,
@@ -1341,13 +1360,13 @@
    "name": "function"
   }
  ],
- "groups": [
+ "growth": [
   {
    "is_class": false,
    "is_explicit": false,
    "module": "builtins",
    "module_short": "builtins",
-   "name": "list"
+   "name": "function"
   }
  ],
  "hashlib.sha256": [
@@ -1364,6 +1383,22 @@
    "module": "hashlib",
    "module_short": "hashlib",
    "name": "sha256"
+  }
+ ],
+ "hour": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "builtins",
+   "module_short": "builtins",
+   "name": "float"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "scipy.constants",
+   "module_short": "scipy.constants",
+   "name": "hour"
   }
  ],
  "inside": [
@@ -1414,22 +1449,76 @@
    "name": "BytesIO"
   }
  ],
- "label": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "builtins",
-   "module_short": "builtins",
-   "name": "NoneType"
-  }
- ],
- "light": [
+ "key": [
   {
    "is_class": false,
    "is_explicit": false,
    "module": "builtins",
    "module_short": "builtins",
    "name": "str"
+  }
+ ],
+ "kind": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "builtins",
+   "module_short": "builtins",
+   "name": "str"
+  }
+ ],
+ "kind.capitalize": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "builtins",
+   "module_short": "builtins",
+   "name": "builtin_function_or_method"
+  }
+ ],
+ "label": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "builtins",
+   "module_short": "builtins",
+   "name": "str"
+  }
+ ],
+ "labels": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "builtins",
+   "module_short": "builtins",
+   "name": "dict"
+  }
+ ],
+ "labels.items": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "builtins",
+   "module_short": "builtins",
+   "name": "builtin_function_or_method"
+  }
+ ],
+ "latitude": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "numpy",
+   "module_short": "numpy",
+   "name": "float64"
+  }
+ ],
+ "light": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "numpy",
+   "module_short": "numpy",
+   "name": "ndarray"
   }
  ],
  "load_shape": [
@@ -1448,7 +1537,34 @@
    "name": "load_shape"
   }
  ],
- "m": [
+ "longitude": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "numpy",
+   "module_short": "numpy",
+   "name": "float64"
+  }
+ ],
+ "mean_anomaly_drift": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "builtins",
+   "module_short": "builtins",
+   "name": "function"
+  }
+ ],
+ "measured": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "builtins",
+   "module_short": "builtins",
+   "name": "dict"
+  }
+ ],
+ "moshup": [
   {
    "is_class": false,
    "is_explicit": false,
@@ -1464,179 +1580,20 @@
    "name": "ShapeModel"
   }
  ],
- "m.check": [
+ "moshup.radius": [
   {
    "is_class": false,
    "is_explicit": false,
    "module": "swiftest.shape",
    "module_short": "swiftest.shape",
-   "name": "ShapeModel.check"
+   "name": "ShapeModel.radius"
   },
   {
    "is_class": false,
    "is_explicit": false,
    "module": "swiftest",
    "module_short": "swiftest",
-   "name": "ShapeModel.check"
-  }
- ],
- "m.faces": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "numpy",
-   "module_short": "numpy",
-   "name": "ndarray"
-  }
- ],
- "m.nface": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "swiftest.shape",
-   "module_short": "swiftest.shape",
-   "name": "ShapeModel.nface"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "swiftest",
-   "module_short": "swiftest",
-   "name": "ShapeModel.nface"
-  }
- ],
- "m.nvert": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "swiftest.shape",
-   "module_short": "swiftest.shape",
-   "name": "ShapeModel.nvert"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "swiftest",
-   "module_short": "swiftest",
-   "name": "ShapeModel.nvert"
-  }
- ],
- "m.principal_axes": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "swiftest.shape",
-   "module_short": "swiftest.shape",
-   "name": "ShapeModel.principal_axes"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "swiftest",
-   "module_short": "swiftest",
-   "name": "ShapeModel.principal_axes"
-  }
- ],
- "m.rotated": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "swiftest.shape",
-   "module_short": "swiftest.shape",
-   "name": "ShapeModel.rotated"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "swiftest",
-   "module_short": "swiftest",
-   "name": "ShapeModel.rotated"
-  }
- ],
- "m.scaled": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "swiftest.shape",
-   "module_short": "swiftest.shape",
-   "name": "ShapeModel.scaled"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "swiftest",
-   "module_short": "swiftest",
-   "name": "ShapeModel.scaled"
-  }
- ],
- "m.vertices": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "numpy",
-   "module_short": "numpy",
-   "name": "ndarray"
-  }
- ],
- "m.volume": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "swiftest.shape",
-   "module_short": "swiftest.shape",
-   "name": "ShapeModel.volume"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "swiftest",
-   "module_short": "swiftest",
-   "name": "ShapeModel.volume"
-  }
- ],
- "marker": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "builtins",
-   "module_short": "builtins",
-   "name": "str"
-  }
- ],
- "mean": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "numpy",
-   "module_short": "numpy",
-   "name": "ndarray"
-  }
- ],
- "mean.copy": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "builtins",
-   "module_short": "builtins",
-   "name": "builtin_function_or_method"
-  }
- ],
- "models": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "builtins",
-   "module_short": "builtins",
-   "name": "list"
-  }
- ],
- "models.append": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "builtins",
-   "module_short": "builtins",
-   "name": "builtin_function_or_method"
+   "name": "ShapeModel.radius"
   }
  ],
  "name": [
@@ -1657,29 +1614,13 @@
    "name": "builtin_function_or_method"
   }
  ],
- "normals": [
+ "node": [
   {
    "is_class": false,
    "is_explicit": false,
    "module": "numpy",
    "module_short": "numpy",
    "name": "ndarray"
-  }
- ],
- "np.angle": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "numpy",
-   "module_short": "numpy",
-   "name": "_ArrayFunctionDispatcher"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "numpy",
-   "module_short": "numpy",
-   "name": "angle"
   }
  ],
  "np.arange": [
@@ -1746,38 +1687,6 @@
    "name": "array"
   }
  ],
- "np.array_equal": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "numpy",
-   "module_short": "numpy",
-   "name": "_ArrayFunctionDispatcher"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "numpy",
-   "module_short": "numpy",
-   "name": "array_equal"
-  }
- ],
- "np.array_split": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "numpy",
-   "module_short": "numpy",
-   "name": "_ArrayFunctionDispatcher"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "numpy",
-   "module_short": "numpy",
-   "name": "array_split"
-  }
- ],
  "np.column_stack": [
   {
    "is_class": false,
@@ -1792,6 +1701,38 @@
    "module": "numpy",
    "module_short": "numpy",
    "name": "column_stack"
+  }
+ ],
+ "np.concatenate": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "numpy",
+   "module_short": "numpy",
+   "name": "_ArrayFunctionDispatcher"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "numpy",
+   "module_short": "numpy",
+   "name": "concatenate"
+  }
+ ],
+ "np.convolve": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "numpy",
+   "module_short": "numpy",
+   "name": "_ArrayFunctionDispatcher"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "numpy",
+   "module_short": "numpy",
+   "name": "convolve"
   }
  ],
  "np.cos": [
@@ -1826,6 +1767,22 @@
    "name": "cross"
   }
  ],
+ "np.cumsum": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "numpy",
+   "module_short": "numpy",
+   "name": "_ArrayFunctionDispatcher"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "numpy",
+   "module_short": "numpy",
+   "name": "cumsum"
+  }
+ ],
  "np.degrees": [
   {
    "is_class": false,
@@ -1840,6 +1797,22 @@
    "module": "numpy",
    "module_short": "numpy",
    "name": "degrees"
+  }
+ ],
+ "np.delete": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "numpy",
+   "module_short": "numpy",
+   "name": "_ArrayFunctionDispatcher"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "numpy",
+   "module_short": "numpy",
+   "name": "delete"
   }
  ],
  "np.diag": [
@@ -1858,6 +1831,22 @@
    "name": "diag"
   }
  ],
+ "np.diff": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "numpy",
+   "module_short": "numpy",
+   "name": "_ArrayFunctionDispatcher"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "numpy",
+   "module_short": "numpy",
+   "name": "diff"
+  }
+ ],
  "np.exp": [
   {
    "is_class": false,
@@ -1874,7 +1863,7 @@
    "name": "exp"
   }
  ],
- "np.isclose": [
+ "np.flatnonzero": [
   {
    "is_class": false,
    "is_explicit": false,
@@ -1887,23 +1876,39 @@
    "is_explicit": false,
    "module": "numpy",
    "module_short": "numpy",
-   "name": "isclose"
+   "name": "flatnonzero"
   }
  ],
- "np.isfinite": [
+ "np.interp": [
   {
    "is_class": false,
    "is_explicit": false,
    "module": "numpy",
    "module_short": "numpy",
-   "name": "ufunc"
+   "name": "_ArrayFunctionDispatcher"
   },
   {
    "is_class": false,
    "is_explicit": false,
    "module": "numpy",
    "module_short": "numpy",
-   "name": "isfinite"
+   "name": "interp"
+  }
+ ],
+ "np.linalg.lstsq": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "numpy",
+   "module_short": "numpy",
+   "name": "_ArrayFunctionDispatcher"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "numpy.linalg",
+   "module_short": "numpy.linalg",
+   "name": "lstsq"
   }
  ],
  "np.linalg.norm": [
@@ -1920,6 +1925,38 @@
    "module": "numpy.linalg",
    "module_short": "numpy.linalg",
    "name": "norm"
+  }
+ ],
+ "np.linalg.solve": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "numpy",
+   "module_short": "numpy",
+   "name": "_ArrayFunctionDispatcher"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "numpy.linalg",
+   "module_short": "numpy.linalg",
+   "name": "solve"
+  }
+ ],
+ "np.linspace": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "numpy",
+   "module_short": "numpy",
+   "name": "_ArrayFunctionDispatcher"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "numpy",
+   "module_short": "numpy",
+   "name": "linspace"
   }
  ],
  "np.load": [
@@ -1970,6 +2007,38 @@
    "name": "mean"
   }
  ],
+ "np.ones": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "builtins",
+   "module_short": "builtins",
+   "name": "function"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "numpy",
+   "module_short": "numpy",
+   "name": "ones"
+  }
+ ],
+ "np.ones_like": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "numpy",
+   "module_short": "numpy",
+   "name": "_ArrayFunctionDispatcher"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "numpy",
+   "module_short": "numpy",
+   "name": "ones_like"
+  }
+ ],
  "np.pi": [
   {
    "is_class": false,
@@ -2000,6 +2069,22 @@
    "module": "numpy",
    "module_short": "numpy",
    "name": "polyfit"
+  }
+ ],
+ "np.radians": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "numpy",
+   "module_short": "numpy",
+   "name": "ufunc"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "numpy",
+   "module_short": "numpy",
+   "name": "radians"
   }
  ],
  "np.random.default_rng": [
@@ -2098,38 +2183,20 @@
    "name": "sqrt"
   }
  ],
- "np.unwrap": [
+ "np.zeros": [
   {
    "is_class": false,
    "is_explicit": false,
-   "module": "numpy",
-   "module_short": "numpy",
-   "name": "_ArrayFunctionDispatcher"
+   "module": "builtins",
+   "module_short": "builtins",
+   "name": "builtin_function_or_method"
   },
   {
    "is_class": false,
    "is_explicit": false,
    "module": "numpy",
    "module_short": "numpy",
-   "name": "unwrap"
-  }
- ],
- "offset": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "builtins",
-   "module_short": "builtins",
-   "name": "float"
-  }
- ],
- "orbits": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "builtins",
-   "module_short": "builtins",
-   "name": "int"
+   "name": "zeros"
   }
  ],
  "os.getenv": [
@@ -2146,15 +2213,6 @@
    "module": "os",
    "module_short": "os",
    "name": "getenv"
-  }
- ],
- "passage": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "builtins",
-   "module_short": "builtins",
-   "name": "int"
   }
  ],
  "path": [
@@ -2226,6 +2284,36 @@
    "name": "PurePath.write_bytes"
   }
  ],
+ "place": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "scipy.spatial.transform._rotation",
+   "module_short": "scipy.spatial.transform",
+   "name": "Rotation"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "scipy.spatial.transform",
+   "module_short": "scipy.spatial.transform",
+   "name": "Rotation"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "scipy.spatial",
+   "module_short": "scipy.spatial",
+   "name": "Rotation"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "scipy",
+   "module_short": "scipy",
+   "name": "Rotation"
+  }
+ ],
  "plt.cm.bone": [
   {
    "is_class": false,
@@ -2281,6 +2369,15 @@
    "name": "subplots"
   }
  ],
+ "pole": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "numpy",
+   "module_short": "numpy",
+   "name": "ndarray"
+  }
+ ],
  "pressure": [
   {
    "is_class": false,
@@ -2290,13 +2387,31 @@
    "name": "float64"
   }
  ],
- "rate": [
+ "principal": [
   {
    "is_class": false,
    "is_explicit": false,
    "module": "builtins",
    "module_short": "builtins",
    "name": "function"
+  }
+ ],
+ "push": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "builtins",
+   "module_short": "builtins",
+   "name": "function"
+  }
+ ],
+ "radar": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "builtins",
+   "module_short": "builtins",
+   "name": "dict"
   }
  ],
  "raw": [
@@ -2306,15 +2421,6 @@
    "module": "builtins",
    "module_short": "builtins",
    "name": "bytes"
-  }
- ],
- "recoil": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "builtins",
-   "module_short": "builtins",
-   "name": "dict"
   }
  ],
  "requests.get": [
@@ -2381,49 +2487,6 @@
    "name": "Response.raise_for_status"
   }
  ],
- "response.update": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "requests.models",
-   "module_short": "requests",
-   "name": "Response"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "requests",
-   "module_short": "requests",
-   "name": "Response"
-  }
- ],
- "samples": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "builtins",
-   "module_short": "builtins",
-   "name": "int"
-  }
- ],
- "secular": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "builtins",
-   "module_short": "builtins",
-   "name": "function"
-  }
- ],
- "seed": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "builtins",
-   "module_short": "builtins",
-   "name": "int"
-  }
- ],
  "semiaxes": [
   {
    "is_class": false,
@@ -2433,98 +2496,7 @@
    "name": "ndarray"
   }
  ],
- "shade": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "numpy",
-   "module_short": "numpy",
-   "name": "ndarray"
-  }
- ],
- "shape": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "swiftest.shape",
-   "module_short": "swiftest.shape",
-   "name": "ShapeModel"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "swiftest",
-   "module_short": "swiftest",
-   "name": "ShapeModel"
-  }
- ],
- "shape.faces": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "numpy",
-   "module_short": "numpy",
-   "name": "ndarray"
-  }
- ],
- "shape.nface": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "swiftest.shape",
-   "module_short": "swiftest.shape",
-   "name": "ShapeModel.nface"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "swiftest",
-   "module_short": "swiftest",
-   "name": "ShapeModel.nface"
-  }
- ],
- "shape.radiation_recoil": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "swiftest.shape",
-   "module_short": "swiftest.shape",
-   "name": "ShapeModel.radiation_recoil"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "swiftest",
-   "module_short": "swiftest",
-   "name": "ShapeModel.radiation_recoil"
-  }
- ],
- "shape.radius": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "swiftest.shape",
-   "module_short": "swiftest.shape",
-   "name": "ShapeModel.radius"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "swiftest",
-   "module_short": "swiftest",
-   "name": "ShapeModel.radius"
-  }
- ],
- "shape.vertices": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "numpy",
-   "module_short": "numpy",
-   "name": "ndarray"
-  }
- ],
- "simulated": [
+ "shapes": [
   {
    "is_class": false,
    "is_explicit": false,
@@ -2533,82 +2505,104 @@
    "name": "dict"
   }
  ],
- "simulated.items": [
+ "simulate": [
   {
    "is_class": false,
    "is_explicit": false,
    "module": "builtins",
    "module_short": "builtins",
-   "name": "builtin_function_or_method"
+   "name": "function"
   }
  ],
- "spin": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "scipy.spatial.transform._rotation",
-   "module_short": "scipy.spatial.transform",
-   "name": "Rotation"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "scipy.spatial.transform",
-   "module_short": "scipy.spatial.transform",
-   "name": "Rotation"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "scipy.spatial",
-   "module_short": "scipy.spatial",
-   "name": "Rotation"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "scipy",
-   "module_short": "scipy",
-   "name": "Rotation"
-  }
- ],
- "spin.apply": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "scipy.spatial.transform._rotation",
-   "module_short": "scipy.spatial.transform",
-   "name": "Rotation.apply"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "scipy.spatial.transform",
-   "module_short": "scipy.spatial.transform",
-   "name": "Rotation.apply"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "scipy.spatial",
-   "module_short": "scipy.spatial",
-   "name": "Rotation.apply"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "scipy",
-   "module_short": "scipy",
-   "name": "Rotation.apply"
-  }
- ],
- "steps": [
+ "since": [
   {
    "is_class": false,
    "is_explicit": false,
    "module": "builtins",
    "module_short": "builtins",
-   "name": "int"
+   "name": "float"
+  }
+ ],
+ "span": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "numpy",
+   "module_short": "numpy",
+   "name": "ndarray"
+  }
+ ],
+ "squannit": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "swiftest.shape",
+   "module_short": "swiftest.shape",
+   "name": "ShapeModel"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "swiftest",
+   "module_short": "swiftest",
+   "name": "ShapeModel"
+  }
+ ],
+ "squannit.ellipsoid": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "swiftest.shape",
+   "module_short": "swiftest.shape",
+   "name": "ShapeModel.ellipsoid"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "swiftest",
+   "module_short": "swiftest",
+   "name": "ShapeModel.ellipsoid"
+  }
+ ],
+ "squannit.radius": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "swiftest.shape",
+   "module_short": "swiftest.shape",
+   "name": "ShapeModel.radius"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "swiftest",
+   "module_short": "swiftest",
+   "name": "ShapeModel.radius"
+  }
+ ],
+ "squannit.volume": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "swiftest.shape",
+   "module_short": "swiftest.shape",
+   "name": "ShapeModel.volume"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "swiftest",
+   "module_short": "swiftest",
+   "name": "ShapeModel.volume"
+  }
+ ],
+ "style": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "builtins",
+   "module_short": "builtins",
+   "name": "str"
   }
  ],
  "sunward": [
@@ -2643,15 +2637,6 @@
    "name": "Simulation"
   }
  ],
- "t": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "numpy",
-   "module_short": "numpy",
-   "name": "ndarray"
-  }
- ],
  "tempfile.TemporaryDirectory": [
   {
    "is_class": true,
@@ -2666,15 +2651,6 @@
    "module": "tempfile",
    "module_short": "tempfile",
    "name": "TemporaryDirectory"
-  }
- ],
- "tidal": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "numpy",
-   "module_short": "numpy",
-   "name": "ndarray"
   }
  ],
  "tide": [
@@ -2695,22 +2671,31 @@
    "name": "bool"
   }
  ],
- "time": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "numpy",
-   "module_short": "numpy",
-   "name": "ndarray"
-  }
- ],
- "timing": [
+ "title": [
   {
    "is_class": false,
    "is_explicit": false,
    "module": "builtins",
    "module_short": "builtins",
-   "name": "function"
+   "name": "str"
+  }
+ ],
+ "titles": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "builtins",
+   "module_short": "builtins",
+   "name": "dict"
+  }
+ ],
+ "titles.items": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "builtins",
+   "module_short": "builtins",
+   "name": "builtin_function_or_method"
   }
  ],
  "tmp": [
@@ -2722,16 +2707,7 @@
    "name": "str"
   }
  ],
- "total": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "numpy",
-   "module_short": "numpy",
-   "name": "float64"
-  }
- ],
- "trajectory": [
+ "turning": [
   {
    "is_class": false,
    "is_explicit": false,
@@ -2740,25 +2716,7 @@
    "name": "function"
   }
  ],
- "triangles": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "numpy",
-   "module_short": "numpy",
-   "name": "ndarray"
-  }
- ],
- "true": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "numpy",
-   "module_short": "numpy",
-   "name": "ndarray"
-  }
- ],
- "value": [
+ "typical": [
   {
    "is_class": false,
    "is_explicit": false,
@@ -2767,13 +2725,13 @@
    "name": "float64"
   }
  ],
- "values": [
+ "unit": [
   {
    "is_class": false,
    "is_explicit": false,
-   "module": "numpy",
-   "module_short": "numpy",
-   "name": "ndarray"
+   "module": "builtins",
+   "module_short": "builtins",
+   "name": "function"
   }
  ],
  "view": [
@@ -2836,7 +2794,7 @@
    "name": "Rotation.apply"
   }
  ],
- "years": [
+ "when": [
   {
    "is_class": false,
    "is_explicit": false,

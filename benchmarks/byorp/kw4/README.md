@@ -42,9 +42,9 @@ With the full trajectories on disk, only the two analysis commands are needed.
 
 ## Four solar revolutions
 
-These runs follow the inward orientation for 751.56 days (about 1,035 mutual periods). Gallery example 3.10 follows
-the same arc with general relativity, both polyhedra, thermal inertia, self-heating and mutual heating. Use the
-following from this directory.
+These runs follow the inward orientation for 751.56 days (about 1,035 mutual periods). Gallery example 3.10 also
+follows four revolutions, but on the orbit of Scheirich et al. (2021), with the planets, general relativity, tides, thermal
+inertia, self-heating and mutual heating. Use the following from this directory.
 
 ```sh
 python compare.py long
