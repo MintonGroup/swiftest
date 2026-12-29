@@ -1239,6 +1239,15 @@
    "name": "day"
   }
  ],
+ "distance": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "numpy",
+   "module_short": "numpy",
+   "name": "ndarray"
+  }
+ ],
  "draw": [
   {
    "is_class": false,
@@ -1249,6 +1258,15 @@
   }
  ],
  "drift": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "numpy",
+   "module_short": "numpy",
+   "name": "ndarray"
+  }
+ ],
+ "exposure": [
   {
    "is_class": false,
    "is_explicit": false,
@@ -1289,6 +1307,15 @@
    "module": "matplotlib",
    "module_short": "matplotlib",
    "name": "Figure"
+  }
+ ],
+ "flux": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "numpy",
+   "module_short": "numpy",
+   "name": "ndarray"
   }
  ],
  "frame": [
@@ -1870,6 +1897,22 @@
    "name": "flatnonzero"
   }
  ],
+ "np.gradient": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "numpy",
+   "module_short": "numpy",
+   "name": "_ArrayFunctionDispatcher"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "numpy",
+   "module_short": "numpy",
+   "name": "gradient"
+  }
+ ],
  "np.interp": [
   {
    "is_class": false,
@@ -2206,6 +2249,15 @@
    "name": "getenv"
   }
  ],
+ "passage": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "numpy",
+   "module_short": "numpy",
+   "name": "float64"
+  }
+ ],
  "path": [
   {
    "is_class": false,
@@ -2273,6 +2325,15 @@
    "module": "pathlib",
    "module_short": "pathlib",
    "name": "PurePath.write_bytes"
+  }
+ ],
+ "perihelia": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "numpy",
+   "module_short": "numpy",
+   "name": "ndarray"
   }
  ],
  "place": [
@@ -2478,6 +2539,15 @@
    "name": "Response.raise_for_status"
   }
  ],
+ "runs": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "builtins",
+   "module_short": "builtins",
+   "name": "dict"
+  }
+ ],
  "semiaxes": [
   {
    "is_class": false,
@@ -2585,6 +2655,15 @@
    "module": "swiftest",
    "module_short": "swiftest",
    "name": "ShapeModel.volume"
+  }
+ ],
+ "start": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "builtins",
+   "module_short": "builtins",
+   "name": "dict"
   }
  ],
  "style": [
@@ -2795,6 +2874,24 @@
   }
  ],
  "when": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "numpy",
+   "module_short": "numpy",
+   "name": "ndarray"
+  }
+ ],
+ "widening": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "builtins",
+   "module_short": "builtins",
+   "name": "function"
+  }
+ ],
+ "years": [
   {
    "is_class": false,
    "is_explicit": false,

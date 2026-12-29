@@ -154,77 +154,6 @@ MASS = DENSITY * squannit.volume
 print(f"Diameters of equal volume: {2 * moshup.radius:.0f} m and {2 * squannit.radius:.0f} m")
 
 # %%
-# Three kinds of fruit
-# --------------------
-#
-# A symmetric body feels no net push along its orbit, so the drift comes from
-# the lumps of Squannit. Compare its radar shape with ellipsoids of the same volume
-# and ratios of moments:
-#
-# - a **watermelon** is smooth,
-# - a **durian** has many small bumps. Each vertex moves at random by up to 5%
-#   of the shortest semiaxis, close to the case :math:`i = 4`, :math:`h = 0.1` of
-#   Ćuk et al. (2024) [#cuk_byorp_2024]_, and
-# - a **kiwano**, or horned melon, has 40 large horns in random places. Each is
-#   20% of the shortest semiaxis high.
-
-semiaxes, _ = squannit.ellipsoid()
-
-
-def fruit(kind, seed=0):
-    mesh = ShapeModel.from_ellipsoid(*semiaxes, subdivisions=4, unit="m")
-    points, short = mesh.vertices, semiaxes[2]
-    up = points / np.linalg.norm(points, axis=1)[:, None]
-    if kind == "durian":
-        random = np.random.default_rng([2024, seed])
-        points = points + 0.05 * short * random.uniform(-1, 1, (len(points), 1)) * up
-    elif kind == "kiwano":
-        random = np.random.default_rng([2025, seed])
-        width, horns = 0.15 * short, []
-        while len(horns) < 40:
-            # Spread the horns evenly over the area, and keep them apart.
-            ray = random.normal(size=3)
-            ray /= np.linalg.norm(ray)
-            even = random.random() < np.linalg.norm(ray / semiaxes) * short
-            if even and all(np.linalg.norm(ray * semiaxes - h) > 3 * width for h in horns):
-                horns.append(ray * semiaxes)
-        distance = np.linalg.norm(points[:, None] - np.array(horns), axis=2)
-        points = points + 0.2 * short * np.exp(-0.5 * (distance / width) ** 2).sum(axis=1)[:, None] * up
-    mesh = ShapeModel(points, mesh.faces, unit="m")
-    if kind != "watermelon":
-        mesh = principal(mesh)
-    return mesh.scaled((squannit.volume / mesh.volume) ** (1 / 3))
-
-
-shapes = {"radar": squannit, "watermelon": fruit("watermelon")}
-shapes |= {f"{kind} {k + 1}": fruit(kind, k) for kind in ("durian", "kiwano") for k in range(3)}
-
-
-def draw(ax, mesh, view, sunlight=(-0.55, 0.55, 0.65)):
-    """Shade the facets that face the viewer, the far ones first."""
-    corners = view.apply(mesh.vertices)[mesh.faces]
-    normals = np.cross(corners[:, 1] - corners[:, 0], corners[:, 2] - corners[:, 0])
-    normals /= np.linalg.norm(normals, axis=1)[:, None]
-    near = np.flatnonzero(normals[:, 2] > 0)
-    near = near[np.argsort(corners[near, :, 2].mean(axis=1))]
-    shade = np.maximum(0, normals[near] @ np.array(sunlight) / np.linalg.norm(sunlight))
-    colors = plt.cm.bone(0.12 + 0.83 * shade)
-    ax.add_collection(PolyCollection(corners[near, :, :2], facecolors=colors, edgecolors=colors, linewidths=0.2))
-    ax.set(aspect="equal")
-    ax.axis("off")
-
-
-view = Rotation.from_euler("zx", [-35, -62], degrees=True)
-fig, axes = plt.subplots(1, 4, figsize=(12, 3.4), layout="constrained")
-titles = {"radar": "Radar shape × 1.3", "watermelon": "Watermelon", "durian 1": "Durian", "kiwano 1": "Kiwano"}
-for ax, (name, title) in zip(axes, titles.items(), strict=True):
-    draw(ax, shapes[name], view)
-    ax.set(xlim=(-430, 430), ylim=(-400, 400), title=title)
-axes[0].plot([-400, -200], [-370, -370], color="k", lw=2)
-axes[0].text(-300, -350, "200 m", ha="center")
-plt.show()
-
-# %%
 # The simulations
 # ---------------
 #
@@ -414,6 +343,8 @@ def mean_anomaly_drift(run):
 # again. The runs with sunlight take some minutes each, and need about 12 GB
 # of temporary disk space for the temperatures under all the facets.
 
+shapes = {"radar": squannit}
+
 
 def simulate(name, sunlight, tides):
     cache = os.getenv("SWIFTEST_KW4_RUNS")
@@ -442,9 +373,10 @@ labels = {
     (True, True): "Sunlight and tides",
 }
 print("Radar shape          deg/yr²   cm/yr")
-measured = {}
+runs, measured = {}, {}
 for (sunlight, tides), label in labels.items():
-    measured[label] = mean_anomaly_drift(simulate("radar", sunlight, tides))
+    runs[label] = simulate("radar", sunlight, tides)
+    measured[label] = mean_anomaly_drift(runs[label])
     print(f"{label:<20} {measured[label][0]:+7.3f} {growth(measured[label][0]):+7.2f}")
 
 # %%
@@ -453,6 +385,118 @@ for (sunlight, tides), label in labels.items():
 # Sunlight on the radar shape adds 8 cm per year, close to the 8.5 cm per year that
 # Scheirich et al. calculate for it, and the sum is far too fast.
 #
+# See how the orbit grows with time. A wider orbit turns more slowly, so the change of
+# the semimajor axis follows from how far Squannit falls behind the run with gravity alone:
+# :math:`\Delta a = -2 a \, \Delta n / 3 n`. Compare it with the mean rate of 7 cm per year of
+# McMahon and Scheeres (2010) [#mcmahon_kw4_2010]_, spread over time as the sunlight that reaches the pair.
+
+
+def widening(run):
+    """Years since the start, and the change of the semimajor axis in cm, averaged over a week or so."""
+    window = np.ones(7 * SAMPLES) / (7 * SAMPLES)
+    behind = np.gradient(turning(run["x"]) - turning(runs["Gravity alone"]["x"]), run["t"])
+    years, rate = (np.convolve(np.convolve(q, window, "valid"), window, "valid") for q in (run["t"] / Julian_year, behind))
+    return years, -2 / 3 * 100 * A * rate / N
+
+
+start = runs["Gravity alone"]
+years, distance = start["t"] / Julian_year, np.linalg.norm(start["sun"], axis=1) / astronomical_unit
+flux = 0.6423**2 * np.sqrt(1 - 0.6885**2) / distance**2  # over its mean along the orbit about the Sun
+exposure = np.concatenate([[0], np.cumsum((flux[1:] + flux[:-1]) / 2 * np.diff(years))])
+perihelia = years[1:-1][(distance[1:-1] < distance[:-2]) & (distance[1:-1] < distance[2:])]
+
+fig, ax = plt.subplots(figsize=(9, 5.5), layout="constrained")
+for key, label, color in [
+    ("Sunlight and tides", "Full sunlight and tides", "#086978"),
+    ("Sunlight", "Sunlight alone", "#d1702a"),
+    ("Tides", "Tides alone", "#7a4a9e"),
+]:
+    ax.plot(*widening(runs[key]), color=color, lw=2, label=label)
+ax.plot(years, 7 * exposure, "--", color="0.35", label="McMahon & Scheeres (2010), sunlight alone")
+ax.fill_between(years, 0.9 * years, 1.5 * years, color="0.75", label="Observed, Scheirich et al. (2021)")
+for passage in perihelia:
+    ax.axvline(passage, color="0.75", ls=":", zorder=0)
+ax.set(xlabel="Years since 25 May 2017", ylabel="Change of the semimajor axis (cm)", xlim=(0, years[-1]))
+ax.legend(frameon=False, loc="upper left")
+plt.show()
+
+# %%
+# The dotted lines mark perihelia. Sunlight widens the orbit in steps there, while
+# the tides work at a steady rate. Even with all of this physics, the orbit grows about
+# eight times too fast. That leaves the shape of Squannit itself.
+
+# %%
+# Three kinds of fruit
+# --------------------
+#
+# A symmetric body feels no net push along its orbit, so the drift comes from
+# the lumps of Squannit. Compare its radar shape with ellipsoids of the same volume
+# and ratios of moments:
+#
+# - a **watermelon** is smooth,
+# - a **durian** has many small bumps. Each vertex moves at random by up to 5%
+#   of the shortest semiaxis, close to the case :math:`i = 4`, :math:`h = 0.1` of
+#   Ćuk et al. (2024) [#cuk_byorp_2024]_, and
+# - a **kiwano**, or horned melon, has 40 large horns in random places. Each is
+#   20% of the shortest semiaxis high.
+
+semiaxes, _ = squannit.ellipsoid()
+
+
+def fruit(kind, seed=0):
+    mesh = ShapeModel.from_ellipsoid(*semiaxes, subdivisions=4, unit="m")
+    points, short = mesh.vertices, semiaxes[2]
+    up = points / np.linalg.norm(points, axis=1)[:, None]
+    if kind == "durian":
+        random = np.random.default_rng([2024, seed])
+        points = points + 0.05 * short * random.uniform(-1, 1, (len(points), 1)) * up
+    elif kind == "kiwano":
+        random = np.random.default_rng([2025, seed])
+        width, horns = 0.15 * short, []
+        while len(horns) < 40:
+            # Spread the horns evenly over the area, and keep them apart.
+            ray = random.normal(size=3)
+            ray /= np.linalg.norm(ray)
+            even = random.random() < np.linalg.norm(ray / semiaxes) * short
+            if even and all(np.linalg.norm(ray * semiaxes - h) > 3 * width for h in horns):
+                horns.append(ray * semiaxes)
+        distance = np.linalg.norm(points[:, None] - np.array(horns), axis=2)
+        points = points + 0.2 * short * np.exp(-0.5 * (distance / width) ** 2).sum(axis=1)[:, None] * up
+    mesh = ShapeModel(points, mesh.faces, unit="m")
+    if kind != "watermelon":
+        mesh = principal(mesh)
+    return mesh.scaled((squannit.volume / mesh.volume) ** (1 / 3))
+
+
+shapes["watermelon"] = fruit("watermelon")
+shapes |= {f"{kind} {k + 1}": fruit(kind, k) for kind in ("durian", "kiwano") for k in range(3)}
+
+
+def draw(ax, mesh, view, sunlight=(-0.55, 0.55, 0.65)):
+    """Shade the facets that face the viewer, the far ones first."""
+    corners = view.apply(mesh.vertices)[mesh.faces]
+    normals = np.cross(corners[:, 1] - corners[:, 0], corners[:, 2] - corners[:, 0])
+    normals /= np.linalg.norm(normals, axis=1)[:, None]
+    near = np.flatnonzero(normals[:, 2] > 0)
+    near = near[np.argsort(corners[near, :, 2].mean(axis=1))]
+    shade = np.maximum(0, normals[near] @ np.array(sunlight) / np.linalg.norm(sunlight))
+    colors = plt.cm.bone(0.12 + 0.83 * shade)
+    ax.add_collection(PolyCollection(corners[near, :, :2], facecolors=colors, edgecolors=colors, linewidths=0.2))
+    ax.set(aspect="equal")
+    ax.axis("off")
+
+
+view = Rotation.from_euler("zx", [-35, -62], degrees=True)
+fig, axes = plt.subplots(1, 4, figsize=(12, 3.4), layout="constrained")
+titles = {"radar": "Radar shape × 1.3", "watermelon": "Watermelon", "durian 1": "Durian", "kiwano 1": "Kiwano"}
+for ax, (name, title) in zip(axes, titles.items(), strict=True):
+    draw(ax, shapes[name], view)
+    ax.set(xlim=(-430, 430), ylim=(-400, 400), title=title)
+axes[0].plot([-400, -200], [-370, -370], color="k", lw=2)
+axes[0].text(-300, -350, "200 m", ha="center")
+plt.show()
+
+# %%
 # Now give every kind of fruit the same sunlight and tides.
 
 print("All physics          deg/yr²   cm/yr")
@@ -542,5 +586,5 @@ plt.show()
 # .. [#mcmahon_kw4_2010] McMahon, J., Scheeres, D., 2010. Detailed prediction for the BYORP effect on binary near-Earth Asteroid (66391) 1999 KW4 and implications for the binary population. Icarus 209, 494–509. `doi:10.1016/j.icarus.2010.05.016 <https://doi.org/10.1016/j.icarus.2010.05.016>`_
 # .. [#scheirich_satellite_2021] Scheirich, P., Pravec, P., Kušnirák, P., Hornoch, K., McMahon, J., Scheeres, D.J., Čapek, D., Pray, D.P., Kučáková, H., Galád, A., Vraštil, J., Krugly, Y.N., Moskovitz, N., Avner, L.D., Skiff, B., McMillan, R.S., Larsen, J.A., Brucker, M.J., Tubbiolo, A.F., Cooney, W.R., Gross, J., Terrell, D., Burkhonov, O., Ergashev, K.E., Ehgamberdiev, Sh.A., Fatka, P., Durkee, R., Schunova, E.L., Inasaridze, R.Y., Ayvazian, V.R., Kapanadze, G., Gaftonyuk, N.M., Sanchez, J.A., Reddy, V., McGraw, L., Kelley, M.S., Molotov, I.E., 2021. A satellite orbit drift in binary near-Earth asteroids (66391) 1999 KW4 and (88710) 2001 SL9 — Indication of the BYORP effect. Icarus 360, 114321. `doi:10.1016/j.icarus.2021.114321 <https://doi.org/10.1016/j.icarus.2021.114321>`_
 # .. [#lawrence_radar_2020] Lawrence, K., Benner, L., 2020. Radar shape models of asteroids compiled by Lawrence Bundle V1.0. NASA Planetary Data System. `doi:10.26033/xtkf-wz81 <https://doi.org/10.26033/xtkf-wz81>`_
-# .. [#cuk_byorp_2024] Ćuk, M., Agrusa, H., Cueva, R.H., Ferrari, F., Hirabayashi, M., Jacobson, S.A., McMahon, J., Michel, P., Sánchez, P., Scheeres, D.J., Schwartz, S., Walsh, K.J., Zhang, Y., 2024. BYORP and Dissipation in Binary Asteroids: Lessons from DART. The Planetary Science Journal 5, 166. `doi:10.3847/PSJ/ad5d5e <https://doi.org/10.3847/PSJ/ad5d5e>`_
 # .. [#rozitis_thermal_2018] Rozitis, B., Brown, E.C., Green, S.F., Lowry, S.C., Fitzsimmons, A., Rozek, A., Snodgrass, C., Weissman, P., Zegmott, T., 2018. Thermal inertia of binary near-Earth asteroids. Didymos Observer Workshop, Prague. `Abstract <https://www.asu.cas.cz/~didymos/contents/abstracts/pdf/abstracts_0014.pdf>`_
+# .. [#cuk_byorp_2024] Ćuk, M., Agrusa, H., Cueva, R.H., Ferrari, F., Hirabayashi, M., Jacobson, S.A., McMahon, J., Michel, P., Sánchez, P., Scheeres, D.J., Schwartz, S., Walsh, K.J., Zhang, Y., 2024. BYORP and Dissipation in Binary Asteroids: Lessons from DART. The Planetary Science Journal 5, 166. `doi:10.3847/PSJ/ad5d5e <https://doi.org/10.3847/PSJ/ad5d5e>`_
