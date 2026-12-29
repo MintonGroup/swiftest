@@ -63,6 +63,8 @@ swiftest/_version.py
 !src/globals/
 !src/helio/
 !src/main/
+!src/main/*.cpp
+!docs/swiftest.1
 !src/misc/
 !src/netcdf_io/
 !src/operator/

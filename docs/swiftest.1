@@ -1,0 +1,174 @@
+.Dd December 28, 2026
+.Dt SWIFTEST 1
+.Os
+.Sh NAME
+.Nm swiftest
+.Nd prepare, integrate and inspect gravitational N-body systems
+.Sh SYNOPSIS
+.Nm
+.Op Ar integrator
+.Ar parameters
+.Op Ar style
+.Nm
+.Fl Fl init Ar bodies.csv
+.Op Fl Fl output Ar directory
+.Op Fl Fl t0 Ar epoch
+.Op Fl Fl units Ar mu2kg du2m tu2s
+.Nm
+.Fl Fl follow Ar name
+.Op Fl Fl follow Ar name ...
+.Op Fl Fl input Ar directory
+.Op Fl Fl output Ar file
+.Nm
+.Fl Fl list | Fl Fl left
+.Op Fl Fl input Ar directory
+.Op Fl Fl output Ar file
+.Nm
+.Fl Fl coarray
+.Op Ar integrator
+.Ar parameters
+.Op Ar style
+.Nm
+.Fl Fl migrate
+.Fl Fl param Ar path
+.Nm
+.Fl Fl migrate Ar arguments ...
+.Nm
+.Fl h | Fl Fl help | Fl v | Fl Fl version
+.Sh DESCRIPTION
+.Nm
+runs a simulation in the current working directory.
+Use a YAML parameter file with
+.Cm algorithms.integrator
+or specify an integrator before a YAML or classic parameter file.
+The command line overrides the file.
+Integrators include
+.Cm whm , helio , rmvs , symba , tu , tu4
+and
+.Cm ias15 .
+Display styles include
+.Cm progress , classic
+and
+.Cm quiet .
+.Pp
+The following operations are available:
+.Bl -tag -width Ds
+.It Fl Fl init Ar bodies.csv
+Write a single-frame Arrow initial condition collection.
+The default destination is
+.Pa init_cond.swiftest .
+.It Fl Fl t0 Ar epoch
+Set the initial time in simulation units.
+The default is zero.
+.It Fl Fl units Ar mu2kg du2m tu2s
+Specify the mass unit in kilograms, the length unit in metres and the
+time unit in seconds.
+Defaults are 1.988409870698051e30, 149597870700 and 31557600.
+Use the same scales and epoch in the parameter file.
+.It Fl Fl follow Ar name
+Write one CSV row per saved frame in which the named body is present.
+Repeat the option to select multiple names.
+Matching is exact and case sensitive.
+All IDs with the selected name are included.
+.It Fl Fl left
+Write the states present in the last frame.
+.It Fl Fl list
+Write the body registry as CSV with columns id, name and particle_type.
+This includes bodies that have since been removed.
+.It Fl Fl input Ar directory
+Read an Arrow collection instead of the default
+.Pa data.swiftest .
+.It Fl Fl output Ar path
+Create a new collection directory for initialization or a new CSV file
+for analysis.
+Analysis defaults to standard output, also selected by a single dash.
+Existing destinations are refused.
+.It Fl Fl coarray
+Run the adjacent
+.Pa swiftest_caf
+worker with the remaining arguments.
+Requires a coarray build.
+Use the launcher or image-count environment variable for your Fortran runtime.
+.It Fl Fl migrate Fl Fl param Ar path
+Convert a classic
+.Pa .in
+file or a directory's
+.Pa param.in
+to a new sibling YAML file with top-level keys.
+The native converter accepts one unquoted key and value per line.
+It preserves the original file.
+.It Fl Fl migrate Ar arguments ...
+Forward other migration commands to
+.Pa swiftest-migrate
+on the search path.
+Legacy NetCDF conversion and Arrow upgrades require the Python package.
+Use
+.Fl Fl migrate Fl Fl help
+for those options.
+.It Fl h , Fl Fl help
+Print command usage.
+.It Fl v , Fl Fl version
+Print version information.
+.El
+.Sh DATA FORMATS
+The CSV header must be
+.Bd -literal -offset indent
+name,Gmass,radius,x,y,z,vx,vy,vz
+.Ed
+.Pp
+Supply one body per line with a unique name of at most 32 bytes.
+Quote names containing commas and double any embedded quotes.
+The first row is the central body with positive gravitational parameter
+and zero position and velocity.
+Other rows with positive Gmass are massive bodies.
+Zero Gmass and zero radius specify a test particle.
+IDs start at zero in input order.
+Gmass is the gravitational constant times mass in simulation units.
+Use Cartesian positions and velocities relative to the central body.
+.Pp
+The follow and left operations read XV or XVEL states and write
+.Bd -literal -offset indent
+time,id,name,x,y,z,vx,vy,vz
+.Ed
+.Pp
+Coordinates use the simulation units and central-body origin.
+.Sh EXIT STATUS
+The analysis and initialization commands return zero on success and
+a nonzero status on error.
+.Sh EXAMPLES
+Create
+.Pa bodies.csv
+with illustrative orbital states:
+.Bd -literal -offset indent
+name,Gmass,radius,x,y,z,vx,vy,vz
+Sun,39.476926414,0.00465,0,0,0,0,0,0
+Mars,1.27e-5,2.26e-5,1.524,0,0,0,5.09,0
+Tracer,0,0,2,0,0,0,4.44,0
+.Ed
+.Pp
+Create
+.Pa param.yaml
+in the same directory:
+.Bd -literal -offset indent
+algorithms: {integrator: whm, interaction_loops: triangular}
+time: {t0: 0, tstop: 0.04, dt: 0.01}
+units:
+  mu2kg: 1.988409870698051e30
+  du2m: 149597870700
+  tu2s: 31557600
+input: {in_type: ARROW, in_form: XV, nc_in: init_cond.swiftest}
+output:
+  istep_out: 1
+  bin_out: data.swiftest
+  out_type: ARROW
+  out_form: XV
+.Ed
+.Pp
+Prepare the collection, run the simulation and inspect its results:
+.Bd -literal -offset indent
+swiftest \-\-init bodies.csv
+swiftest param.yaml quiet
+swiftest \-\-list
+swiftest \-\-follow Mars \-\-output mars.csv
+swiftest \-\-left
+.Ed
