@@ -38,7 +38,7 @@ def test_ringmoons_symba_needs_min_gmfrag(tmp_path: Path):
     sim = swiftest.Simulation(
         simdir=tmp_path / "run", integrator="symba", extensions={"ringmoons": {"conversions": True}}, verbose=False
     )
-    with pytest.raises(ValueError, match="minimum_fragment_gmass"):
+    with pytest.raises(ValueError, match="fragment_min_gmass"):
         sim.run(verbose=False)
     assert sim.param["RINGMOONS_CONVERSIONS"] is True
 

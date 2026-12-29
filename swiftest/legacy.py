@@ -1750,7 +1750,6 @@ def build_swiftest_param_from_legacy(
         "RESTART": False,
         "TIDES": False,
         "YARKOVSKY": False,
-        "YARKOVSKY_SCHACH": False,
     }
     return swiftest_param, inferred_integrator, unit_label
 

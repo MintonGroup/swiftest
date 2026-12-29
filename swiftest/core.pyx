@@ -1097,7 +1097,7 @@ def mesh_recoil(vertices, faces, sun, rays=256):
     """
     Photon forces and torques on a closed mesh without thermal inertia, as the solver's facet radiation applies them.
 
-    Each result covers the choices NONE, SHADOW, RECAPTURE and HEATING of ``facet_self_interaction``, in that order, which
+    Each result covers the choices NONE, SHADOW, RECAPTURE and HEATING of ``mesh_self_interaction``, in that order, which
     share their shadow rays.
 
     Parameters

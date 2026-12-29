@@ -106,8 +106,8 @@ with tempfile.TemporaryDirectory() as tmpdir:
         dt=1.0 / 60.0,
         tstep_out=1000.0,
         mtiny=0.5 * ms,
-        minimum_fragment_mass=1e-4 * ms,
-        nfrag_reduction=30.0,
+        fragment_min_mass=1e-4 * ms,
+        fragment_reduction=30.0,
     )
 
     # %%

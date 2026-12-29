@@ -183,7 +183,7 @@ def velocity(sim, name="Rock"):
 
 @pytest.mark.parametrize("choice", range(4))
 def test_choices_in_a_run(tmp_path, choice):
-    sim = light(tmp_path, pitted(), facet_self_interaction=CHOICES[choice].lower())
+    sim = light(tmp_path, pitted(), mesh_self_interaction=CHOICES[choice].lower())
     mesh = sim.shapes[1].mesh
     force, torque, incident, incident_torque, _ = recoil(mesh, [[-1, 0, 0]])
     shadow = min(choice, 1)
@@ -211,7 +211,7 @@ def test_heat_columns_reach_the_instantaneous_limit(tmp_path):
 
 
 def test_restart_with_exchange(tmp_path):
-    options = {"gamma": 250, "spin": 0.36, "dt": 5, "steps": 200, "pressure": 4.5e-6, "facet_mutual_heating": True}
+    options = {"gamma": 250, "spin": 0.36, "dt": 5, "steps": 200, "pressure": 4.5e-6, "mesh_mutual_heating": True}
     sim = light(tmp_path, pitted(), others=[("Other", [0.0, 600.0, 0.0])], **options)
     original = sim.to_xarray("data")
     assert np.isfinite(original.rot.sel(name=["Rock", "Other"]).values).all()  # The two do not meet
@@ -228,7 +228,7 @@ def test_mutual_heating_of_two_spheres(tmp_path, gamma):
     """The push of a diffuse sphere at a phase angle of 90 degrees, from Lambert's phase function."""
     mesh = ShapeModel.from_ellipsoid(10, 10, 10, unit="m", subdivisions=4)
     others = [("Other", [0.0, 200.0, 0.0])]
-    runs = [light(tmp_path / str(on), mesh, others=others, gamma=gamma, steps=2, facet_mutual_heating=on) for on in (False, True)]
+    runs = [light(tmp_path / str(on), mesh, others=others, gamma=gamma, steps=2, mesh_mutual_heating=on) for on in (False, True)]
     push = velocity(runs[1]) - velocity(runs[0])
     flux = 1e4 * (10 / 200) ** 2 * 2 / (3 * np.pi)
     np.testing.assert_allclose(push[1], -flux * np.pi * 100 * (1 + 4 / 9) * 0.1 / 1e10, rtol=0.01)
@@ -239,9 +239,9 @@ def test_mutual_heating_of_two_spheres(tmp_path, gamma):
 
 def test_inputs(tmp_path):
     sim = swiftest.Simulation(simdir=tmp_path, verbose=False)
-    with pytest.raises(ValueError, match="facet_self_interaction"):
-        sim.set_parameter(facet_self_interaction="mirrors")
-    with pytest.raises(ValueError, match="facet_view_rays"):
-        sim.set_parameter(facet_view_rays=0)
+    with pytest.raises(ValueError, match="mesh_self_interaction"):
+        sim.set_parameter(mesh_self_interaction="mirrors")
+    with pytest.raises(ValueError, match="mesh_view_rays"):
+        sim.set_parameter(mesh_view_rays=0)
     with pytest.raises(ValueError, match="closed"):
         core.mesh_recoil(np.eye(3), [[0, 1, 2]], [[1, 0, 0]])

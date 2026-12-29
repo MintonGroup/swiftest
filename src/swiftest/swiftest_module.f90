@@ -1851,6 +1851,13 @@ module swiftest
             !! Message to pass if iostat /= 0
       end subroutine swiftest_io_param_reader
 
+      module subroutine swiftest_io_log_param(param, paths, values)
+         implicit none
+         class(swiftest_parameters), intent(in) :: param     !! Current run configuration parameters
+         character(len=*),           intent(in) :: paths(:)  !! The path of each setting of the file
+         character(len=*),           intent(in) :: values(:) !! Its value as YAML
+      end subroutine swiftest_io_log_param
+
       module subroutine swiftest_io_param_writer(self, unit, iotype, v_list, iostat, iomsg)
          implicit none
          class(swiftest_parameters), intent(in)    :: self

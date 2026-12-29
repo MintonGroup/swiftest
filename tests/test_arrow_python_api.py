@@ -301,8 +301,8 @@ def test_pure_arrow_fraggle_collision_tree_lineage_and_encounters(tmp_path: Path
         istep_out=1,
         dump_cadence=1,
         collision_model="fraggle",
-        nfrag_reduction=10.0,
-        minimum_fragment_gmass=0.01 * 7e-10,
+        fragment_reduction=10.0,
+        fragment_min_gmass=0.01 * 7e-10,
         gmtiny=0.50 * 7e-10,
         encounter_save="BOTH",
         rotation=True,
@@ -379,7 +379,7 @@ def test_pure_arrow_ringmoons_simulation(tmp_path: Path):
     with swiftest.Simulation(
         simdir=simdir,
         integrator="symba",
-        extensions={"ringmoons": {"conversions": False}},
+        extensions={"ringmoons": {"conversions": False, "yarkovsky_schach": True}},
         init_cond_file_type="ARROW",
         output_file_type="ARROW",
         output_format="XV",
@@ -390,7 +390,6 @@ def test_pure_arrow_ringmoons_simulation(tmp_path: Path):
         dt=20.0,
         istep_out=5,
         dump_cadence=2,
-        yarkovsky_schach=True,
         verbose=False,
     ) as sim:
         sim.clean()

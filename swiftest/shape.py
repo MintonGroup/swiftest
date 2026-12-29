@@ -288,7 +288,7 @@ class ShapeModel:
         has 2/3 of this recoil.
 
         ``self_interaction`` is what the facets do to each other's light, as for the simulation parameter
-        ``facet_self_interaction``: ``"none"``, ``"shadow"``, ``"recapture"`` or ``"heating"``. The last two
+        ``mesh_self_interaction``: ``"none"``, ``"shadow"``, ``"recapture"`` or ``"heating"``. The last two
         trace ``rays`` rays from each facet.
         """
         sun = np.asarray(direction, dtype=float)

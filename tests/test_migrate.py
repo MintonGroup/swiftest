@@ -352,8 +352,8 @@ def test_migrate_fraggle_collisions_encounters_and_lineage(tmp_path: Path):
         collision_model="fraggle",
         encounter_save="both",
         gmtiny=0.50 * body_gmass[1],
-        minimum_fragment_gmass=2e-10,
-        nfrag_reduction=10.0,
+        fragment_min_gmass=2e-10,
+        fragment_reduction=10.0,
         verbose=False,
     )
     sim.add_solar_system_body("Sun", verbose=False)
@@ -407,7 +407,7 @@ def test_migrate_ringmoons_and_float32_precision(tmp_path: Path):
     sim = swiftest.Simulation(
         simdir=simdir,
         integrator="symba",
-        extensions={"ringmoons": {"conversions": False}},
+        extensions={"ringmoons": {"conversions": False, "yarkovsky_schach": True}},
         MU2KG=m_cb,
         DU2M=r_cb,
         TU="yr",
@@ -415,7 +415,6 @@ def test_migrate_ringmoons_and_float32_precision(tmp_path: Path):
         dt=20.0,
         istep_out=5,
         dump_cadence=1,
-        yarkovsky_schach=True,
         verbose=False,
     )
     sim.clean()

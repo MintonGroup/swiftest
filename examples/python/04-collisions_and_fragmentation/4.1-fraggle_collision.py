@@ -28,7 +28,7 @@ import swiftest
 # -----------
 # Units are the default AU, years and solar masses: masses are given as :math:`G m` in AU³/yr², spins in degrees per
 # year. The bodies have the density of rock, from which Swiftest computes their radii, except in the pure hit and run,
-# which sets the radii directly. ``nfrag_reduction`` thins out the fragments that Fraggle generates, to keep the
+# which sets the radii directly. ``fragment_reduction`` thins out the fragments that Fraggle generates, to keep the
 # animations light.
 
 pair = (np.array([1.0, -5.0e-5, 0.0]), np.array([1.0, 5.0e-5, 0.0]))
@@ -108,7 +108,7 @@ scenarios = {
         "rot": [[0.0, 0.0, 0.0], [0.0, 0.0, 1.0e5]],
         "tstop": 2.0e-4,
         "zoom": 2.0,
-        "nfrag_reduction": 1.0,
+        "fragment_reduction": 1.0,
     },
     "merge": {
         "title": "Merger",
@@ -117,7 +117,7 @@ scenarios = {
         "vh": [[0.04, 6.28, 0.0], [0.05, 6.18, 0.0]],
         "rot": no_spin,
         "tstop": 5.0e-3,
-        "nfrag_reduction": 1.0,
+        "fragment_reduction": 1.0,
     },
     "merge_spinner": {
         "title": "Spin barrier prevents a merger",
@@ -126,7 +126,7 @@ scenarios = {
         "vh": [[0.04, 6.28, 0.0], [0.05, 6.18, 0.0]],
         "rot": [[0.0, 0.0, -1.2e6], [0.0, 0.0, 0.0]],
         "tstop": 5.0e-3,
-        "nfrag_reduction": 1.0,
+        "fragment_reduction": 1.0,
     },
     "supercatastrophic_multi": {
         "title": "Four-body supercatastrophic disruption",
@@ -135,9 +135,9 @@ scenarios = {
         "rh": np.array([1.0, 0.0, 0.0]) + 1e-4 * corners,
         "vh": np.array([0.0, 6.28, 0.0]) - 2.0 * corners,
         "rot": [[0.0, 0.0, w] for w in (1e5, -2e5, 3e5, 0.0)],
-        "nfrag_reduction": 5.0,
+        "fragment_reduction": 5.0,
         "gmtiny": 0.10,
-        "minimum_fragment_gmass": 0.05,
+        "fragment_min_gmass": 0.05,
         "zoom": 1.0,
     },
 }
@@ -173,8 +173,8 @@ def run_collision(simdir, case):
         tstop=tstop,
         istep_out=1,
         gmtiny=case.get("gmtiny", 0.50) * projectile_gm,
-        minimum_fragment_gmass=case.get("minimum_fragment_gmass", 0.01) * projectile_gm,
-        nfrag_reduction=case.get("nfrag_reduction", 10.0),
+        fragment_min_gmass=case.get("fragment_min_gmass", 0.01) * projectile_gm,
+        fragment_reduction=case.get("fragment_reduction", 10.0),
     )
     return sim
 

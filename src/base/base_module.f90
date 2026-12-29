@@ -236,6 +236,8 @@ module base
          !! length of the step, dt
       logical :: ltides         = .false.
          !! Include tidal dissipation
+      logical :: lradiation_enabled = .true.
+         !! RADIATION_ENABLED: the master switch of the effects of radiation. False turns all of them off
       logical :: lfacet_radiation_request = .true.
          !! FACET_RADIATION: resolve photon forces and torques on the illuminated rotating meshes wherever they apply
       logical :: lfacet_radiation = .false.

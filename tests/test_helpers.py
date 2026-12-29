@@ -239,7 +239,7 @@ def test_collision_movie(tmp_path, plt):
     sim.add_solar_system_body("Sun")
     sim.add_body(name=["Target", "Projectile"], Gmass=[1e-7, 1e-8], rh=[[1.0, -5e-5, 0.0], [1.0, 5e-5, 0.0]],
                  vh=[[0.04, 6.28, 0.0], [0.05, 6.18, 0.0]], rot=[[0.0, 0.0, 0.0]] * 2, density=[3000.0, 3000.0])  # fmt: skip
-    sim.run(dt=1.25e-3, tstop=5e-3, istep_out=1, gmtiny=5e-9, minimum_fragment_gmass=1e-10)
+    sim.run(dt=1.25e-3, tstop=5e-3, istep_out=1, gmtiny=5e-9, fragment_min_gmass=1e-10)
     animation = swiftest.visualize.collision_movie(sim, nframes=20, title="Merger")
     for k in (0, 10, 19):
         bodies, diameters = animation._func(k)

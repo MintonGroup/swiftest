@@ -2280,6 +2280,7 @@ contains
       param%lthermal_pl = param%lyarkovsky .or. param%lradiation
       id = nbody_system%get_ledger_id("facet_radiation")
       if (id > 0) nbody_system%ledger(id)%name = ""
+      write(param%display_unit, '(A)') " Radiation on meshes is off: no body with a mesh is lit by a light source."
 
       return
    end subroutine swiftest_facet_radiation_resolve

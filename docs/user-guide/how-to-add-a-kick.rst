@@ -443,10 +443,13 @@ Now we will navigate to the Python side of Swiftest. The relevant directory is *
 
 - Add the new parameter to the parameter schema, *parameters.yaml*.
 
-    - Every run parameter has one entry there: its parameter file key, the argument that sets it, its type, default,
-      section and a one-line description. The Python side builds its parameter maps, defaults, type lists and the
+    - Every run parameter has one entry there: its key, its place in ``param.yaml`` (its path), the argument that sets it, its type, default
+      and a one-line description. The Python side builds its parameter maps, defaults, type lists and the
       :doc:`parameter reference <parameters>` from it, and a test checks that its keys are the ones the Fortran reader
       (``swiftest_io_param_reader``) knows.
+    - Add the path and the key to ``PARAM_YAML_PATHS`` in *src/misc/param_yaml_module.f90*, in the same order as in
+      *parameters.yaml* (a test compares the two). If the parameter only matters while another one is on, add that
+      condition to ``swiftest_io_log_param`` in *swiftest_io.f90*, so that the log leaves it out otherwise.
     - Following our example:
 
     .. code-block:: yaml
@@ -455,7 +458,7 @@ Now we will navigate to the Python side of Swiftest. The relevant directory is *
           argument: yarkovsky
           type: bool
           default: false
-          section: physics
+          path: physics.radiation.sphere_bodies.yarkovsky.enabled
           description: Apply the Yarkovsky thermal recoil force to rotating massive bodies
 
 - Handle the argument in *simulation.py*.
@@ -491,11 +494,16 @@ Now we will navigate to the Python side of Swiftest. The relevant directory is *
             needs_rotation = (
                 .
                 .
-                or param.get("YARKOVSKY", False)
+                or _params.radiation_effect(param, "YARKOVSKY")
                 .
                 .
             )
 
+    - An effect of radiation, like this one, is also subject to the master switch ``physics.radiation.enabled`` (the
+      argument ``radiation``). Add its key to ``RADIATION_SWITCHES`` in *_params.py*, read it with
+      ``_params.radiation_effect()``, which is False when the master switch is, and turn it off with the others where
+      ``swiftest_io_param_reader()`` handles ``lradiation_enabled``. A setting that is not an effect of radiation is read
+      with ``param.get()``.
     - Add the argument to the names that ``get_feature()`` reports.
 
 - We will now add the new particle features and related checks to *simulation.py* 
@@ -600,7 +608,7 @@ Now we will navigate to the Python side of Swiftest. The relevant directory is *
         emissivity = arguments["emissivity"]
         .
         .
-        if self.param["YARKOVSKY"]:
+        if _params.radiation_effect(self.param, "YARKOVSKY"):
             if albedo is None:
                 raise ValueError("Yarkovsky effect modeling requires albedo values for all bodies")
             if emissivity is None:
@@ -650,7 +658,7 @@ Now we will navigate to the Python side of Swiftest. The relevant directory is *
 
             .
             .
-            if self.param["YARKOVSKY"]:
+            if _params.radiation_effect(self.param, "YARKOVSKY"):
                 if arguments["albedo"] is None:
                     raise ValueError("Yarkovsky effect modeling requires albedo values for all bodies")
                 if arguments["emissivity"] is None:

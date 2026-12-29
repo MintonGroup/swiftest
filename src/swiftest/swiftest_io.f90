@@ -1112,6 +1112,7 @@ contains
       integer(I4B),               intent(out)   :: iostat     !! IO status code
       character(len=*),           intent(inout) :: iomsg      !! Message to pass if iostat /= 0
       ! Internals
+      logical                        :: byorp_set               !! Does the input file switch BYORP on or off?
       logical                        :: tstart_set              !! Is the start time set in the input file?
       logical                        :: tstop_set               !! Is the final time set in the input file?
       logical                        :: dt_set                  !! Is the step size set in the input file?
@@ -1128,12 +1129,16 @@ contains
       character(STRMAX), allocatable :: yaml_lines(:)           !! The YAML file as classic parameter lines
       logical, allocatable           :: yaml_core(:)            !! Whether each of those keys is a core key
       integer(I4B)                   :: iyaml, yaml_ierr
+      character(STRMAX), allocatable :: log_paths(:), log_values(:) !! The settings as nested YAML, for the log
+      character(STRMAX)              :: log_path, log_value
+      character(len=:), allocatable  :: yaml_path, yaml_value
       logical                        :: lbad_flag               !! Was a logical parameter given a value that is not one?
       real(DP)                       :: tlast                   !! Time of the last output frame, for a restart
       logical                        :: lfound_last             !! Whether the output has a frame to restart from
       ! Set here, not in the declarations, which would SAVE them from one call to the next (a nested simulation reads
       ! its own parameter file in the same process)
       tstart_set = .false.
+      byorp_set = .false.
       tstop_set = .false.
       dt_set = .false.
       lclose_plpl_set = .false.
@@ -1151,7 +1156,7 @@ contains
 #endif
          lyaml = param_yaml_is_yaml(param%param_file_name)
          if (lyaml) then
-            call param_yaml_to_lines(param%param_file_name, yaml_lines, yaml_core, yaml_ierr, iomsg)
+            call param_yaml_to_lines(param%param_file_name, yaml_lines, yaml_core, yaml_ierr, iomsg, log_paths, log_values)
             if (yaml_ierr /= 0) then
                iostat = -1
                go to 667
@@ -1160,6 +1165,7 @@ contains
             open(unit = unit, file = param%param_file_name, status = 'old', err = 667, iomsg = iomsg)
          end if
          iyaml = 0
+         if (.not. lyaml) allocate(log_paths(0), log_values(0))
          do
             if (lyaml) then
                iyaml = iyaml + 1
@@ -1175,6 +1181,13 @@ contains
                ! Read the pair of tokens. The first one is the parameter name, the second is the value.
                param_name = swiftest_io_get_token(line_trim, ifirst, ilast, iostat)
                if (param_name == '') cycle ! No parameter name (usually because this line is commented out)
+               if (.not. lyaml) then
+                  call param_yaml_from_line(line_trim, yaml_path, yaml_value)
+                  log_path = yaml_path
+                  log_value = yaml_value
+                  log_paths = [log_paths, log_path]
+                  log_values = [log_values, log_value]
+               end if
                call swiftest_io_toupper(param_name)
                ifirst = ilast + 1
                param_value = swiftest_io_get_token(line_trim, ifirst, ilast, iostat)
@@ -1293,6 +1306,11 @@ contains
                case ("BYORP")
                   call swiftest_io_toupper(param_value)
                   call set_flag(param%lbyorp)
+                  if (lbad_flag) go to 667
+                  byorp_set = .true.
+               case ("RADIATION_ENABLED")
+                  call swiftest_io_toupper(param_value)
+                  call set_flag(param%lradiation_enabled)
                   if (lbad_flag) go to 667
                case ("RIGID_ROTATION")
                   call swiftest_io_toupper(param_value)
@@ -1575,6 +1593,17 @@ contains
             write(iomsg, *) 'Valid simulation time not set: give TSTOP and DT'
             iostat = -1
             return
+         end if
+         ! A table of BYORP coefficients switches BYORP on, unless the file says that it is off
+         if (byorp_set .and. .not. param%lbyorp) param%byorp_file = ""
+         ! With radiation off, all its effects are, whatever their own switches say
+         if (.not. param%lradiation_enabled) then
+            param%lradiation = .false.
+            param%lyarkovsky = .false.
+            param%lyorp = .false.
+            param%lbyorp = .false.
+            param%byorp_file = ""
+            param%lfacet_radiation_request = .false.
          end if
          if (.not. tstart_set) param%tstart = param%t0 ! A new run starts at T0
          param%tgrid = param%t0 ! Steps from T0, unless a restart moves the grid
@@ -2152,8 +2181,9 @@ contains
 #ifdef COARRAY
             if (this_image() == 1 .or. self%log_output) then
 #endif
-               ! The log shows only the parameters that take part in the run
-               call self%writer(unit = self%display_unit, iotype = "LOG", v_list = [0], iostat = iostat, iomsg = iomsg)
+               ! The log records the parameter file, with only the settings that take part in the run. Only the first
+               ! image of a coarray run reads the file.
+               if (allocated(log_paths)) call swiftest_io_log_param(self, log_paths, log_values)
                if (self%log_output) flush(self%display_unit)
 #ifdef COARRAY
             end if !(this_image() == 1)
@@ -2219,12 +2249,183 @@ contains
    end subroutine swiftest_io_param_reader
 
 
+   module subroutine swiftest_io_log_param(param, paths, values)
+      !! author: David A. Minton
+      !!
+      !! Record the parameter file at the top of the run's log, as nested YAML, with only the settings that take part in the
+      !! run. A switch that is off is shown as false, without the settings that go with it; settings that the integrator
+      !! does not use are left out.
+      implicit none
+      ! Arguments
+      class(swiftest_parameters), intent(in) :: param     !! Current run configuration parameters
+      character(len=*),           intent(in) :: paths(:)  !! The path of each setting of the file
+      character(len=*),           intent(in) :: values(:) !! Its value as YAML
+      ! Internals
+      logical, allocatable :: lkeep(:)
+      character(len=STRMAX), allocatable :: all_paths(:), all_values(:)
+      character(len=STRMAX) :: padded
+      logical :: lsymba, lcollide, lfraggle, lvok, lrad
+      integer(I4B) :: i
+
+      ! SyMBA splits the massive bodies at GMTINY
+      lsymba = param%lmtiny_pl
+      ! The integrators that resolve collisions with the collision models: the others merge every collision
+      lcollide = param%lclose .and. ((lsymba .and. param%lclose_plpl) .or. (param%integrator == INT_IAS15))
+      lfraggle = lcollide .and. (param%collision_model == "FRAGGLE")
+      lvok = param%lyarkovsky .and. (param%yarkovsky_model == "VOKROUHLICKY")
+
+      allocate(all_paths, source=paths)
+      allocate(all_values, source=values)
+      lrad = param%lradiation_enabled
+      if ((.not. any(paths == "physics.radiation.enabled")) .and. any(index(paths, "physics.radiation.") == 1)) then
+         ! The master switch, for a file that only has those of the effects
+         lrad = param%lradiation .or. param%lyarkovsky .or. param%lyorp .or. param%lbyorp .or. param%lfacet_radiation
+         padded = "physics.radiation.enabled"
+         all_paths = [all_paths, padded]
+         padded = "false"
+         if (lrad) padded = "true"
+         all_values = [all_values, padded]
+      end if
+
+      allocate(lkeep(size(all_paths)))
+      do i = 1, size(all_paths)
+         lkeep(i) = in_use(trim(all_paths(i)), trim(all_values(i)))
+      end do
+      write(param%display_unit, '(A)') "# Swiftest parameters in use, from " // trim(param%param_file_name)
+      call param_yaml_write(param%display_unit, pack(all_paths, lkeep), pack(all_values, lkeep))
+      write(param%display_unit, *)
+
+      return
+
+   contains
+
+      logical function in_use(path, value)
+         !! Whether a setting takes part in the run.
+         implicit none
+         character(len=*), intent(in) :: path  !! Its path
+         character(len=*), intent(in) :: value !! Its value as YAML
+         character(len=STRMAX) :: word
+         integer(I4B) :: n
+
+         word = value
+         call swiftest_io_toupper(word)
+         in_use = (len_trim(value) > 0) .and. (value /= '""') .and. (value /= "''") .and. (word /= "NULL") .and. (value /= "~")
+         if (.not. in_use) return
+
+         if (index(path, "physics.radiation.") == 1) in_use = lrad
+         select case (path)
+         case ("physics.radiation.enabled")
+            in_use = .true.
+         case ("checks.plpl")
+            in_use = lsymba .and. param%lclose
+         case ("time.dump_interval")
+            in_use = param%dump_cadence < 0
+         case ("checks.rmax")
+            in_use = param%rmax >= 0.0_DP
+         case ("checks.eject")
+            in_use = param%rmaxu >= 0.0_DP
+         case ("checks.qmin", "checks.qmin_coord", "checks.qmin_range")
+            in_use = param%qmin >= 0.0_DP
+
+         case ("physics.gmtiny")
+            in_use = lsymba
+         case ("physics.shape_gravity_inner")
+            in_use = param%shape_gravity_inner /= 1.5_DP
+         case ("physics.shape_gravity_outer")
+            in_use = param%shape_gravity_outer /= 2.0_DP
+
+         case ("physics.collisions.model")
+            in_use = lcollide
+         case ("physics.collisions.geometry")
+            in_use = param%lclose .and. (lcollide .or. (param%collision_geometry /= "SPHERE"))
+         case ("physics.collisions.coefficient_of_restitution")
+            in_use = lfraggle .or. (lcollide .and. (param%collision_model == "BOUNCE"))
+         case ("physics.collisions.bounce_mass_ratio")
+            in_use = lfraggle
+         case ("physics.collisions.fragments.min_gmass")
+            ! Also the mass at which Ringmoons turns seeds into bodies
+            in_use = lfraggle .or. param%lringmoons_conversions
+         case ("physics.collisions.fragments.reduction", "physics.collisions.fragments.max")
+            in_use = lfraggle
+         case ("physics.collisions.fragments.reference_gmass")
+            in_use = lfraggle .and. (param%nfrag_ref_GM > 0.0_DP)
+         case ("output.encounter_save")
+            in_use = lcollide .or. (lsymba .and. param%lclose)
+
+         case ("physics.rotation.rigid")
+            in_use = param%lrotation
+         case ("physics.tides.model", "physics.tides.pairs_file")
+            in_use = param%ltides
+
+         case ("physics.radiation.shadow_min_radius")
+            in_use = (param%lradiation .or. param%lfacet_radiation .or. lvok) .and. (param%radiation_shadow_rmin > 0.0_DP)
+         case ("physics.radiation.mesh_bodies.self_interaction", "physics.radiation.mesh_bodies.mutual_heating")
+            in_use = param%lfacet_radiation
+         case ("physics.radiation.mesh_bodies.view_rays")
+            in_use = param%lfacet_radiation .and. any(param%facet_self_interaction == ["RECAPTURE", "HEATING  "])
+         case ("physics.radiation.sphere_bodies.yarkovsky.model")
+            in_use = param%lyarkovsky
+         case ("physics.radiation.sphere_bodies.yarkovsky.rho_cp", &
+               "physics.radiation.sphere_bodies.yarkovsky.nlayer")
+            in_use = lvok
+         case ("physics.radiation.sphere_bodies.yorp.file")
+            in_use = param%lyorp
+         case ("physics.radiation.sphere_bodies.byorp.file")
+            in_use = param%lbyorp
+
+         case ("physics.tp_damping.tau_e")
+            in_use = param%tp_damping_tau_e > 0.0_DP
+         case ("physics.tp_damping.tau_i")
+            in_use = param%tp_damping_tau_i > 0.0_DP
+         case ("physics.tp_damping.nbin", "physics.tp_damping.plane_steps")
+            in_use = param%ltp_damping
+         case ("physics.tp_damping.rmin", "physics.tp_damping.rmax")
+            in_use = param%ltp_damping .and. (param%tp_damping_rmax > 0.0_DP)
+
+         ! The close encounter searches of SyMBA, and of RMVS for test particles
+         case ("algorithms.encounter_check")
+            in_use = lsymba .or. (param%integrator == INT_RMVS)
+         case ("algorithms.encounter_check_plpl")
+            in_use = lsymba .and. param%lclose_plpl
+         case ("algorithms.encounter_check_pltp")
+            in_use = lsymba .or. (param%integrator == INT_RMVS)
+         case ("algorithms.composition")
+            in_use = param%integrator == INT_TU4
+         case ("algorithms.ias15_epsilon")
+            in_use = param%integrator == INT_IAS15
+
+         case ("input.ring_file", "extensions.ringmoons.yarkovsky_schach")
+            in_use = param%lringmoons
+         case ("extensions.ringmoons.albedo", "extensions.ringmoons.emissivity", "extensions.ringmoons.rot_k", &
+               "extensions.ringmoons.gamma")
+            in_use = param%lringmoons .and. param%lyarkovsky_schach
+         case ("random.seed")
+            in_use = lfraggle .or. param%lringmoons .or. allocated(param%ext_param_name)
+
+         ! Coarrays are for the test particles of WHM, RMVS and Helio, and of SyMBA without CHK_PLPL
+         case ("algorithms.coarray")
+            in_use = param%lcoarray .or. (param%integrator == INT_WHM) .or. (param%integrator == INT_RMVS) .or. &
+                     (param%integrator == INT_HELIO) .or. (lsymba .and. .not. param%lclose_plpl)
+
+         case default
+            if (any([index(path, "run_state."), index(path, "retired."), index(path, "swifter.")] == 1)) then
+               in_use = .false. ! Read, but not used
+            else if (index(path, "extensions.") == 1) then
+               ! An extension that is on, with its settings as they are
+               n = index(path(12:) // ".", ".") + 10
+               in_use = any((paths == path(1:n)) .and. (values /= "false"))
+            end if
+         end select
+      end function in_use
+
+   end subroutine swiftest_io_log_param
+
+
    module subroutine swiftest_io_param_writer(self, unit, iotype, v_list, iostat, iomsg)
       !! author: David A. Minton
       !!
-      !! Dump integration parameters to file. With iotype "LOG" (the header of the run's log) a parameter that only
-      !! configures a feature, such as TIDE_MODEL, is left out when the feature is off; the files (param.resolved.in)
-      !! hold every parameter.
+      !! Dump every integration parameter to a file (param.resolved.in), in the classic form that a restart compares with
+      !! its own. The run's log holds the parameter file itself (swiftest_io_log_param).
       !!
       !! Adapted from David E. Kaufmann's Swifter routine io_param_restart.f90
       !! Adapted from Martin Duncan's Swift routine io_param_restart.f
@@ -2242,17 +2443,8 @@ contains
       ! Internals
       integer(I4B)                   :: nseeds, i
       integer(I4B), dimension(:), allocatable :: seed_now
-      logical :: lall, lvok, lsymba, lcollide
-
-      ! Every parameter, or (in the log) only those of the features in use
-      lall = (iotype /= "LOG")
 
       associate(param => self)
-         lvok = param%lyarkovsky .and. (param%yarkovsky_model == "VOKROUHLICKY")
-         ! SyMBA splits the massive bodies at GMTINY
-         lsymba = param%lmtiny_pl
-         ! The integrators that resolve collisions with the collision models: the others merge every collision
-         lcollide = param%lclose .and. ((lsymba .and. param%lclose_plpl) .or. (param%integrator == INT_IAS15))
          call io_param_writer_one("RESTART", param%lrestart, unit)
          call io_param_writer_one("T0", param%t0, unit)
          call io_param_writer_one("TSTART", param%tstart, unit)
@@ -2294,26 +2486,22 @@ contains
          call io_param_writer_one("RHILL_PRESENT", param%lrhill_present, unit)
          call io_param_writer_one("EXTRA_FORCE", param%lextra_force, unit)
          call io_param_writer_one("CHK_CLOSE", param%lclose, unit)
-         if (lall .or. lsymba) call io_param_writer_one("CHK_PLPL", param%lclose_plpl, unit)
+         call io_param_writer_one("CHK_PLPL", param%lclose_plpl, unit)
          call io_param_writer_one("ENERGY", param%lenergy, unit)
          call io_param_writer_one("GR", param%lgr, unit)
          call io_param_writer_one("ROTATION", param%lrotation, unit)
          if (len_trim(param%byorp_file) > 0) call io_param_writer_one("BYORP_FILE", param%byorp_file, unit)
-         if (lall .or. param%lbyorp) call io_param_writer_one("BYORP", param%lbyorp, unit)
-         if (lall .or. param%lrigid_rotation) call io_param_writer_one("RIGID_ROTATION", param%lrigid_rotation, unit)
+         call io_param_writer_one("BYORP", param%lbyorp, unit)
+         call io_param_writer_one("RIGID_ROTATION", param%lrigid_rotation, unit)
          call io_param_writer_one("TIDES", param%ltides, unit)
          if (len_trim(param%tide_pairs_file) > 0) call io_param_writer_one("TIDE_PAIRS_FILE", param%tide_pairs_file, unit)
-         if (lall .or. param%ltides) call io_param_writer_one("TIDE_MODEL", param%tide_model, unit)
+         call io_param_writer_one("TIDE_MODEL", param%tide_model, unit)
          call io_param_writer_one("FACET_RADIATION", param%lfacet_radiation_request, unit)
-         if (lall .or. param%lfacet_radiation) then
-            call io_param_writer_one("FACET_SELF_INTERACTION", param%facet_self_interaction, unit)
-            call io_param_writer_one("FACET_VIEW_RAYS", param%facet_view_rays, unit)
-            call io_param_writer_one("FACET_MUTUAL_HEATING", param%lfacet_mutual_heating, unit)
-         end if
+         call io_param_writer_one("FACET_SELF_INTERACTION", param%facet_self_interaction, unit)
+         call io_param_writer_one("FACET_VIEW_RAYS", param%facet_view_rays, unit)
+         call io_param_writer_one("FACET_MUTUAL_HEATING", param%lfacet_mutual_heating, unit)
          call io_param_writer_one("RADIATION", param%lradiation, unit)
-         ! The shadows of the radiation forces and of the Vokrouhlicky Yarkovsky model
-         if (lall .or. param%lradiation .or. param%lfacet_radiation .or. lvok) &
-            call io_param_writer_one("RADIATION_SHADOW_MIN_RADIUS", param%radiation_shadow_rmin, unit)
+         call io_param_writer_one("RADIATION_SHADOW_MIN_RADIUS", param%radiation_shadow_rmin, unit)
          if (param%ltp_damping) then
             call io_param_writer_one("TP_DAMPING_TAU_E", param%tp_damping_tau_e, unit)
             call io_param_writer_one("TP_DAMPING_TAU_I", param%tp_damping_tau_i, unit)
@@ -2323,28 +2511,17 @@ contains
             call io_param_writer_one("TP_DAMPING_PLANE_STEPS", param%tp_damping_plane_steps, unit)
          end if
          call io_param_writer_one("YORP", param%lyorp, unit)
-         if ((len_trim(param%yorp_file) > 0) .and. (lall .or. param%lyorp)) &
-            call io_param_writer_one("YORP_FILE", param%yorp_file, unit)
+         if (len_trim(param%yorp_file) > 0) call io_param_writer_one("YORP_FILE", param%yorp_file, unit)
          call io_param_writer_one("YARKOVSKY", param%lyarkovsky, unit)
-         if (lall .or. param%lyarkovsky) call io_param_writer_one("YARKOVSKY_MODEL", param%yarkovsky_model, unit)
-         ! The thermal state of the Vokrouhlicky model
-         if (lall .or. lvok) then
-            call io_param_writer_one("YARKOVSKY_RHO_CP", param%yarkovsky_rho_cp, unit)
-            call io_param_writer_one("YARKOVSKY_NLAYER", param%yarkovsky_nlayer, unit)
-         end if
+         call io_param_writer_one("YARKOVSKY_MODEL", param%yarkovsky_model, unit)
+         call io_param_writer_one("YARKOVSKY_RHO_CP", param%yarkovsky_rho_cp, unit)
+         call io_param_writer_one("YARKOVSKY_NLAYER", param%yarkovsky_nlayer, unit)
          call io_param_writer_one("YARKOVSKY_SCHACH", param%lyarkovsky_schach, unit)
          call io_param_writer_one("INTERACTION_LOOPS", param%interaction_loops, unit)
-         ! The close encounter searches of SyMBA, and of RMVS for test particles, and the encounters SyMBA and IAS15 save
-         if (lall .or. (lsymba .and. param%lclose_plpl)) &
-            call io_param_writer_one("ENCOUNTER_CHECK_PLPL", param%encounter_check_plpl, unit)
-         if (lall .or. lsymba .or. (param%integrator == INT_RMVS)) &
-            call io_param_writer_one("ENCOUNTER_CHECK_PLTP", param%encounter_check_pltp, unit)
-         if (lall .or. lcollide .or. (lsymba .and. param%lclose)) call io_param_writer_one("ENCOUNTER_SAVE", param%encounter_save, unit)
-         ! Coarray test particles are for WHM, RMVS, Helio, and SyMBA (when CHK_PLPL is disabled)
-         if (lall .or. param%lcoarray .or. (param%integrator == INT_WHM) .or. (param%integrator == INT_RMVS) &
-                  .or. (param%integrator == INT_HELIO) &
-                  .or. ((param%integrator == INT_SYMBA) .and. (.not. param%lclose_plpl))) &
-            call io_param_writer_one("COARRAY", param%lcoarray, unit)
+         call io_param_writer_one("ENCOUNTER_CHECK_PLPL", param%encounter_check_plpl, unit)
+         call io_param_writer_one("ENCOUNTER_CHECK_PLTP", param%encounter_check_pltp, unit)
+         call io_param_writer_one("ENCOUNTER_SAVE", param%encounter_save, unit)
+         call io_param_writer_one("COARRAY", param%lcoarray, unit)
 
          if (param%lenergy) then
             call io_param_writer_one("FIRSTENERGY", param%lfirstenergy, unit)
@@ -2353,21 +2530,16 @@ contains
 
          ! GMTINY splits the massive bodies under SyMBA. MIN_GMFRAG is the smallest fragment of Fraggle, and the mass at
          ! which Ringmoons turns seeds into bodies (RINGMOONS_CONVERSIONS).
-         if ((param%GMTINY >= 0.0_DP) .and. (lall .or. lsymba)) call io_param_writer_one("GMTINY", param%GMTINY, unit)
-         if ((param%min_GMfrag >= 0.0_DP) .and. (lall .or. (lcollide .and. (param%collision_model == "FRAGGLE")) &
-                                                        .or. param%lringmoons_conversions)) &
-            call io_param_writer_one("MIN_GMFRAG", param%min_GMfrag, unit)
-         if (lall .or. lcollide) call io_param_writer_one("COLLISION_MODEL", param%collision_model, unit)
-         if (lall .or. (param%collision_geometry /= "SPHERE")) &
-            call io_param_writer_one("COLLISION_GEOMETRY", param%collision_geometry, unit)
-         if (lall .or. (param%shape_gravity_inner /= 1.5_DP) .or. (param%shape_gravity_outer /= 2.0_DP)) then
-            call io_param_writer_one("SHAPE_GRAVITY_INNER", param%shape_gravity_inner, unit)
-            call io_param_writer_one("SHAPE_GRAVITY_OUTER", param%shape_gravity_outer, unit)
-         end if
-         if (((param%collision_model == "BOUNCE") .or. (param%collision_model == "FRAGGLE")) .and. (lall .or. lcollide)) then
+         if (param%GMTINY >= 0.0_DP) call io_param_writer_one("GMTINY", param%GMTINY, unit)
+         if (param%min_GMfrag >= 0.0_DP) call io_param_writer_one("MIN_GMFRAG", param%min_GMfrag, unit)
+         call io_param_writer_one("COLLISION_MODEL", param%collision_model, unit)
+         call io_param_writer_one("COLLISION_GEOMETRY", param%collision_geometry, unit)
+         call io_param_writer_one("SHAPE_GRAVITY_INNER", param%shape_gravity_inner, unit)
+         call io_param_writer_one("SHAPE_GRAVITY_OUTER", param%shape_gravity_outer, unit)
+         if ((param%collision_model == "BOUNCE") .or. (param%collision_model == "FRAGGLE")) then
             call io_param_writer_one("COEFFICIENT_OF_RESTITUTION", param%restitution, unit)
          end if
-         if ((param%collision_model == "FRAGGLE") .and. (lall .or. lcollide)) then
+         if (param%collision_model == "FRAGGLE") then
             call io_param_writer_one("NFRAG_REDUCTION", param%nfrag_reduction, unit)
             call io_param_writer_one("BOUNCE_MASS_RATIO", param%bounce_mass_ratio, unit)
             call io_param_writer_one("NFRAG_MAX", param%nfrag_max, unit)

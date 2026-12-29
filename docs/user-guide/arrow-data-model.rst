@@ -18,7 +18,7 @@ On-Disk Layout (``data.swiftest/`` & ``init_cond.swiftest/``)
 =============================================================
 
 By default, Swiftest writes initial conditions into ``simdir/init_cond.swiftest/`` and simulation output into
-``simdir/data.swiftest/`` using ``IN_TYPE = "ARROW"``, ``OUT_TYPE = "ARROW"``, and ``OUT_FORM = "XV"``.
+``simdir/data.swiftest/`` as Arrow datasets of positions and velocities (``in_type: ARROW``, ``out_type: ARROW`` and ``out_form: XV`` in ``param.yaml``).
 
 Each dataset directory is self-contained and consists of self-framing Arrow IPC stream files:
 
@@ -33,11 +33,11 @@ Each dataset directory is self-contained and consists of self-framing Arrow IPC 
    * - ``frames.arrows``
      - One row per output frame: ``time``, ``npl``, ``ntp``, row offsets, and central-body state (``cb_*``, including ``cb_density``). State only; the conservation diagnostics are in the two files below.
    * - ``conservation.arrows``
-     - Written when ``ENERGY = T``. One row per output frame, keyed by ``frame_id``: kinetic, potential, binding and total energy (``KE_orbit``, ``KE_rot``, ``PE``, ``BE``, ``TE``), the energy ledgers ``E_collisions`` and ``E_untracked``, the mass totals ``GMescape`` and ``GMbodies``, and the angular momentum vectors ``L_orbit``, ``L_rot`` and ``L_escape``, and ``dE_numerical`` and ``dE_modeled``, the change of ``TE`` since the start split into numerical error and the change made by modeled sources and sinks (the log's ``dE_num`` and ``dE_mod`` times ``|E0|``). These two leave out the central body's spin energy at the start, which ``TE`` and ``KE_rot`` hold and which, for a spinning planet, can be millions of times the orbital energy and swamp small changes in ``TE``. A run with external perturbers also has ``PE_external_perturbers``, the potential energy in their field: it is part of ``TE`` but not of ``PE``, which is the system's own, and the ``external_perturbers`` ledger entry books its change with the perturbers' motion.
+     - Written when ``track_energy_and_momentum`` is on (``compute_conservation_values`` in Python). One row per output frame, keyed by ``frame_id``: kinetic, potential, binding and total energy (``KE_orbit``, ``KE_rot``, ``PE``, ``BE``, ``TE``), the energy ledgers ``E_collisions`` and ``E_untracked``, the mass totals ``GMescape`` and ``GMbodies``, and the angular momentum vectors ``L_orbit``, ``L_rot`` and ``L_escape``, and ``dE_numerical`` and ``dE_modeled``, the change of ``TE`` since the start split into numerical error and the change made by modeled sources and sinks (the log's ``dE_num`` and ``dE_mod`` times ``|E0|``). These two leave out the central body's spin energy at the start, which ``TE`` and ``KE_rot`` hold and which, for a spinning planet, can be millions of times the orbital energy and swamp small changes in ``TE``. A run with external perturbers also has ``PE_external_perturbers``, the potential energy in their field: it is part of ``TE`` but not of ``PE``, which is the system's own, and the ``external_perturbers`` ledger entry books its change with the perturbers' motion.
    * - ``ledger.arrows``
-     - Written when ``ENERGY = T``. Long format, one row per output frame per non-conservative process (for example ``yarkovsky``, ``user_force`` or ``discards``): ``frame_id``, ``time``, ``name``, and the cumulative energy ``E``, angular momentum ``L`` and mass ``GM`` that process has added to the system.
+     - Written when ``track_energy_and_momentum`` is on (``compute_conservation_values`` in Python). Long format, one row per output frame per non-conservative process (for example ``yarkovsky``, ``user_force`` or ``discards``): ``frame_id``, ``time``, ``name``, and the cumulative energy ``E``, angular momentum ``L`` and mass ``GM`` that process has added to the system.
    * - ``run_state.arrows``
-     - One row per output frame, keyed by ``frame_id``: what a restart from that frame needs beyond the bodies' state, namely ``firstkick``, ``firstenergy``, the state of the random number generator (``rng_state``, so a restarted Fraggle run draws the same fragments), and the step ``dt`` and the origin ``tgrid`` of the grid of steps it was on (step *n* ends at ``tgrid + n dt``). A restart with the same step goes on on that grid; one with another step starts its grid at the restart time. Output written before ``dt`` and ``tgrid`` were recorded lacks them, and its grid starts at ``T0``.
+     - One row per output frame, keyed by ``frame_id``: what a restart from that frame needs beyond the bodies' state, namely ``firstkick``, ``firstenergy``, the state of the random number generator (``rng_state``, so a restarted Fraggle run draws the same fragments), and the step ``dt`` and the origin ``tgrid`` of the grid of steps it was on (step *n* ends at ``tgrid + n dt``). A restart with the same step goes on on that grid; one with another step starts its grid at the restart time. Output written before ``dt`` and ``tgrid`` were recorded lacks them, and its grid starts at ``t0``.
    * - ``param.resolved.in``
      - The parameters the latest run segment was made with, every default filled in, as the solver read them. A record of the run, not an input.
    * - ``bodies.arrows``
@@ -49,9 +49,9 @@ Each dataset directory is self-contained and consists of self-framing Arrow IPC 
    * - ``collisions.arrows`` & ``collision_bodies.arrows``
      - Jagged ``before`` and ``after`` collision participant states, regime, ``Qloss``, and pre/post energy and angular momentum.
    * - ``closest_encounters.arrows``
-     - Flat pairwise closest-approach records (``time``, ``iloop``, ``id1``, ``id2``, ``r1``, ``v1``, ``r2``, ``v2``, ``d_min``) when ``ENCOUNTER_SAVE`` includes ``CLOSEST``.
+     - Flat pairwise closest-approach records (``time``, ``iloop``, ``id1``, ``id2``, ``r1``, ``v1``, ``r2``, ``v2``, ``d_min``) when ``encounter_save`` includes ``CLOSEST``.
    * - ``encounter_frames.arrows`` & ``encounter_{pl,tp}_states.arrows``
-     - Ragged active-only substep encounter snapshots when ``ENCOUNTER_SAVE`` includes ``TRAJECTORY`` or ``BOTH``.
+     - Ragged active-only substep encounter snapshots when ``encounter_save`` includes ``TRAJECTORY`` or ``BOTH``.
    * - ``ring_states.arrows`` & ``seed_states.arrows``
      - Ringmoons radial bin evolution (``FixedSizeList[nbins]``, one row per frame, keyed by ``frame_id``) and seed
        body states, densities included. ``frames.arrows`` has the ``nseed`` and ``seed_offset`` of each frame's seeds.
@@ -79,8 +79,8 @@ Optional ``ZSTD`` compression is supported in Fortran via vendored ``zstd``.
 Restarting a run
 ================
 
-Every output frame holds the whole state of the run, so a run restarts from any of its frames. Set ``RESTART`` in
-the run's own parameter file and raise ``TSTOP``:
+Every output frame holds the whole state of the run, so a run restarts from any of its frames. Set ``restart`` in
+the run's own ``param.yaml`` and raise ``tstop``:
 
 .. code-block:: yaml
 
@@ -89,10 +89,10 @@ the run's own parameter file and raise ``TSTOP``:
    output:
      restart: true
 
-The solver then reads its input from ``BIN_OUT`` instead of ``NC_IN`` and appends to it. With ``TSTART`` left at
-``T0`` the run continues from its last frame. A ``TSTART`` that is the time of an earlier frame restarts from that
+The solver then reads its input from ``output.bin_out`` instead of ``input.nc_in`` and appends to it. With ``tstart`` left at
+``t0`` the run continues from its last frame. A ``tstart`` that is the time of an earlier frame restarts from that
 frame instead: the output after it is dropped and written again, and is bit-for-bit what the uninterrupted run
-wrote. A restart from the first frame is the same as running again from the start, so ``TSTART = T0`` always means
+wrote. A restart from the first frame is the same as running again from the start, so a ``tstart`` equal to ``t0`` always means
 the last frame.
 
 From Python, :meth:`Simulation.run` takes ``restart_from``, the index of the frame to restart from, ``-1`` for the
@@ -104,11 +104,11 @@ last one:
    sim.run(tstop=200.0, restart_from=-1)  # continue from the last frame
    sim.run(tstop=200.0, restart_from=5)   # go back to frame 5 and run again from there
 
-``restart_from`` leaves the parameter file as it was, with ``TSTART = T0``. A run with external perturbers restarts
+``restart_from`` leaves the parameter file as it was, with ``tstart`` equal to ``t0``. A run with external perturbers restarts
 only from its last frame.
 
 A restart compares the parameters it runs with against ``param.resolved.in``, the record of the run segment it
-continues, and warns naming each one that changed (``GR: T -> F``), since the run from there on is no longer the one
+continues, and warns naming each one that changed by its classic key (``GR: T -> F``), since the run from there on is no longer the one
 the original parameters would have made. The times, the input source, the output cadence and the run state are left
 out of the comparison, as a restart changes them as a matter of course. The warning is in ``swiftest.log``, and
 :meth:`Simulation.run` raises it again as a :class:`SolverWarning`, as it does every warning the solver writes.

@@ -135,7 +135,7 @@ def orbit(angle, illuminated):
             general_relativity=False,
             dt=period / 256,
             tstop=8 * period,
-            facet_radiation=illuminated,
+            mesh_radiation=illuminated,
             tstep_out=period,
             verbose=False,
         )

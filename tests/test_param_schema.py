@@ -109,10 +109,10 @@ def test_defaults_survive_the_parameter_file(tmp_path: Path) -> None:
 
 
 def test_schema_rejects_inconsistent_entries() -> None:
-    p = _params.Parameter(key="X", argument="x", type="choice", section="time", description="", choices=("A",), default="B")
+    p = _params.Parameter(key="X", argument="x", type="choice", path="time.x", description="", choices=("A",), default="B")
     with pytest.raises(ValueError, match="not one of its choices"):
         _params._check((p,), (), {"time": ""})
-    q = _params.Parameter(key="X", argument="y", type="float", section="time", description="")
+    q = _params.Parameter(key="X", argument="y", type="float", path="time.y", description="")
     with pytest.raises(ValueError, match="repeats keys"):
         _params._check((q, q), (), {"time": ""})
 
@@ -157,5 +157,6 @@ def test_reference_lists_every_key() -> None:
     text = _params.reference_rst()
     for p in _params.schema().parameters:
         assert f"``{p.key}``" in text, p.key
+        assert f"``{p.path.split('.', 1)[-1]}``" in text, p.path
     for a in _params.schema().arguments:
         assert f"``{a.argument}``" in text, a.argument

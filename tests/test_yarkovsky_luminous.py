@@ -289,7 +289,7 @@ def test_shadow_blocks_yarkovsky(tmp_path: Path, model: str) -> None:
                 dump_cadence=0,
                 yarkovsky=yarkovsky,
                 yarkovsky_model=model,
-                radiation=False,
+                poynting_robertson=False,
                 general_relativity=False,
                 clean=True,
                 verbose=False,

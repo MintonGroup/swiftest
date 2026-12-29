@@ -64,7 +64,7 @@ def _add_moon(sim, name: str, a: float, mass: float, capm: float = 0.0, e: float
 
 def _run(sim) -> None:
     gm = sim.init_cond["Gmass"].values.ravel()[0]
-    sim.set_parameter(minimum_fragment_gmass=MFRAG * gm, gmtiny=1e-12 * gm, seed=1, verbose=False)
+    sim.set_parameter(fragment_min_gmass=MFRAG * gm, gmtiny=1e-12 * gm, seed=1, verbose=False)
     sim.run()
 
 
@@ -256,7 +256,7 @@ def _spawning_ring_sim(simdir: Path, tstop: float):
     """
     sim = _mars_ring_sim(simdir, tstop=tstop, sigma0=1.05e5 * 2 / 115.7181, nbins=64, tstep_out=tstop / 4)
     gm = sim.init_cond["Gmass"].values.ravel()[0]
-    sim.set_parameter(minimum_fragment_gmass=1e-14 * gm, gmtiny=1e-12 * gm, seed=12345, dump_cadence=1, verbose=False)
+    sim.set_parameter(fragment_min_gmass=1e-14 * gm, gmtiny=1e-12 * gm, seed=12345, dump_cadence=1, verbose=False)
     return sim
 
 
@@ -266,7 +266,7 @@ def test_seeds_in_xarray(tmp_path):
     with no position.
     """
     sim = _spawning_ring_sim(tmp_path, 40 * DT)
-    sim.set_parameter(minimum_fragment_gmass=1.0, verbose=False)  # no seed turns into a body
+    sim.set_parameter(fragment_min_gmass=1.0, verbose=False)  # no seed turns into a body
     sim.run()
     seeds = sim.frames.seed
     assert len(seeds[-1]) > 0
@@ -588,7 +588,7 @@ def test_old_ringmoons_files_still_open(tmp_path):
     old_dir = tmp_path / "old"
     sim = _mars_ring_sim(flag_dir, tstop=tstop, sigma0=1.05e5 * 2 / 115.7181, nbins=64, tstep_out=tstop / 2)
     gm = sim.init_cond["Gmass"].values.ravel()[0]
-    sim.set_parameter(minimum_fragment_gmass=1e-14 * gm, gmtiny=1e-12 * gm, seed=12345, verbose=False)
+    sim.set_parameter(fragment_min_gmass=1e-14 * gm, gmtiny=1e-12 * gm, seed=12345, verbose=False)
     sim.save()
     shutil.copytree(flag_dir, old_dir)
     param = sw_io.read_yaml_param(old_dir / "param.yaml", {}, verbose=False)

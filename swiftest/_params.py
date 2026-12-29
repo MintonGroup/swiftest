@@ -14,6 +14,7 @@ The parameter schema: the one table of the run parameters, read from ``parameter
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from functools import cache
 from importlib.resources import files
@@ -36,7 +37,7 @@ class Parameter:
     key: str
     argument: str | None
     type: str
-    section: str
+    path: str
     description: str
     default: Any = None
     choices: tuple[str, ...] = ()
@@ -46,6 +47,11 @@ class Parameter:
     run_state: bool = False
     retired: bool = False
     swifter: bool = False
+
+    @property
+    def section(self) -> str:
+        """The top-level section of ``param.yaml`` that holds the key, or "" for a setting at the top of the file."""
+        return self.path.split(".", 1)[0] if "." in self.path else ""
 
     @property
     def user_settable(self) -> bool:
@@ -63,6 +69,15 @@ class Argument:
     units: str | None = None
 
 
+# The switches of the effects of radiation, which RADIATION_ENABLED (physics.radiation.enabled) turns off together
+RADIATION_SWITCHES = ("RADIATION", "YARKOVSKY", "YORP", "BYORP", "FACET_RADIATION")
+
+
+def radiation_effect(param: Mapping[str, Any], key: str, default: Any = False) -> Any:
+    """The parameter ``key`` of an effect of radiation, or False when the master switch turns radiation off."""
+    return False if param.get("RADIATION_ENABLED") is False else param.get(key, default)
+
+
 @dataclass(frozen=True)
 class Schema:
     """The parameter schema."""
@@ -73,6 +88,18 @@ class Schema:
     arguments: tuple[Argument, ...]
     by_key: dict[str, Parameter] = field(repr=False)
     by_argument: dict[str, Parameter] = field(repr=False)
+    by_path: dict[str, Parameter] = field(repr=False)
+    groups: frozenset[str] = field(repr=False)
+
+    def misplaced(self, path: str) -> str:
+        """What is wrong with a path of ``param.yaml`` that is not a setting, with the right path if the name tells it."""
+        old = self.by_key.get(path.rsplit(".", 1)[-1].upper())
+        if old is None:
+            return f"unknown setting {path}"
+        return (
+            f"unknown setting {path}: it is now {old.path}. Run `swiftest-migrate --param` on the file to convert one written "
+            "by an earlier development version"
+        )
 
     def keys_of_type(self, *types: str) -> list[str]:
         """The keys of the given types, in schema order."""
@@ -120,10 +147,13 @@ def _check(parameters: tuple[Parameter, ...], arguments: tuple[Argument, ...], s
     names = [p.argument for p in parameters if p.argument is not None] + [a.argument for a in arguments]
     if len(set(names)) != len(names):
         raise ValueError(f"parameters.yaml repeats arguments: {sorted({n for n in names if names.count(n) > 1})}")
+    paths = [p.path for p in parameters]
+    if len(set(paths)) != len(paths):
+        raise ValueError(f"parameters.yaml repeats paths: {sorted({x for x in paths if paths.count(x) > 1})}")
     for p in parameters:
         if p.type not in TYPES:
             raise ValueError(f"parameters.yaml: {p.key} has unknown type {p.type!r}")
-        if p.section not in sections:
+        if p.section and p.section not in sections:
             raise ValueError(f"parameters.yaml: {p.key} has unknown section {p.section!r}")
         if p.type == "choice" and not p.choices:
             raise ValueError(f"parameters.yaml: {p.key} is a choice without choices")
@@ -151,6 +181,8 @@ def schema() -> Schema:
         arguments=arguments,
         by_key={p.key: p for p in parameters},
         by_argument={p.argument: p for p in parameters if p.argument is not None},
+        by_path={p.path: p for p in parameters},
+        groups=frozenset(".".join(names[:n]) for names in (p.path.split(".") for p in parameters) for n in range(1, len(names))),
     )
 
 
@@ -170,14 +202,14 @@ def reference_rst() -> str:
     """The parameter reference as reStructuredText: one table per section, as the documentation shows it."""
     s = schema()
     lines: list[str] = []
-    for section, title in s.sections.items():
+    for section, title in {"": "Settings at the top of the file, outside any section", **s.sections}.items():
         members = [p for p in s.parameters if p.section == section]
         if not members:
             continue
-        heading = f"{section.replace('_', ' ').capitalize()} (``{section}``)"
+        heading = f"{section.replace('_', ' ').capitalize()} (``{section}``)" if section else "Top level"
         lines += [heading, "-" * len(heading), "", title + ".", ""]
-        lines += [".. list-table::", "   :header-rows: 1", "   :widths: 20 20 12 14 34", ""]
-        lines += ["   * - Key", "     - Argument", "     - Default", "     - Units", "     - Description"]
+        lines += [".. list-table::", "   :header-rows: 1", "   :widths: 24 18 18 10 10 30", ""]
+        lines += ["   * - Setting", "     - Argument", "     - Classic key", "     - Default", "     - Units", "     - Description"]
         for p in members:
             description = p.description
             if p.choices:
@@ -185,8 +217,9 @@ def reference_rst() -> str:
             if p.integrators:
                 description += ". Used by " + ", ".join(p.integrators)
             lines += [
-                f"   * - ``{p.key}``",
+                f"   * - ``{p.path.removeprefix(section + '.')}``",
                 f"     - ``{p.argument}``" if p.argument else "     -",
+                f"     - ``{p.key}``",
                 f"     - ``{_format_default(p)}``" if p.default is not None else "     -",
                 f"     - ``{p.units}``" if p.units else "     -",
                 f"     - {description}",

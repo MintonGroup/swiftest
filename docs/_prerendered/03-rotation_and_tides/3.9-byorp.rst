@@ -241,7 +241,7 @@ gamma, emissivity and albedo to follow subsurface heating and cooling as well.
                 general_relativity=False,
                 dt=period / 256,
                 tstop=8 * period,
-                facet_radiation=illuminated,
+                mesh_radiation=illuminated,
                 tstep_out=period,
                 verbose=False,
             )

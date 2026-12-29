@@ -217,8 +217,8 @@ class TestEmptyBodies(unittest.TestCase):
             tstep_out=0.005,
             dump_cadence=0,
             collision_model="fraggle",
-            minimum_fragment_gmass=1e-9,
-            nfrag_reduction=20.0,
+            fragment_min_gmass=1e-9,
+            fragment_reduction=20.0,
             seed=[974899978, -2041855733, 14415898, 615945619, 1818808148, 462758063, 762516551, 1276432020],
             verbose=False,
         )

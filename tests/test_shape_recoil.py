@@ -182,7 +182,7 @@ def illuminated(path, integrator="whm", gamma=0.0, spin=0.0, steps=1, dt=0.1, pr
 
 @pytest.mark.parametrize("integrator", ["whm", "ias15", "helio", "symba", "rmvs", "tu4"])
 def test_automatic_photon_impulse(tmp_path, integrator):
-    sim = illuminated(tmp_path, integrator, facet_self_interaction="SHADOW")
+    sim = illuminated(tmp_path, integrator, mesh_self_interaction="SHADOW")
     assert "facet_radiation" in sim.ledger.name.to_list()
     body = sim.to_xarray("data").sel(name="Rock")
     mesh = sim.shapes[1].mesh
@@ -230,10 +230,10 @@ def test_facet_conduction(tmp_path):
 
 
 def test_facet_selection(tmp_path):
-    disabled = illuminated(tmp_path / "off", facet_radiation=False)
+    disabled = illuminated(tmp_path / "off", mesh_radiation=False)
     assert "facet_radiation" not in disabled.ledger.name.to_list()
     first = illuminated(tmp_path / "auto")
-    second = illuminated(tmp_path / "mixed", radiation=True, yarkovsky=True)
+    second = illuminated(tmp_path / "mixed", poynting_robertson=True, yarkovsky=True)
     for key in ("rot", "vh"):
         np.testing.assert_allclose(first.to_xarray("data")[key], second.to_xarray("data")[key], atol=1e-14, rtol=1e-14)
 
@@ -241,7 +241,7 @@ def test_facet_selection(tmp_path):
 def test_concave_self_shadow(tmp_path):
     base = ShapeModel.from_ellipsoid(12, 10, 8, unit="m", subdivisions=1)
     vertices = base.vertices * np.random.default_rng(9).uniform(0.3, 1.7, (base.nvert, 1))
-    sim = illuminated(tmp_path, mesh=ShapeModel(vertices, base.faces, unit="m"), facet_self_interaction="SHADOW")
+    sim = illuminated(tmp_path, mesh=ShapeModel(vertices, base.faces, unit="m"), mesh_self_interaction="SHADOW")
     mesh = sim.shapes[1].mesh
     a, b, d = mesh.vertices[mesh.faces].transpose(1, 0, 2)
     av = np.cross(b - a, d - a) / 2
@@ -312,11 +312,12 @@ def test_solver_reads_facet_radiation_as_python_does(tmp_path, pressure, given):
 
     param_file = sim.simdir / sim.param_file
     text = param_file.read_text()
-    assert yaml.safe_load(text)["physics"]["facet_radiation"] == lit  # Python writes what it resolved
-    lines = [line for line in text.splitlines() if line.strip().split(":")[0] != "facet_radiation"]
+    assert yaml.safe_load(text)["physics"]["radiation"]["enabled"] == lit  # Python writes what it resolved
+    params = swiftest.io.read_yaml_param(param_file, {}, verbose=False)
+    params.pop("FACET_RADIATION")
     if given is not None:
-        lines.insert(lines.index("physics:") + 1, f"  facet_radiation: {str(given).lower()}")
-    param_file.write_text("\n".join(lines) + "\n")
+        params["FACET_RADIATION"] = given
+    swiftest.io.write_yaml_param(params, param_file)
     swiftest._solver.run(sim.integrator, param_file, sim.simdir, "quiet")
 
     again = swiftest.Simulation(simdir=sim.simdir, read_param=True, read_data=True, verbose=False)

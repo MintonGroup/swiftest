@@ -190,6 +190,7 @@ contains
       call co_broadcast(param%yark_rho_cp_sys, 1)
       call co_broadcast(param%yarkovsky_nlayer, 1)
       call co_broadcast(param%lyarkovsky_schach, 1)
+      call co_broadcast(param%lradiation_enabled, 1)
       call co_broadcast(param%ltp_physical, 1)
       call co_broadcast(param%ltp_migration, 1)
       call co_broadcast(param%ltp_damping, 1)

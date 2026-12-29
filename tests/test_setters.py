@@ -131,8 +131,8 @@ def test_unrelated_call_keeps_time_parameters(sim: swiftest.Simulation) -> None:
         ({"encounter_save": "all"}, "is not a valid encounter_save"),
         ({"tide_model": "constant_k"}, "is not a valid tide_model"),
         ({"yarkovsky_model": "other"}, "is not a valid yarkovsky_model"),
-        ({"minimum_fragment_mass": 1e-10, "minimum_fragment_gmass": 1e-10}, "not both"),
-        ({"minimum_fragment_gmass": float("nan")}, "must be finite"),
+        ({"fragment_min_mass": 1e-10, "fragment_min_gmass": 1e-10}, "not both"),
+        ({"fragment_min_gmass": float("nan")}, "must be finite"),
     ],
 )
 def test_set_feature_rejects(sim: swiftest.Simulation, kwargs: dict, match: str) -> None:
@@ -141,8 +141,8 @@ def test_set_feature_rejects(sim: swiftest.Simulation, kwargs: dict, match: str)
 
 
 def test_negative_minimum_fragment_mass_means_gmtiny(sim: swiftest.Simulation) -> None:
-    sim.set_parameter(minimum_fragment_gmass=1e-10)
-    sim.set_parameter(minimum_fragment_gmass=-5.0)
+    sim.set_parameter(fragment_min_gmass=1e-10)
+    sim.set_parameter(fragment_min_gmass=-5.0)
     assert sim.param["MIN_GMFRAG"] == -1.0
 
 
@@ -154,7 +154,7 @@ def test_choices_are_case_insensitive(sim: swiftest.Simulation) -> None:
 
 
 def test_radiation_settings(sim: swiftest.Simulation) -> None:
-    sim.set_parameter(radiation=True, radiation_shadow_min_radius=1e-5)
+    sim.set_parameter(poynting_robertson=True, radiation_shadow_min_radius=1e-5)
     assert sim.param["RADIATION"] is True
     assert sim.param["RADIATION_SHADOW_MIN_RADIUS"] == 1e-5
     with pytest.raises(ValueError, match="radiation_shadow_min_radius"):
@@ -179,7 +179,7 @@ def test_colliding_integrators_keep_model(tmp_path: Path, integrator: str, model
 
 
 def test_minimum_fragment_mass_converts(sim: swiftest.Simulation) -> None:
-    sim.set_parameter(minimum_fragment_mass=1e-9)
+    sim.set_parameter(fragment_min_mass=1e-9)
     assert sim.param["MIN_GMFRAG"] == pytest.approx(1e-9 * sim.GU)
 
 

@@ -51,10 +51,24 @@ Choose a model
 
 To reproduce an earlier calculation, set ``yarkovsky_model="VERAS"``
 explicitly. This also applies when restarting from an older parameter
-file without a model selector. New parameter files record both
-``YARKOVSKY_MODEL`` and ``YARKOVSKY_RHO_CP``. Choosing a model alone
-leaves the on/off switch unchanged. In a native input file, set
-``YARKOVSKY YES`` and ``ROTATION YES`` to enable the force.
+file without a model selector. New parameter files record the model.
+Choosing a model alone leaves the on/off switch unchanged. In a
+``param.yaml`` written by hand, the force needs rotation as well:
+
+.. code-block:: yaml
+
+   physics:
+     rotation:
+       enabled: true
+     radiation:
+       enabled: true
+       sphere_bodies:
+         yarkovsky:
+           enabled: true
+           model: VOKROUHLICKY
+
+``radiation=False`` in Python (``physics.radiation.enabled: false``) keeps
+the force off whatever its own switch says; see :ref:`radiation-switches`.
 
 Set the physical inputs
 =======================

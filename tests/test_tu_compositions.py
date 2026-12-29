@@ -376,7 +376,7 @@ def test_non_gravitational_forces_and_ledger(tmp_path, scheme):
         dt=0.005,
         istep_out=2000,
         dump_cadence=0,
-        radiation=True,
+        poynting_robertson=True,
         compute_conservation_values=True,
         rotation=True,
         general_relativity=False,

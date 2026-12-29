@@ -28,7 +28,7 @@ from typing import Any, Literal
 import numpy as np
 import xarray as xr
 
-from . import _log, extensions
+from . import _log, _params, extensions
 from ._compiled import core
 from ._fsutil import replace_dir, staging_dir_for
 from .constants import CB_TYPE_NAME, GC, PL_TINY_TYPE_NAME, PL_TYPE_NAME, SEED_TYPE_NAME, TP_TYPE_NAME
@@ -2946,8 +2946,8 @@ def _write_arrow_init_cond_into(
     lclose = bool(param.get("CHK_CLOSE", False))
     lrot = bool(param.get("ROTATION", False))
     lgr = bool(param.get("GR", False))
-    lyark = bool(param.get("YARKOVSKY", False))
-    lrad = bool(param.get("RADIATION", False))
+    lyark = bool(_params.radiation_effect(param, "YARKOVSKY"))
+    lrad = bool(_params.radiation_effect(param, "RADIATION"))
     ltides = bool(param.get("TIDES", False))
     lyark_schach = bool(param.get("YARKOVSKY_SCHACH", False))
     if "GU" in param:
@@ -3063,7 +3063,7 @@ def _write_arrow_init_cond_into(
         "lrotation": lrot,
         "ltides": ltides,
         "tide_model": param.get("TIDE_MODEL", "CONSTANT_TIME_LAG"),
-        "lyorp": bool(param.get("YORP", False)),
+        "lyorp": bool(_params.radiation_effect(param, "YORP")),
         "lyarkovsky": lyark,
         "yarkovsky_model": param.get("YARKOVSKY_MODEL", "VOKROUHLICKY"),
         "yarkovsky_rho_cp": float(param.get("YARKOVSKY_RHO_CP", 1.02e6)),
@@ -3233,7 +3233,7 @@ def _write_arrow_init_cond_into(
         ("discard_rh", _pa_fixed_list_array(np.zeros((nb, 3), dtype=np.float64), ftype)),
         ("discard_vh", _pa_fixed_list_array(np.zeros((nb, 3), dtype=np.float64), ftype)),
     ]
-    if lyark or lrad or ltp_phys or param.get("FACET_RADIATION"):
+    if lyark or lrad or ltp_phys or _params.radiation_effect(param, "FACET_RADIATION"):
         b_cols.extend(
             [
                 ("albedo", pa.array(_extract_1d_body_var(frame, "albedo", 0.0).astype(np_ftype), type=ftype)),

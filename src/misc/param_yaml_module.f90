@@ -15,12 +15,13 @@ module param_yaml
    !!
    !! The profile is the subset of YAML that the Python frontend writes:
    !!
-   !! - `key: value` pairs at the top level, and mappings one level deep under a section name, either as an indented
-   !!   block or as a flow mapping on one line (`time: {tstop: 1.0, dt: 0.01}`);
+   !! - `key: value` pairs in a section, or in a group nested in it, each either an indented block or a flow mapping on
+   !!   one line (`time: {tstop: 1.0, dt: 0.01}`). Every setting has one place, its path in `PARAM_YAML_PATHS`
+   !!   (`physics.tides.model`); a setting that is not at its path is an error;
    !! - plain, single-quoted or double-quoted scalars, and flow sequences of scalars on one line (`seed: [1, 2, 3]`);
    !! - `#` comments and blank lines;
-   !! - the `extensions` block, the one place where mappings nest two levels deep. Each entry names an extension and
-   !!   switches it on, with its settings under it, without the extension's prefix:
+   !! - the `extensions` block. Each entry names an extension and switches it on, with its settings under it, without the
+   !!   extension's prefix:
    !!
    !!       extensions:
    !!         ringmoons:
@@ -32,18 +33,143 @@ module param_yaml
    !!   extension or setting stops the run.
    !!
    !! Anchors and aliases, tags, block sequences, block scalars, multi-line flow collections and multiple documents are
-   !! refused with an error that names the line. A key is the parameter file key in lower case; it is upper-cased here.
-   !! The sections other than the core ones (`CORE_SECTIONS`, the sections of swiftest/parameters.yaml) are blocks of
-   !! the integrator extensions, whose keys are passed on to them.
+   !! refused with an error that names the line. The sections other than the core ones (`PARAM_YAML_CORE_SECTIONS`, the
+   !! sections of swiftest/parameters.yaml) are blocks of the integrator extensions, one level deep, whose keys are passed
+   !! on to them in upper case.
+   !!
+   !! The module also writes settings back in the same layout, for the run's log.
    use globals
    implicit none
    private
-   public :: param_yaml_is_yaml, param_yaml_to_lines, PARAM_YAML_CORE_SECTIONS
+   public :: param_yaml_is_yaml, param_yaml_to_lines, param_yaml_from_line, param_yaml_write, PARAM_YAML_CORE_SECTIONS
 
    character(len=*), parameter :: PARAM_YAML_CORE_SECTIONS(*) = [character(len=24) :: &
-      "time", "input", "output", "units", "checks", "collisions", "physics", "algorithms", "random", &
-      "external_perturbers", "ringmoons", "swifter", "run_state", "retired"]
+      "time", "input", "output", "units", "checks", "physics", "algorithms", "random", "external_perturbers", &
+      "extensions", "swifter", "run_state", "retired"]
       !! The sections of the parameter schema; any other section is an extension's block
+
+   integer(I4B), parameter :: PATHMAX = 96 !! The longest path of a setting, and the longest path and key together
+   character(len=PATHMAX), parameter :: PARAM_YAML_PATHS(*) = [character(len=PATHMAX) :: &
+      "track_energy_and_momentum                                  ENERGY", &
+      "time.t0                                                    T0", &
+      "time.tstart                                                TSTART", &
+      "time.tstop                                                 TSTOP", &
+      "time.dt                                                    DT", &
+      "time.istep_out                                             ISTEP_OUT", &
+      "time.nstep_out                                             NSTEP_OUT", &
+      "time.dump_cadence                                          DUMP_CADENCE", &
+      "time.dump_interval                                         DUMP_INTERVAL", &
+      "input.in_type                                              IN_TYPE", &
+      "input.in_form                                              IN_FORM", &
+      "input.nc_in                                                NC_IN", &
+      "input.cb_in                                                CB_IN", &
+      "input.pl_in                                                PL_IN", &
+      "input.tp_in                                                TP_IN", &
+      "input.ring_file                                            RING_FILE", &
+      "output.out_type                                            OUT_TYPE", &
+      "output.out_form                                            OUT_FORM", &
+      "output.bin_out                                             BIN_OUT", &
+      "output.out_stat                                            OUT_STAT", &
+      "output.restart                                             RESTART", &
+      "output.encounter_save                                      ENCOUNTER_SAVE", &
+      "units.mu2kg                                                MU2KG", &
+      "units.du2m                                                 DU2M", &
+      "units.tu2s                                                 TU2S", &
+      "units.mu_name                                              MU_NAME", &
+      "units.du_name                                              DU_NAME", &
+      "units.tu_name                                              TU_NAME", &
+      "checks.close                                               CHK_CLOSE", &
+      "checks.plpl                                                CHK_PLPL", &
+      "checks.rmin                                                CHK_RMIN", &
+      "checks.rmax                                                CHK_RMAX", &
+      "checks.eject                                               CHK_EJECT", &
+      "checks.qmin                                                CHK_QMIN", &
+      "checks.qmin_coord                                          CHK_QMIN_COORD", &
+      "checks.qmin_range                                          CHK_QMIN_RANGE", &
+      "physics.gr                                                 GR", &
+      "physics.gmtiny                                             GMTINY", &
+      "physics.extra_force                                        EXTRA_FORCE", &
+      "physics.rotation.enabled                                   ROTATION", &
+      "physics.rotation.rigid                                     RIGID_ROTATION", &
+      "physics.shape_gravity_inner                                SHAPE_GRAVITY_INNER", &
+      "physics.shape_gravity_outer                                SHAPE_GRAVITY_OUTER", &
+      "physics.collisions.model                                   COLLISION_MODEL", &
+      "physics.collisions.geometry                                COLLISION_GEOMETRY", &
+      "physics.collisions.coefficient_of_restitution              COEFFICIENT_OF_RESTITUTION", &
+      "physics.collisions.bounce_mass_ratio                       BOUNCE_MASS_RATIO", &
+      "physics.collisions.fragments.min_gmass                     MIN_GMFRAG", &
+      "physics.collisions.fragments.reduction                     NFRAG_REDUCTION", &
+      "physics.collisions.fragments.max                           NFRAG_MAX", &
+      "physics.collisions.fragments.reference_gmass               NFRAG_REF_GMASS", &
+      "physics.tides.enabled                                      TIDES", &
+      "physics.tides.model                                        TIDE_MODEL", &
+      "physics.tides.pairs_file                                   TIDE_PAIRS_FILE", &
+      "physics.radiation.enabled                                  RADIATION_ENABLED", &
+      "physics.radiation.shadow_min_radius                        RADIATION_SHADOW_MIN_RADIUS", &
+      "physics.radiation.sphere_bodies.poynting-robertson.enabled RADIATION", &
+      "physics.radiation.sphere_bodies.yarkovsky.enabled          YARKOVSKY", &
+      "physics.radiation.sphere_bodies.yarkovsky.model            YARKOVSKY_MODEL", &
+      "physics.radiation.sphere_bodies.yarkovsky.rho_cp           YARKOVSKY_RHO_CP", &
+      "physics.radiation.sphere_bodies.yarkovsky.nlayer           YARKOVSKY_NLAYER", &
+      "physics.radiation.sphere_bodies.yorp.enabled               YORP", &
+      "physics.radiation.sphere_bodies.yorp.file                  YORP_FILE", &
+      "physics.radiation.sphere_bodies.byorp.enabled              BYORP", &
+      "physics.radiation.sphere_bodies.byorp.file                 BYORP_FILE", &
+      "physics.radiation.mesh_bodies.enabled                      FACET_RADIATION", &
+      "physics.radiation.mesh_bodies.self_interaction             FACET_SELF_INTERACTION", &
+      "physics.radiation.mesh_bodies.view_rays                    FACET_VIEW_RAYS", &
+      "physics.radiation.mesh_bodies.mutual_heating               FACET_MUTUAL_HEATING", &
+      "physics.tp_damping.tau_e                                   TP_DAMPING_TAU_E", &
+      "physics.tp_damping.tau_i                                   TP_DAMPING_TAU_I", &
+      "physics.tp_damping.nbin                                    TP_DAMPING_NBIN", &
+      "physics.tp_damping.rmin                                    TP_DAMPING_RMIN", &
+      "physics.tp_damping.rmax                                    TP_DAMPING_RMAX", &
+      "physics.tp_damping.plane_steps                             TP_DAMPING_PLANE_STEPS", &
+      "algorithms.interaction_loops                               INTERACTION_LOOPS", &
+      "algorithms.encounter_check                                 ENCOUNTER_CHECK", &
+      "algorithms.encounter_check_plpl                            ENCOUNTER_CHECK_PLPL", &
+      "algorithms.encounter_check_pltp                            ENCOUNTER_CHECK_PLTP", &
+      "algorithms.integrator                                      INTEGRATOR", &
+      "algorithms.composition                                     COMPOSITION", &
+      "algorithms.ias15_epsilon                                   IAS15_EPSILON", &
+      "algorithms.coarray                                         COARRAY", &
+      "random.seed                                                SEED", &
+      "external_perturbers.dir                                    EXT_PERT_DIR", &
+      "external_perturbers.integrator                             EXT_PERT_INTEGRATOR", &
+      "external_perturbers.host_id                                EXT_PERT_HOST_ID", &
+      "external_perturbers.nsub                                   EXT_PERT_NSUB", &
+      "external_perturbers.direct                                 EXT_PERT_DIRECT", &
+      "external_perturbers.interp                                 EXT_PERT_INTERP", &
+      "extensions.ringmoons                                       RINGMOONS", &
+      "extensions.ringmoons.conversions                           RINGMOONS_CONVERSIONS", &
+      "extensions.ringmoons.nbins                                 RINGMOONS_NBINS", &
+      "extensions.ringmoons.r_inner                               RINGMOONS_R_INNER", &
+      "extensions.ringmoons.r_outer                               RINGMOONS_R_OUTER", &
+      "extensions.ringmoons.particle_radius                       RINGMOONS_PARTICLE_RADIUS", &
+      "extensions.ringmoons.particle_density                      RINGMOONS_PARTICLE_DENSITY", &
+      "extensions.ringmoons.yarkovsky_schach                      YARKOVSKY_SCHACH", &
+      "extensions.ringmoons.albedo                                RINGMOONS_ALBEDO", &
+      "extensions.ringmoons.emissivity                            RINGMOONS_EMISSIVITY", &
+      "extensions.ringmoons.rot_k                                 RINGMOONS_ROT_K", &
+      "extensions.ringmoons.gamma                                 RINGMOONS_GAMMA", &
+      "swifter.big_discard                                        BIG_DISCARD", &
+      "swifter.rhill_present                                      RHILL_PRESENT", &
+      "run_state.firstkick                                        FIRSTKICK", &
+      "run_state.firstenergy                                      FIRSTENERGY", &
+      "run_state.eorbit_orig                                      EORBIT_ORIG", &
+      "run_state.gmtot_orig                                       GMTOT_ORIG", &
+      "run_state.ltot_orig                                        LTOT_ORIG", &
+      "run_state.lorbit_orig                                      LORBIT_ORIG", &
+      "run_state.lrot_orig                                        LROT_ORIG", &
+      "run_state.lescape                                          LESCAPE", &
+      "run_state.gmescape                                         GMESCAPE", &
+      "run_state.ecollisions                                      ECOLLISIONS", &
+      "run_state.euntracked                                       EUNTRACKED", &
+      "retired.nplmax                                             NPLMAX", &
+      "retired.ntpmax                                             NTPMAX", &
+      "retired.spin_precession                                    SPIN_PRECESSION"]
+      !! The path of each setting in the file and its parameter key: the `path` and `key` of the entries of
+      !! swiftest/parameters.yaml, in the same order (a test compares them)
 
    integer(I4B), parameter :: LINEMAX = 4096 !! The longest line read
 
@@ -70,7 +196,7 @@ contains
    end function param_yaml_is_yaml
 
 
-   subroutine param_yaml_to_lines(filename, lines, lcore, ierr, errmsg)
+   subroutine param_yaml_to_lines(filename, lines, lcore, ierr, errmsg, paths, values)
       !! author: David A. Minton
       !!
       !! Read a YAML parameter file into classic parameter lines, one per key: "KEY value", with the values of a flow
@@ -83,7 +209,13 @@ contains
       logical,               allocatable, intent(out) :: lcore(:) !! Whether each key is a core key (not an extension's)
       integer(I4B),                       intent(out) :: ierr     !! 0 on success
       character(len=*),                   intent(out) :: errmsg   !! What went wrong, naming the line
+      character(len=STRMAX),  allocatable, intent(out), optional :: paths(:)  !! The path of each key
+      character(len=STRMAX),  allocatable, intent(out), optional :: values(:) !! The value of each key as written
       ! Internals
+      integer(I4B), parameter :: MAXDEPTH = 16 !! The deepest nesting followed
+      character(len=PATHMAX) :: group(MAXDEPTH) !! The path of each open group, the section first
+      integer(I4B) :: group_indent(MAXDEPTH)    !! The indentation of each open group's entries, -1 until the first
+      integer(I4B) :: ngroup                    !! The number of open groups
       character(len=LINEMAX) :: buffer
       character(len=:), allocatable :: text, key, value, section, ext_name, prefix
       integer(I4B) :: unit, iostat, lineno, indent, child_indent, ext_indent
@@ -92,6 +224,9 @@ contains
       ierr = 0
       errmsg = ""
       allocate(lines(0), lcore(0))
+      if (present(paths)) allocate(paths(0))
+      if (present(values)) allocate(values(0))
+      ngroup = 0
       section = ""
       lsection_core = .true.
       child_indent = -1
@@ -137,25 +272,27 @@ contains
                call fail("write the extensions block as an indented block, one extension per line")
                exit
             end if
-            if (len(value) == 0) then ! A section, whose entries follow indented
-               section = to_lower(key)
-               lsection_core = any(PARAM_YAML_CORE_SECTIONS == section) .or. (section == "extensions")
-               child_indent = -1
+            ngroup = 0
+            section = to_lower(key)
+            lsection_core = any(PARAM_YAML_CORE_SECTIONS == section)
+            child_indent = -1
+            if (len(key_at(section)) > 0) then ! A setting at the top of the file
+               call add_setting(section, value)
+               section = ""
+            else if (len(value) == 0) then ! A section, whose entries follow indented
+               if (lsection_core .and. (section /= "extensions")) call open_group(section)
             else if (value(1:1) == "{") then ! A section as a flow mapping
-               section = to_lower(key)
-               lsection_core = any(PARAM_YAML_CORE_SECTIONS == section)
-               call add_flow_mapping(value)
+               call add_flow_mapping(value, section)
                section = ""
-               lsection_core = .true.
-               if (ierr /= 0) exit
-            else ! A key outside any section
-               section = ""
-               lsection_core = .true.
-               call add(key, value)
-               if (ierr /= 0) exit
+            else
+               call fail(misplaced(section))
             end if
+            if (ierr /= 0) exit
          else if (section == "extensions") then
             call add_extension_line()
+            if (ierr /= 0) exit
+         else if (ngroup > 0) then
+            call add_core_line()
             if (ierr /= 0) exit
          else
             if (len(section) == 0) then
@@ -164,17 +301,17 @@ contains
             end if
             if (child_indent < 0) child_indent = indent
             if (indent /= child_indent) then
-               call fail("entries of a section must all have the same indentation, one level deep")
+               call fail("entries of an extension's block must all have the same indentation, one level deep")
                exit
             end if
             ! Fortran may evaluate both operands of .or., so value(1:1) is read only when value has a character
             lnested = (len(value) == 0)
             if (.not. lnested) lnested = (value(1:1) == "{")
             if (lnested) then
-               call fail("sections nest only one level deep")
+               call fail("an extension's block nests only one level deep")
                exit
             end if
-            call add(key, value)
+            call add(key, value, section // "." // to_lower(key))
             if (ierr /= 0) exit
          end if
       end do
@@ -183,6 +320,76 @@ contains
       return
 
    contains
+
+      subroutine open_group(path)
+         !! Open a section or a group nested in it, whose entries follow, more deeply indented.
+         implicit none
+         character(len=*), intent(in) :: path !! Its path
+
+         if (ngroup == MAXDEPTH) then
+            call fail("groups nest too deeply")
+            return
+         end if
+         ngroup = ngroup + 1
+         group(ngroup) = path
+         group_indent(ngroup) = -1
+      end subroutine open_group
+
+
+      subroutine add_core_line()
+         !! One line of a core section: a setting, or the start of a group of settings.
+         implicit none
+         character(len=:), allocatable :: path
+
+         ! Close the groups that this line is no longer in
+         do while (ngroup > 1)
+            if (group_indent(ngroup) >= 0) then
+               if (indent >= group_indent(ngroup)) exit
+            else if (indent > group_indent(ngroup-1)) then
+               exit
+            end if
+            ngroup = ngroup - 1
+         end do
+         if (group_indent(ngroup) < 0) group_indent(ngroup) = indent
+         if (indent /= group_indent(ngroup)) then
+            call fail("the entries of " // trim(group(ngroup)) // " must all have the same indentation")
+            return
+         end if
+         path = trim(group(ngroup)) // "." // to_lower(key)
+         if (is_group(path)) then
+            if (len(value) == 0) then
+               call open_group(path)
+            else if (value(1:1) == "{") then
+               call add_flow_mapping(value, path)
+            else
+               call fail(path // " is a group of settings, indented under it")
+            end if
+         else
+            call add_setting(path, value)
+         end if
+      end subroutine add_core_line
+
+
+      subroutine add_setting(path, raw)
+         !! Add the setting at a path of a core section.
+         implicit none
+         character(len=*), intent(in) :: path !! Its path
+         character(len=*), intent(in) :: raw  !! Its value, as written; empty for null
+         character(len=:), allocatable :: name
+
+         name = key_at(path)
+         if (len(name) == 0) then
+            call fail(misplaced(path))
+            return
+         end if
+         if (len(raw) == 0) return
+         if (raw(1:1) == "{") then
+            call fail(path // " takes a value, not a group of settings")
+            return
+         end if
+         call add(name, raw, path)
+      end subroutine add_setting
+
 
       subroutine add_extension_line()
          !! One line of the extensions block: an extension's entry, or one of its settings.
@@ -197,11 +404,11 @@ contains
             ext_indent = -1
             if (len(value) == 0) then
                ext_name = to_lower(key)
-               call add(key, "true")
+               call add(key, "true", "extensions." // to_lower(key))
             else if (value(1:1) == "{") then
-               call add(key, "true")
+               call add(key, "true", "extensions." // to_lower(key))
                prefix = to_upper(key) // "_"
-               call add_flow_mapping(value)
+               call add_flow_mapping(value, "extensions." // to_lower(key))
                prefix = ""
             else
                lflag = any(to_lower(value) == [character(len=5) :: "true", "false", "yes", "no"])
@@ -209,7 +416,7 @@ contains
                   call fail("an extension is given its settings indented under it, or as true or false")
                   return
                end if
-               call add(key, value)
+               call add(key, value, "extensions." // to_lower(key))
             end if
          else if (indent > child_indent) then
             ! A setting of the extension above it
@@ -229,7 +436,7 @@ contains
                return
             end if
             prefix = to_upper(ext_name) // "_"
-            call add(key, value)
+            call add(key, value, "extensions." // ext_name // "." // to_lower(key))
             prefix = ""
          else
             call fail("entries of the extensions block must all have the same indentation")
@@ -246,17 +453,21 @@ contains
       end subroutine fail
 
 
-      subroutine add(name, raw)
+      subroutine add(name, raw, path)
          !! Add one key and its value as a parameter line.
          implicit none
          character(len=*), intent(in) :: name !! The key
          character(len=*), intent(in) :: raw  !! Its value, as written
+         character(len=*), intent(in) :: path !! Its path in the file
          character(len=:), allocatable :: converted, upper_name
          character(len=STRMAX) :: padded
+         character(len=STRMAX) :: padded_path
          integer(I4B) :: nitems
          logical :: lskip
 
-         upper_name = prefix // to_upper(name)
+         ! An extension's setting has its prefix, unless the schema gives its path another key
+         upper_name = key_at(path)
+         if (len(upper_name) == 0) upper_name = prefix // to_upper(name)
          call convert_value(raw, converted, nitems, lskip)
          if (ierr /= 0 .or. lskip) return
          if (upper_name == "SEED") then
@@ -272,14 +483,25 @@ contains
          padded = upper_name // " " // converted
          lines = [lines, padded]
          lcore = [lcore, lsection_core]
+         if (present(paths)) then
+            padded_path = path
+            paths = [paths, padded_path]
+         end if
+         if (present(values)) then
+            padded = raw
+            if (converted == "YES") padded = "true"
+            if (converted == "NO") padded = "false"
+            values = [values, padded]
+         end if
       end subroutine add
 
 
-      subroutine add_flow_mapping(raw)
+      recursive subroutine add_flow_mapping(raw, path)
          !! Add the entries of a flow mapping, `{key: value, ...}`, on one line.
          implicit none
-         character(len=*), intent(in) :: raw !! The mapping, with its braces
-         character(len=:), allocatable :: inner, item, item_key, item_value
+         character(len=*), intent(in) :: raw  !! The mapping, with its braces
+         character(len=*), intent(in) :: path !! The path of the section, group or extension it belongs to
+         character(len=:), allocatable :: inner, item, item_key, item_value, item_path
          integer(I4B) :: first, last
 
          if (raw(len(raw):len(raw)) /= "}") then
@@ -299,11 +521,24 @@ contains
                call fail("expected key: value inside the flow mapping")
                return
             end if
-            if (item_value(1:1) == "{") then
-               call fail("sections nest only one level deep, and the settings of an extension do not nest")
-               return
+            item_path = path // "." // to_lower(item_key)
+            if (path == "extensions") then
+               call fail("write the extensions block as an indented block, one extension per line")
+            else if (lsection_core .and. (index(path, "extensions.") /= 1)) then
+               if (is_group(item_path)) then
+                  if (item_value(1:1) == "{") then
+                     call add_flow_mapping(item_value, item_path)
+                  else
+                     call fail(item_path // " is a group of settings, indented under it")
+                  end if
+               else
+                  call add_setting(item_path, item_value)
+               end if
+            else if (item_value(1:1) == "{") then
+               call fail("the settings of an extension do not nest")
+            else
+               call add(item_key, item_value, item_path)
             end if
-            call add(item_key, item_value)
             if (ierr /= 0) return
          end do
       end subroutine add_flow_mapping
@@ -342,8 +577,8 @@ contains
             end select
          end do
          if (len(pair_key) > 0) then
-            if (verify(to_lower(pair_key), "abcdefghijklmnopqrstuvwxyz0123456789_") /= 0) then
-               call fail("a key is a plain name of letters, digits and underscores: " // pair_key)
+            if (verify(to_lower(pair_key), "abcdefghijklmnopqrstuvwxyz0123456789_-") /= 0) then
+               call fail("a key is a plain name of letters, digits, underscores and hyphens: " // pair_key)
                return
             end if
          end if
@@ -450,6 +685,199 @@ contains
       end subroutine convert_scalar
 
    end subroutine param_yaml_to_lines
+
+
+   pure function key_at(path) result(key)
+      !! The parameter key of the setting at a path, or nothing if there is none.
+      implicit none
+      character(len=*), intent(in) :: path !! The path
+      character(len=:), allocatable :: key !! The key
+      integer(I4B) :: i
+
+      key = ""
+      do i = 1, size(PARAM_YAML_PATHS)
+         if (index(PARAM_YAML_PATHS(i), path // " ") == 1) then
+            key = trim(adjustl(PARAM_YAML_PATHS(i)(len(path)+1:)))
+            return
+         end if
+      end do
+   end function key_at
+
+
+   pure function rank_of(path) result(rank)
+      !! Where a path comes in the order of the parameter schema. The settings of an extension that are not in the schema
+      !! come after the others of `extensions`, and the unknown ones last.
+      implicit none
+      character(len=*), intent(in) :: path !! The path
+      integer(I4B) :: rank !! Its place
+      integer(I4B) :: i
+
+      do rank = 1, size(PARAM_YAML_PATHS)
+         if (index(PARAM_YAML_PATHS(rank), trim(path) // " ") == 1) return
+      end do
+      if (index(path, "extensions.") /= 1) return
+      do i = size(PARAM_YAML_PATHS), 1, -1
+         if (index(PARAM_YAML_PATHS(i), "extensions.") == 1) then
+            rank = i
+            return
+         end if
+      end do
+   end function rank_of
+
+
+   pure function path_of(key) result(path)
+      !! The path of the setting with a parameter key, or nothing if the schema does not have it.
+      implicit none
+      character(len=*), intent(in) :: key !! The key, in upper case
+      character(len=:), allocatable :: path !! The path
+      integer(I4B) :: i, n
+
+      path = ""
+      do i = 1, size(PARAM_YAML_PATHS)
+         n = index(PARAM_YAML_PATHS(i), " ")
+         if (adjustl(PARAM_YAML_PATHS(i)(n:)) == key) then
+            path = PARAM_YAML_PATHS(i)(1:n-1)
+            return
+         end if
+      end do
+   end function path_of
+
+
+   pure function is_group(path) result(lgroup)
+      !! Whether a path is a group that holds settings.
+      implicit none
+      character(len=*), intent(in) :: path !! The path
+      logical :: lgroup !! True for a group
+      integer(I4B) :: i
+
+      lgroup = .false.
+      do i = 1, size(PARAM_YAML_PATHS)
+         lgroup = index(PARAM_YAML_PATHS(i), path // ".") == 1
+         if (lgroup) return
+      end do
+   end function is_group
+
+
+   pure function misplaced(path) result(text)
+      !! What is wrong with a path that is not a setting, with the right one if its name tells it.
+      implicit none
+      character(len=*), intent(in) :: path !! The path
+      character(len=:), allocatable :: text !! The message
+      character(len=:), allocatable :: now
+
+      now = path_of(to_upper(path(index(path, ".", back=.true.)+1:)))
+      text = "unknown setting " // path
+      if (len(now) > 0) text = text // ": it is now " // now // ". Run `swiftest-migrate --param` on the file to convert " // &
+         "one written by an earlier development version"
+   end function misplaced
+
+
+   subroutine param_yaml_from_line(line, path, value)
+      !! author: David A. Minton
+      !!
+      !! The path and the YAML value of a line of the classic parameter file, "KEY value ...".
+      implicit none
+      ! Arguments
+      character(len=*),              intent(in)  :: line  !! The line
+      character(len=:), allocatable, intent(out) :: path  !! The setting's path; under `extra` if the schema does not have it
+      character(len=:), allocatable, intent(out) :: value !! Its value as YAML
+      ! Internals
+      character(len=:), allocatable :: key, rest
+      integer(I4B) :: n, first, nitems
+
+      rest = trim(adjustl(line))
+      n = index(rest // " ", " ")
+      key = to_upper(rest(1:n-1))
+      rest = trim(adjustl(rest(min(n, len(rest)+1):)))
+      path = path_of(key)
+      if (len(path) == 0) path = "extra." // to_lower(key)
+      if (key == "SEED") rest = trim(adjustl(rest(index(rest // " ", " "):))) ! Without its count
+      select case (key)
+      case ("SEED", "CHK_QMIN_RANGE", "EXT_PERT_DIRECT")
+         value = "["
+         nitems = 0
+         first = 1
+         do while (first <= len(rest))
+            n = index(rest(first:) // " ", " ")
+            if (rest(first:first) == "!") exit ! A comment
+            if (n > 1) then
+               if (nitems > 0) value = value // ", "
+               value = value // rest(first:first+n-2)
+               nitems = nitems + 1
+            end if
+            first = first + n
+         end do
+         value = value // "]"
+      case ("MU_NAME", "DU_NAME", "TU_NAME") ! Quoted, as "y" for a year would read as a boolean
+         value = '"' // rest // '"'
+      case default
+         value = rest(1:index(rest // " ", " ")-1)
+         select case (to_upper(value))
+         case ("YES", "Y", "T", "TRUE", ".TRUE.")
+            value = "true"
+         case ("NO", "N", "F", "FALSE", ".FALSE.")
+            value = "false"
+         end select
+      end select
+   end subroutine param_yaml_from_line
+
+
+   subroutine param_yaml_write(unit, paths, values)
+      !! author: David A. Minton
+      !!
+      !! Write settings as nested YAML, in the order of the parameter schema.
+      implicit none
+      ! Arguments
+      integer(I4B),     intent(in) :: unit      !! The unit to write to
+      character(len=*), intent(in) :: paths(:)  !! The path of each setting
+      character(len=*), intent(in) :: values(:) !! The value of each setting as YAML
+      ! Internals
+      integer(I4B) :: i, j, k, first, last, depth
+      integer(I4B), allocatable :: order(:), rank(:)
+      character(len=:), allocatable :: path, previous
+
+      allocate(order(size(paths)), rank(size(paths)))
+      do i = 1, size(paths)
+         rank(i) = rank_of(trim(paths(i)))
+         ! Insertion sort, which keeps settings of the same rank in the order of the file
+         j = i
+         do while (j > 1)
+            if (rank(order(j-1)) <= rank(i)) exit
+            order(j) = order(j-1)
+            j = j - 1
+         end do
+         order(j) = i
+      end do
+
+      previous = ""
+      do i = 1, size(paths)
+         k = order(i)
+         path = trim(paths(k))
+         ! Name the groups of this setting that the one before was not in
+         depth = 0
+         first = 1
+         do
+            last = index(path(first:), ".")
+            if (last == 0) exit
+            last = first + last - 1
+            if (index(previous, path(1:last)) /= 1) write(unit, '(A)') repeat("  ", depth) // path(first:last-1) // ":"
+            depth = depth + 1
+            first = last + 1
+         end do
+         if ((index(path, "extensions.") == 1) .and. (depth == 1)) then
+            ! An extension that is on: the name of the group of its settings, if it has any
+            if (any(index(paths, path // ".") == 1)) then
+               write(unit, '(A)') repeat("  ", depth) // path(first:) // ":"
+               previous = path // "."
+               cycle
+            end if
+            write(unit, '(A)') repeat("  ", depth) // path(first:) // ": {}"
+         else
+            write(unit, '(A)') repeat("  ", depth) // path(first:) // ": " // trim(values(k))
+         end if
+         previous = path
+      end do
+   end subroutine param_yaml_write
 
 
    pure function strip_comment(line) result(text)

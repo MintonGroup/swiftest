@@ -57,7 +57,7 @@ returns NaN for undefined values.
 Gravitational precession
 ========================
 
-``rotation=True`` in Python or ``rotation: true`` (under ``physics``) in ``param.yaml`` enables
+``rotation=True`` in Python or ``enabled: true`` (under ``physics``, ``rotation``) in ``param.yaml`` enables
 gravitational spin precession for massive orbiting bodies. Supply ``rot`` in
 degrees per time unit and the normalized principal moments ``Ip=[A, B, C]``,
 with spin along the third principal axis. For a sphere with equal moments
@@ -65,9 +65,9 @@ the precession torque vanishes. A run that tracks both rotation and
 conservation values records the secular spin impulse in the
 ``spin_precession`` ledger channel.
 
-When restarting an older run, ``ROTATION`` controls precession. Swiftest
-accepts legacy ``SPIN_PRECESSION`` entries in parameter files and uses the
-rotation setting.
+When restarting an older run, the rotation setting controls precession.
+Swiftest accepts legacy ``SPIN_PRECESSION`` entries in ``param.in`` files
+and uses the rotation setting (``ROTATION`` there).
 
 Let :math:`\boldsymbol{s}` be the spin direction and :math:`\boldsymbol{n}`
 the instantaneous osculating orbit normal. The obliquity is the angle
@@ -104,12 +104,27 @@ the split spin updates.
 Tabulated YORP
 ==============
 
-Set ``yorp=True`` and ``yorp_file="yorp.in"`` in Python. The equivalent input
-keys are ``YORP YES`` and ``YORP_FILE yorp.in``. Relative paths resolve
-from the simulation directory. Python enables rotation with either spin
-option. Native input also requires ``ROTATION YES``, and YORP requires
-``CHK_CLOSE YES`` to retain the body radii. Supply mass, radius, a nonzero
-spin and a positive polar moment for each target.
+Set ``yorp=True`` and ``yorp_file="yorp.in"`` in Python. Relative paths
+resolve from the simulation directory. Python enables rotation with either
+spin option. A ``param.yaml`` written by hand must also enable rotation, and
+the check for close encounters, which retains the body radii:
+
+.. code-block:: yaml
+
+   checks:
+     close: true
+   physics:
+     rotation:
+       enabled: true
+     radiation:
+       enabled: true
+       sphere_bodies:
+         yorp:
+           enabled: true
+           file: yorp.in
+
+Supply mass, radius, a nonzero spin and a positive polar moment for each
+target.
 
 The light comes from every body with a luminosity (``luminosity`` in
 ``add_body`` or ``modify_body``; ``add_solar_system_body("Sun")`` gives the Sun
@@ -268,8 +283,10 @@ the direction of motion, even a rigid secondary with zero thermal inertia can ex
 torque. A spherical Yarkovsky model has no leading or trailing surface asymmetry. A spin torque table by
 itself does not specify the net force.
 
-Automatic facet radiation
-~~~~~~~~~~~~~~~~~~~~~~~~~
+.. _mesh-radiation:
+
+Radiation on meshes
+~~~~~~~~~~~~~~~~~~~
 
 Use the same ``shape=`` argument as in the Ida ejecta example (2.5). With rotation enabled, a massive
 body with a triangle mesh and a light source in the system receives radiation automatically. A source
@@ -322,10 +339,10 @@ Missing ``gamma`` or zero means instantaneous reradiation, so there is no therma
 for missing albedo and emissivity are zero and one. Supply physical thermal properties for a
 diurnal Yarkovsky calculation. Mesh illumination is independent of collision and gravity settings.
 When spherical radiation or Yarkovsky is enabled, those models apply to the remaining bodies.
-Set ``facet_radiation=False`` for a control run. Selecting prescribed YORP or BYORP disables automatic
-facet radiation for the whole simulation to avoid counting the same momentum twice. The solver reads
-``FACET_RADIATION`` by the same rule, so a parameter file that leaves it out, or sets it where it
-cannot apply, runs from the command line as it does from Python.
+Set ``mesh_radiation=False`` for a control run. Selecting prescribed YORP or BYORP disables automatic
+mesh radiation for the whole simulation to avoid counting the same momentum twice. The solver reads
+``physics.radiation.mesh_bodies.enabled`` by the same rule, so a parameter file that leaves it out, or sets
+it where it cannot apply, runs from the command line as it does from Python.
 
 Light exchanged between facets
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -338,11 +355,11 @@ face :math:`i` to face :math:`j` is the view factor
    F_{ij} = \frac{1}{\pi A_i} \int_{A_i} \int_{A_j} V \frac{\cos\theta_i \cos\theta_j}{r^2} \, dA_j \, dA_i,
 
 with :math:`V` one where the line between the two points is clear and zero elsewhere. It is constant for a
-rigid body, so Swiftest finds it once, when the light first falls on the mesh, by tracing ``facet_view_rays``
+rigid body, so Swiftest finds it once, when the light first falls on the mesh, by tracing ``mesh_view_rays``
 rays from each face (256 by default) with a fixed low-discrepancy sequence. Only pairs of faces that see each
 other are stored. Reciprocity, :math:`A_i F_{ij} = A_j F_{ji}`, holds to rounding.
 
-``facet_self_interaction`` chooses what the faces do to each other's light. Each choice adds to the one before:
+``mesh_self_interaction`` chooses what the faces do to each other's light. Each choice adds to the one before:
 
 ``"NONE"``
    Nothing, as if every face had an open sky.
@@ -364,7 +381,7 @@ exceed the effect: on the DART shape models of Dimorphos, shadows alone reverse 
 coefficient, and self-heating restores it to within about 10 to 20% of its value without shadows. A convex
 body gives the same result under every choice.
 
-``facet_mutual_heating=True`` also lights each mesh with what every other mesh scatters and radiates toward it.
+``mesh_mutual_heating=True`` also lights each mesh with what every other mesh scatters and radiates toward it.
 The other body is treated as a distant source whose brightness depends on direction, summed over its faces, so its
 day side is brighter than its night side. The light it receives in return is not passed back again. Bodies
 without a mesh do not take part. This traces another set of shadow rays for each pair of meshes, and is off by
@@ -376,7 +393,7 @@ with ``self_interaction=``.
 Averaged coefficients
 ~~~~~~~~~~~~~~~~~~~~~
 
-The averaged coefficients treat every face as if it had an open sky, like ``facet_self_interaction="NONE"``.
+The averaged coefficients treat every face as if it had an open sky, like ``mesh_self_interaction="NONE"``.
 
 After adding a massive secondary with ``shape=``, ``rotation=True`` and a luminous external perturber,
 compute both tables from its stored mesh with
@@ -467,7 +484,7 @@ also needs a radius and a positive axial moment-of-inertia coefficient
 
 .. code-block:: python
 
-    sim.set_feature(tides=True, rotation=True, close_encounter_check=True)
+    sim.set_parameter(tides=True, rotation=True, close_encounter_check=True)
     sim.modify_body(name="Primary", k2=0.3, tidal_time_lag=600 / sim.TU2S)
 
 Tides raised on each dissipating body by the other massive bodies change the
@@ -502,7 +519,7 @@ the central body and each massive orbiter.
 
 .. code-block:: python
 
-    sim.set_feature(tides=True, tide_model="CONSTANT_Q", rotation=True, close_encounter_check=True)
+    sim.set_parameter(tides=True, tide_model="CONSTANT_Q", rotation=True, close_encounter_check=True)
     sim.modify_body(name="Primary", k2=0.3, Q=100)
 
 The model follows the low-eccentricity expansion of
@@ -520,7 +537,7 @@ of one percent of the mean motion on either side of the 1:2, 1:1, and 3:2
 commensurabilities. Resolve this interval with the timestep when modeling
 passage through synchronization. The ``tides`` ledger records the change in
 Kepler orbital energy plus spin work from each pair update. The selected
-``TIDE_MODEL`` and per-body ``Q`` values are saved for restarts.
+tidal model and per-body ``Q`` values are saved for restarts.
 
 
 Selecting tidal pairs
@@ -532,14 +549,16 @@ massive bodies in the same integration. For example, with a central star and two
 
 .. code-block:: python
 
-    sim.set_feature(tides=True, tide_model="CONSTANT_Q", rotation=True, close_encounter_check=True)
+    sim.set_parameter(tides=True, tide_model="CONSTANT_Q", rotation=True, close_encounter_check=True)
     sim.set_tidal_pairs({("Planet", "Moon"): 100, ("Moon", "Planet"): 20})
 
 The values are dimensionless quality factors for ``CONSTANT_Q`` or lags in simulation time units
 for ``CONSTANT_TIME_LAG``. Each companion can have a different value. For constant Q the
 relative orbit must be bound and satisfy the eccentricity and spin assumptions above.
-Only listed directions contribute equilibrium tides. Keep the ``TIDE_PAIRS_FILE`` input
-with the restart files. Call ``sim.set_tidal_pairs(None)`` to restore per-body defaults
+Only listed directions contribute equilibrium tides. The method writes the pairs to a file in the simulation directory,
+``tide_pairs.python.in``, which ``param.yaml`` names as ``physics.tides.pairs_file``. Its first line is the tidal model and
+the number of pairs, and each other line the id of the responding body, the id of the tide raiser, and the Q or the lag in
+seconds. Keep it with the restart files. Call ``sim.set_tidal_pairs(None)`` to restore per-body defaults
 (all interacting pairs for constant lag, central pairs for constant Q).
 
 A rheological figure such as ``rheology="rubble_pile"`` already responds to the combined

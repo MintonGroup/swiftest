@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import re
 import shutil
+import warnings
 from pathlib import Path
 
 import numpy as np
@@ -85,12 +86,17 @@ def test_written_file_is_sectioned_lowercase_yaml(tmp_path: Path) -> None:
     text = (tmp_path / "param.yaml").read_text()
     assert text.startswith(f"# Swiftest parameters (schema {_params.schema().version})")
     raw = yaml.safe_load(text)
-    assert set(raw) - {"extra"} <= set(_params.schema().sections)
+    assert set(raw) - {"extra", "track_energy_and_momentum"} <= set(_params.schema().sections)
+    assert raw["track_energy_and_momentum"] is True
     assert raw["time"]["tstop"] == sim.param["TSTOP"]
     assert raw["random"]["seed"] == [1, 2]
-    assert raw["checks"]["chk_qmin_range"] == [0.5, 50.0]
+    assert raw["checks"]["qmin_range"] == [0.5, 50.0]
     assert raw["extra"] == {"not_in_the_schema": "x"}
-    assert all(key == key.lower() for section in raw.values() for key in section)
+    assert raw["physics"]["collisions"]["model"] == sim.param["COLLISION_MODEL"]
+    assert raw["physics"]["rotation"] == {"enabled": True, "rigid": False}
+    assert raw["physics"]["radiation"]["sphere_bodies"]["yarkovsky"]["enabled"] is False
+    assert raw["physics"]["tides"]["model"] == sim.param["TIDE_MODEL"]
+    assert all(key == key.lower() for section in raw.values() if isinstance(section, dict) for key in section)
 
 
 @pytest.mark.parametrize(
@@ -120,10 +126,14 @@ def test_reader_accepts_hand_written_forms(tmp_path: Path) -> None:
         "time: {tstop: 2.0, dt: 1e-3}   # flow mapping, YAML 1.2 float\n"
         "physics:\n"
         "    gr: false\n"
-        "    rotation: YES\n"
-        "collisions: {collision_model: merge}\n"
+        "    rotation: {enabled: YES}\n"
+        "    collisions: {model: merge, fragments: {max: 12}}\n"
+        "    tides:\n"
+        "          enabled: true   # a group may use an indentation of its own\n"
+        "    radiation:\n"
+        "      sphere_bodies: {poynting-robertson: {enabled: true}}\n"
+        "track_energy_and_momentum: false\n"
         "random: {seed: [7, 8, 9]}\n"
-        "istep_out: 3\n"
         "my_ext:\n"
         "  my_ext_flag: true\n"
         "  my_ext_pair: [1, 2]\n"
@@ -135,14 +145,30 @@ def test_reader_accepts_hand_written_forms(tmp_path: Path) -> None:
     assert param["ROTATION"] is True
     assert param["COLLISION_MODEL"] == "MERGE"
     assert np.array_equal(param["SEED"], [7, 8, 9])
-    assert param["ISTEP_OUT"] == 3
+    assert param["NFRAG_MAX"] == 12
+    assert param["TIDES"] is True
+    assert param["RADIATION"] is True
+    assert param["ENERGY"] is False
     assert param["MY_EXT_FLAG"] == "YES"
     assert param["MY_EXT_PAIR"] == "1 2"
 
 
-def test_reader_refuses_deep_nesting(tmp_path: Path) -> None:
-    (tmp_path / "param.yaml").write_text("time:\n  tstop:\n    deeper: 1\n")
-    with pytest.raises(ValueError, match="one level deep"):
+MISPLACED = [
+    ("time:\n  not_a_key: 1.0\n", "unknown setting time.not_a_key"),
+    ("tstop: 1.0\n", "unknown setting tstop: it is now time.tstop"),
+    ("physics:\n  tides: true\n", "physics.tides is a group of settings"),
+    # The names that development versions used before the sections had groups
+    ("physics:\n  tide_model: CONSTANT_Q\n", "it is now physics.tides.model.*swiftest-migrate --param"),
+    ("checks: {chk_close: true}\n", "it is now checks.close"),
+    ("physics: {energy: true}\n", "it is now track_energy_and_momentum"),
+    ("track_energy_and_momentum: {enabled: true}\n", "track_energy_and_momentum takes a value"),
+]
+
+
+@pytest.mark.parametrize(("text", "message"), [*MISPLACED, ("time:\n  tstop:\n    deeper: 1\n", "time.tstop takes a value")])
+def test_reader_refuses_misplaced_settings(tmp_path: Path, text: str, message: str) -> None:
+    (tmp_path / "param.yaml").write_text(text)
+    with pytest.raises(ValueError, match=message):
         io.read_yaml_param(tmp_path / "param.yaml", {}, verbose=False)
 
 
@@ -162,6 +188,14 @@ def test_fortran_core_sections_match_the_schema() -> None:
     block = re.search(r"PARAM_YAML_CORE_SECTIONS\(\*\)\s*=\s*\[character\(len=\d+\)\s*::(.*?)\]", text, re.DOTALL)
     assert block is not None
     assert re.findall(r'"([a-z_]+)"', block.group(1)) == list(_params.schema().sections)
+
+
+@pytest.mark.skipif(not YAML_MODULE.is_file(), reason="needs the Fortran sources")
+def test_fortran_paths_match_the_schema() -> None:
+    text = YAML_MODULE.read_text()
+    block = re.search(r"PARAM_YAML_PATHS\(\*\)\s*=\s*\[character\(len=PATHMAX\)\s*::(.*?)\]", text, re.DOTALL)
+    assert block is not None
+    assert re.findall(r'"(\S+) +(\S+)"', block.group(1)) == [(p.path, p.key) for p in _params.schema().parameters]
 
 
 def _run_pair(tmp_path: Path, yaml_text: str | None = None) -> tuple[Path, Path]:
@@ -204,18 +238,33 @@ def test_solver_reads_hand_written_yaml(tmp_path: Path) -> None:
     param = io.read_swiftest_param(a / "param.in", {}, verbose=False)
     io.write_yaml_param(param, tmp_path / "ref.yaml")
     raw = yaml.safe_load((tmp_path / "ref.yaml").read_text())
-    # The same parameters, written by hand: flow mappings, quotes, comments, top-level keys and an extension block
+
+    def scalar(value) -> str:
+        return "true" if value is True else "false" if value is False else str(value)
+
+    def by_hand(entries: dict, indent: str) -> list[str]:
+        out = []
+        for key, value in entries.items():
+            if isinstance(value, dict) and all(not isinstance(v, dict) for v in value.values()):
+                out.append(f"{indent}{key}: {{{', '.join(f'{k}: {scalar(v)}' for k, v in value.items())}}}")
+            elif isinstance(value, dict):
+                out += [f"{indent}{key}:   # a group", *by_hand(value, indent + "   ")]
+            else:
+                out.append(f"{indent}{key}: {scalar(value)}   # {key}")
+        return out
+
+    # The same parameters, written by hand: flow mappings, quotes, comments and an extension block
     lines = ["# hand written", "extra_block: {some_extension_key: 1}"]
     for section, entries in raw.items():
         if section == "time":
             lines.append("time: {" + ", ".join(f"{k}: {v}" for k, v in entries.items()) + "}  # flow")
             continue
-        lines.append(f"{section}:")
-        for key, value in entries.items():
-            value = "true" if value is True else "false" if value is False else value
-            if section == "input" and isinstance(value, str):
-                value = f'"{value}"'
-            lines.append(f"    {key}: {value}   # {key}")
+        if not isinstance(entries, dict):
+            lines.append(f"{section}: {scalar(entries)}")
+            continue
+        if section == "input":
+            entries = {k: f'"{v}"' if isinstance(v, str) else v for k, v in entries.items()}
+        lines += [f"{section}:", *by_hand(entries, "    ")]
     shutil.rmtree(a)
     a, b = _run_pair(tmp_path, "\n".join(lines) + "\n")
     _assert_same_run(a, b)
@@ -225,8 +274,10 @@ def test_solver_reads_hand_written_yaml(tmp_path: Path) -> None:
     ("text", "message"),
     [
         ("time:\n\ttstop: 1.0\n", "tab"),
-        ("time:\n  not_a_key: 1.0\n", "NOT_A_KEY"),
-        ("time:\n  tstop:\n    deeper: 1\n", "one level deep"),
+        *MISPLACED,
+        ("time:\n  tstop: 1.0\n    dt: 0.1\n", "same indentation"),
+        ("time:\n  tstop:\n    deeper: 1\n", "same indentation"),
+        ("time:\n  tstop: {deeper: 1}\n", "time.tstop takes a value"),
         # A misspelled extension stops the run, as a misspelled core key does
         ("extensions:\n  ringmoon: {}\n", "RINGMOON"),
         ("extensions:\n  ringmoons:\n    conversion: true\n", "RINGMOONS_CONVERSION"),
@@ -265,6 +316,36 @@ def test_migrate_param_converts_both_ways(tmp_path: Path) -> None:
     assert migrate.main(["--param", "--to-classic", "-q", str(tmp_path / "param.yaml")]) == 0
     back = io.read_swiftest_param(tmp_path / "param.in", {}, verbose=False)
     assert all(_same(classic[k], back[k]) for k in classic.keys() - _off_switches(classic))
+
+
+def test_migrate_rewrites_the_flat_layout(tmp_path: Path) -> None:
+    """A param.yaml from before the sections had groups, and that of its external perturbers, move to the present layout."""
+    from swiftest import migrate
+
+    flat = (
+        "time:\n  tstop: 3.0\n  dt: 0.1\nchecks:\n  chk_close: true\ncollisions:\n  collision_model: MERGE\n  encounter_save: BOTH\n"
+        "physics:\n  tides: true\n  tide_model: CONSTANT_Q\n  yarkovsky: true\n  yarkovsky_schach: true\nextensions:\n  ringmoons:\n    nbins: 64\n"
+    )
+    child = tmp_path / "external_perturbers"
+    child.mkdir()
+    for simdir in (tmp_path, child):
+        (simdir / "param.yaml").write_text(flat)
+    with pytest.raises(ValueError, match="swiftest-migrate --param"):
+        io.read_yaml_param(tmp_path / "param.yaml", {}, verbose=False)
+    assert migrate.main(["--param", "-q", str(tmp_path)]) == 0
+    for simdir in (tmp_path, child):
+        assert (simdir / "param.flat.yaml").read_text() == flat
+        raw = yaml.safe_load((simdir / "param.yaml").read_text())
+        assert raw["physics"] == {
+            "collisions": {"model": "MERGE"},
+            "tides": {"enabled": True, "model": "CONSTANT_Q"},
+            "radiation": {"enabled": True, "sphere_bodies": {"yarkovsky": {"enabled": True}}},
+        }
+        assert raw["output"] == {"encounter_save": "BOTH"}
+        assert raw["checks"] == {"close": True}
+        assert raw["extensions"] == {"ringmoons": {"nbins": 64, "yarkovsky_schach": True}}
+    # A file in the present layout is left alone
+    assert migrate.main(["--param", "-q", str(tmp_path / "param.yaml")]) == 1
 
 
 def test_migrate_param_refuses_wrong_direction_and_dry_run_writes_nothing(tmp_path: Path) -> None:
@@ -364,7 +445,122 @@ def test_extensions_block_forms(tmp_path: Path) -> None:
     sim = swiftest.Simulation(simdir=tmp_path / "sim", integrator="symba", extensions={"ringmoons": {"nbins": 64}}, verbose=False)
     sim.write_param(verbose=False)
     written = yaml.safe_load((tmp_path / "sim" / "param.yaml").read_text())
-    assert written["extensions"] == {"ringmoons": {"nbins": 64}}
+    assert written["extensions"] == {"ringmoons": {"nbins": 64, "yarkovsky_schach": False}}
     off = swiftest.Simulation(simdir=tmp_path / "off", integrator="symba", verbose=False)
     off.write_param(verbose=False)
     assert "extensions" not in yaml.safe_load((tmp_path / "off" / "param.yaml").read_text())
+
+
+@pytest.mark.parametrize(
+    ("changes", "written", "mesh"),
+    [
+        ({"FACET_RADIATION": False}, {"enabled": False}, False),
+        ({"FACET_RADIATION": True}, {"enabled": True}, True),
+        ({"YARKOVSKY": True, "FACET_RADIATION": False}, {"enabled": True, "mesh_bodies": {"enabled": False}}, False),
+    ],
+)
+def test_radiation_master_switch(tmp_path: Path, changes: dict, written: dict, mesh: bool) -> None:
+    """physics.radiation.enabled is on if any effect of radiation is, and meshes take part unless they are switched off."""
+    param = {"RADIATION": False, "YARKOVSKY": False, "YORP": False, "BYORP": False, **changes}
+    io.write_yaml_param(param, tmp_path / "param.yaml")
+    raw = yaml.safe_load((tmp_path / "param.yaml").read_text())["physics"]["radiation"]
+    assert {k: v for k, v in raw.items() if k != "sphere_bodies"} == written
+    back = io.read_yaml_param(tmp_path / "param.yaml", {}, verbose=False)
+    assert back["FACET_RADIATION"] is mesh
+    assert {k: back[k] for k in param} == param
+    # Switched off by hand, it turns off the effects, whose own switches are kept
+    raw["enabled"] = False
+    (tmp_path / "param.yaml").write_text(yaml.safe_dump({"physics": {"radiation": raw}}))
+    back = io.read_yaml_param(tmp_path / "param.yaml", {}, verbose=False)
+    assert not any(_params.radiation_effect(back, key) for key in _params.RADIATION_SWITCHES)
+    assert back["YARKOVSKY"] is changes.get("YARKOVSKY", False)
+
+
+def test_radiation_argument(tmp_path: Path) -> None:
+    """radiation=False keeps every effect off, through the file and back; radiation=True needs one that applies."""
+    sim = swiftest.Simulation(
+        simdir=tmp_path, integrator="whm", tstop=0.02, dt=0.01, yarkovsky=True, mesh_radiation=False, radiation=False, verbose=False
+    )
+    sim.add_solar_system_body(["Sun", "Jupiter"])  # without the thermal properties that the Yarkovsky effect needs
+    sim.run()
+    resolved = io.read_swiftest_param(tmp_path / "data.swiftest" / "param.resolved.in", {}, verbose=False)
+    assert resolved["YARKOVSKY"] is False
+    raw = yaml.safe_load((tmp_path / "param.yaml").read_text())["physics"]["radiation"]
+    assert raw["enabled"] is False
+    assert raw["sphere_bodies"]["yarkovsky"]["enabled"] is True
+    back = swiftest.Simulation(simdir=tmp_path, read_param=True, verbose=False)
+    assert (back.param["RADIATION_ENABLED"], back.param["YARKOVSKY"], back.param["FACET_RADIATION"]) == (False, True, False)
+    with pytest.warns(UserWarning, match="radiation=False keeps"):
+        back.set_parameter(poynting_robertson=True)
+    back.set_parameter(radiation=True)
+    assert _params.radiation_effect(back.param, "RADIATION") is True
+
+    old = swiftest.Simulation(simdir=tmp_path / "old", integrator="whm", tstop=0.02, dt=0.01, radiation=True, verbose=False)
+    old.add_solar_system_body(["Sun", "Jupiter"])
+    for write in (old.run, old.save):
+        with pytest.raises(ValueError, match="poynting_robertson=True"):
+            write()
+
+
+def test_reading_a_run_without_radiation_leaves_it_available(tmp_path: Path) -> None:
+    """A file whose effects are all off is not one with radiation=False: an effect can be switched on afterwards."""
+    sim = swiftest.Simulation(simdir=tmp_path, integrator="whm", tstop=0.02, dt=0.01, verbose=False)
+    sim.add_solar_system_body(["Sun", "Jupiter"])
+    sim.save()
+    assert yaml.safe_load((tmp_path / "param.yaml").read_text())["physics"]["radiation"]["enabled"] is False
+    back = swiftest.Simulation(simdir=tmp_path, read_param=True, verbose=False)
+    assert "RADIATION_ENABLED" not in back.param
+    assert back.param["FACET_RADIATION"] is False
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        back.set_parameter(poynting_robertson=True)
+    assert _params.radiation_effect(back.param, "RADIATION") is True
+
+
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [
+        ("facet_radiation", "mesh_radiation"),
+        ("facet_view_rays", "mesh_view_rays"),
+        ("minimum_fragment_mass", "fragment_min_mass"),
+        ("nfrag_max", "fragment_max"),
+    ],
+)
+def test_renamed_arguments_are_refused(tmp_path: Path, old: str, new: str) -> None:
+    with pytest.raises(TypeError, match=f"{old} is now {new}"):
+        swiftest.Simulation(simdir=tmp_path, verbose=False, **{old: 1})
+    sim = swiftest.Simulation(simdir=tmp_path, verbose=False)
+    with pytest.raises(TypeError, match=f"{old} is now {new}"):
+        sim.set_parameter(**{old: 1})
+
+
+def test_solver_honors_the_radiation_master_switch(tmp_path: Path) -> None:
+    sim = _new_sim(tmp_path)
+    sim.save()
+    param = io.read_swiftest_param(tmp_path / "param.in", {}, verbose=False)
+    io.write_yaml_param(param, tmp_path / "param.yaml")
+    raw = yaml.safe_load((tmp_path / "param.yaml").read_text())
+    raw["physics"]["radiation"]["sphere_bodies"]["yarkovsky"]["enabled"] = True
+    raw["physics"]["radiation"]["enabled"] = False
+    (tmp_path / "param.yaml").write_text(yaml.safe_dump(raw, default_flow_style=None, width=1000))
+    _solver.run("whm", tmp_path / "param.yaml", tmp_path, "quiet")
+    resolved = io.read_swiftest_param(tmp_path / "data.swiftest" / "param.resolved.in", {}, verbose=False)
+    assert resolved["YARKOVSKY"] is False
+    logged = yaml.safe_load((tmp_path / "swiftest.log").read_text().split("\n\n", 1)[0])
+    assert logged["physics"]["radiation"] == {"enabled": False}
+
+
+def test_yarkovsky_schach_is_a_ringmoons_setting(tmp_path: Path) -> None:
+    with pytest.raises(TypeError, match=r"sim\.ringmoons\.set_parameter"):
+        swiftest.Simulation(simdir=tmp_path, yarkovsky_schach=True, verbose=False)
+    sim = swiftest.Simulation(
+        simdir=tmp_path, integrator="symba", extensions={"ringmoons": {"yarkovsky_schach": True}}, verbose=False
+    )
+    assert sim.param["YARKOVSKY_SCHACH"] is True
+    sim.write_param(verbose=False)
+    raw = yaml.safe_load((tmp_path / "param.yaml").read_text())
+    assert raw["extensions"]["ringmoons"]["yarkovsky_schach"] is True
+    back = swiftest.Simulation(simdir=tmp_path, read_param=True, verbose=False)
+    assert back.param["YARKOVSKY_SCHACH"] is True
+    back.remove_extension("ringmoons")
+    assert not back.param.get("YARKOVSKY_SCHACH")

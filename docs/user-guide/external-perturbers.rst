@@ -276,17 +276,18 @@ example in a run saved at time 0.5 with an original step of 0.004:
 Parameters
 ----------
 
-The main simulation's parameter file gains these parameters. :meth:`~Simulation.add_external_perturbers` sets all of them.
+The main simulation's ``param.yaml`` gains these settings, in its section ``external_perturbers``.
+:meth:`~Simulation.add_external_perturbers` sets all of them.
 
 =========================  ==================================================================================
-Parameter                  Meaning
+Setting                    Meaning
 =========================  ==================================================================================
-``EXT_PERT_DIR``           Directory of the child simulation, relative to the main one. Turns nesting on.
-``EXT_PERT_INTEGRATOR``    Integrator of the child (see Integrators above).
-``EXT_PERT_HOST_ID``       Id of the host in the child simulation.
-``EXT_PERT_NSUB``          Steps of the main simulation per step of the child (K).
-``EXT_PERT_INTERP``        ``HERMITE`` (default) or ``LINEAR``.
-``EXT_PERT_DIRECT``        Ids, in the child, of the bodies that act on the main system directly (all if unset).
+``dir``                    Directory of the child simulation, relative to the main one. Turns nesting on.
+``integrator``             Integrator of the child (see Integrators above).
+``host_id``                Id of the host in the child simulation.
+``nsub``                   Steps of the main simulation per step of the child (K).
+``interp``                 ``HERMITE`` (default) or ``LINEAR``.
+``direct``                 Ids, in the child, of the bodies that act on the main system directly (all if unset).
 =========================  ==================================================================================
 
 Limitations

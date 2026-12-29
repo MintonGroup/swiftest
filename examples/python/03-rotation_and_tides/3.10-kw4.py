@@ -130,7 +130,7 @@ def integrate(high, tides, lit):
             TU="s",
             general_relativity=False,
             rotation=True,
-            facet_radiation=lit,
+            mesh_radiation=lit,
             dt=dt,
             tstop=duration,
             istep_out=steps // 16,

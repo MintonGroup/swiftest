@@ -44,7 +44,7 @@ def _dust_sim(simdir: Path, integrator: str, dt: float, tstop: float, beta_guess
         dt=dt,
         tstep_out=tstop,
         dump_cadence=0,
-        radiation=True,
+        poynting_robertson=True,
         clean=True,
         verbose=False,
     )
@@ -123,7 +123,7 @@ def test_radiation_ledger_closes_energy(tmp_path: Path, integrator: str) -> None
         dt=0.005,
         istep_out=4000,
         dump_cadence=0,
-        radiation=True,
+        poynting_robertson=True,
         compute_conservation_values=True,
         rotation=True,
         general_relativity=False,
@@ -158,7 +158,7 @@ def test_radiation_ledger_closes_energy(tmp_path: Path, integrator: str) -> None
     assert np.max(np.abs(de - np.asarray(rad.E))) / scale < 1e-12
 
 
-def _shadow_sim(simdir: Path, side: float, radiation: bool) -> swiftest.Simulation:
+def _shadow_sim(simdir: Path, side: float, poynting_robertson: bool) -> swiftest.Simulation:
     """
     The Sun, an Earth-like planet on a circular orbit at 1 AU, and a sized test particle 2 planet radii from the planet
     along the line to the Sun: behind it (side = 1) or in front of it (side = -1). The particle moves with the planet,
@@ -174,7 +174,7 @@ def _shadow_sim(simdir: Path, side: float, radiation: bool) -> swiftest.Simulati
         dt=1e-4,
         tstep_out=0.007,
         dump_cadence=0,
-        radiation=radiation,
+        poynting_robertson=poynting_robertson,
         general_relativity=False,
         clean=True,
         verbose=False,
@@ -200,8 +200,8 @@ def test_shadow_blocks_radiation(tmp_path: Path) -> None:
     """A grain in a planet's umbra feels no radiation; one on its day side does."""
     shift = {}
     for side, label in ((1.0, "night"), (-1.0, "day")):
-        on = _shadow_sim(tmp_path / f"{label}_on", side, radiation=True)
-        off = _shadow_sim(tmp_path / f"{label}_off", side, radiation=False)
+        on = _shadow_sim(tmp_path / f"{label}_on", side, poynting_robertson=True)
+        off = _shadow_sim(tmp_path / f"{label}_off", side, poynting_robertson=False)
         on.run()
         off.run()
         shift[label] = np.linalg.norm(_final_state(on, "dust")[0] - _final_state(off, "dust")[0])
@@ -212,7 +212,7 @@ def test_shadow_blocks_radiation(tmp_path: Path) -> None:
 
 def test_radiation_needs_a_light_source(tmp_path: Path) -> None:
     sim = swiftest.Simulation(
-        simdir=tmp_path, DU="AU", TU="y", MU="Msun", tstop=1.0, dt=0.01, radiation=True, clean=True, verbose=False
+        simdir=tmp_path, DU="AU", TU="y", MU="Msun", tstop=1.0, dt=0.01, poynting_robertson=True, clean=True, verbose=False
     )
     sim.add_body(name="Star", mass=1.0, radius=0.005, rh=[0.0, 0.0, 0.0], vh=[0.0, 0.0, 0.0])
     sim.add_body(name="dust", a=1.0, radius=1e-12, density=1e6)
@@ -222,7 +222,7 @@ def test_radiation_needs_a_light_source(tmp_path: Path) -> None:
 
 def test_sized_test_particle_needs_density(tmp_path: Path) -> None:
     sim = swiftest.Simulation(
-        simdir=tmp_path, DU="AU", TU="y", MU="Msun", tstop=1.0, dt=0.01, radiation=True, clean=True, verbose=False
+        simdir=tmp_path, DU="AU", TU="y", MU="Msun", tstop=1.0, dt=0.01, poynting_robertson=True, clean=True, verbose=False
     )
     sim.add_solar_system_body("Sun")
     sim.add_body(name="dust", a=1.0, radius=1e-12)
