@@ -508,7 +508,7 @@ string yaml_path(const string &key) {
   return path;
 }
 
-// Compound classic values stay together, for the solver's parameter parser to split.
+// Convert a classic parameter file to the nested YAML that the solver and Python read.
 void migrate_param(fs::path source) {
   if (fs::is_directory(source))
     source /= "param.in";
@@ -545,6 +545,13 @@ void migrate_param(fs::path source) {
       fields >> ws;
       if (!fields.eof())
         throw runtime_error("unexpected seed values");
+      yaml << "]";
+    } else if (key == "chk_qmin_range" || key == "ext_pert_direct") {
+      istringstream fields(value);
+      yaml << "[";
+      string item;
+      for (bool more = false; fields >> item; more = true)
+        yaml << (more ? ", " : "") << item;
       yaml << "]";
     } else if (value.find_first_of("'\"") != string::npos)
       throw runtime_error("unsupported quoted value: " + value);

@@ -93,13 +93,14 @@ def test_classic_migration(cli, tmp_path):
     assert (tmp_path / "classic.in").read_text() == original
     cli("classic.yaml", "quiet")
     assert len(rows(cli("--follow", "Mars"))) == 3
-    (tmp_path / "other.in").write_text(original + "RADIATION YES\nCHK_RMAX 50\nFACET_VIEW_RAYS 64\n")
+    (tmp_path / "other.in").write_text(original + "RADIATION YES\nCHK_RMAX 50\nCHK_QMIN_RANGE 1.0 5.0\nFACET_VIEW_RAYS 64\n")
     cli("--migrate", "--param", "other.in")
     nested = yaml.safe_load((tmp_path / "other.yaml").read_text())
     expected = read_yaml_param(tmp_path / "other.yaml", {}, verbose=False)
-    assert nested["checks"] == {"rmax": 50}
+    assert nested["checks"] == {"rmax": 50, "qmin_range": [1.0, 5.0]}
     assert nested["physics"]["radiation"]["mesh_bodies"] == {"view_rays": 64}
     assert expected["FACET_VIEW_RAYS"] == 64
+    assert expected["CHK_QMIN_RANGE"] == "1.0 5.0"
     (tmp_path / "ring.in").write_text(original + "RINGMOONS YES\n")
     assert "swiftest-migrate" in cli("--migrate", "--param", "ring.in", error=True)
     assert not (tmp_path / "ring.yaml").exists()
