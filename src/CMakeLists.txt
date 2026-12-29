@@ -313,6 +313,17 @@ FOREACH (t ${SWIFTEST_LIBRARIES})
     TARGET_INCLUDE_DIRECTORIES(${t} PRIVATE ${GENERATED_DIR})
 ENDFOREACH ()
 
+# The macOS CLI links with clang++, which does not add gfortran's runtime
+# search path. The Sonoma compiler uses @rpath names for libgfortran,
+# libgomp and libquadmath. delocate also needs this path before wheel repair.
+IF(APPLE AND CMAKE_Fortran_COMPILER_ID STREQUAL "GNU")
+    FIND_LIBRARY(SWIFTEST_GFORTRAN_RUNTIME NAMES gfortran
+        PATHS ${CMAKE_Fortran_IMPLICIT_LINK_DIRECTORIES} NO_DEFAULT_PATH NO_CACHE)
+    IF(SWIFTEST_GFORTRAN_RUNTIME)
+        GET_FILENAME_COMPONENT(SWIFTEST_GFORTRAN_LIBDIR "${SWIFTEST_GFORTRAN_RUNTIME}" DIRECTORY)
+    ENDIF()
+ENDIF()
+
 FOREACH (t ${SWIFTEST_EXES})
     # Apple clang's C++ exceptions need the system unwinder provided by the clang++ link driver.
     IF(APPLE)
@@ -327,6 +338,10 @@ FOREACH (t ${SWIFTEST_EXES})
         ELSE()
             SET_PROPERTY(TARGET ${t} PROPERTY INSTALL_RPATH "$ORIGIN/../${INSTALL_LIBDIR}")
         ENDIF()
+    ENDIF()
+    IF(SWIFTEST_GFORTRAN_LIBDIR)
+        SET_PROPERTY(TARGET ${t} APPEND PROPERTY BUILD_RPATH "${SWIFTEST_GFORTRAN_LIBDIR}")
+        SET_PROPERTY(TARGET ${t} APPEND PROPERTY INSTALL_RPATH "${SWIFTEST_GFORTRAN_LIBDIR}")
     ENDIF()
 ENDFOREACH()
 
