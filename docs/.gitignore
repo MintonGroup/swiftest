@@ -15,6 +15,8 @@ generated/**/*
 !_static/**/*.png
 !_static/**/*.svg
 !_static/style.css
+!_static/moshup_640x360.gif
+!_static/didymos-and-dimorphos-with-crater.jpeg
 _static/fortran_docs/
 _static/fortran_docs/*/**
 !fortran_docs.md

@@ -2,20 +2,83 @@ r"""
 Which fruit is Squannit?
 ========================
 
-The orbit of Squannit about Moshup, (66391) 1999 KW4, is slowly growing.
-`Scheirich et al. (2021) <https://doi.org/10.1016/j.icarus.2021.114321>`_
-timed the mutual events of the pair from 2000 to 2019 and found that its mean
-anomaly drifts by :math:`\Delta M_d = -0.65 \pm 0.16` degrees per year
-squared, or a semimajor axis that grows by **1.2 ± 0.3 cm per year**. Sunlight
-on the radar shape of Squannit should push it out much faster. They calculate
-8.5 cm per year, and suggest that the shape may not be good enough for this.
 
-Here we measure the same :math:`\Delta M_d` in simulations with all the physics
-that Swiftest has for such a pair: the Sun and eight planets, general
-relativity, free rotation, tides in two rubble piles, and photon forces
-and torques on the triangles of both meshes, with shadows, eclipses, thermal
-inertia and the light that the surfaces send to each other. We then
-replace Squannit with three kinds of fruit.
+
+.. rubric:: By David Minton
+
+The Near-Earth Object named Moshup and its companion moon Squannit are a fascinating pair
+of asteroids that quite literally reshaped our understanding of what asteroids looked like.
+When they were first described, these asteroids were known as (66391) 1999 KW4 Alpha and
+Beta, and even today, many small body scientists are as likely to know the name "KW4" as
+"Moshup" and "Squannit," which were the names bestowed upon them in 2019 [#mpc_database]_.
+
+Moshup and Squannit are relatively small, about 1.5 km and 500 m in diameter, respectively.
+They also orbit the Sun on a highly elliptical orbit that takes them from just a bit past
+the Earth's orbit at aphelion (1.08 AU) to well inside the orbit of Mercury at perihelion
+(0.2 AU).  In May of 2001, this pair of small asteroids made a very close approach to
+Earth, coming to within only 0.032 AU away, which is only about 12 times farther away than
+the Moon.
+
+During this closest approach in 2001, the late Dr. Steve Ostro and colleagues were able to
+observe them using the Goldstone and Arecibo observatories [#ostro_radar_2006]_. These
+radar observations were used to produce a shape model of these two objects, which revealed
+that the primary had a distinct ridge running along its equator, making it look a bit like
+a spinning toy top or a walnut. Since then, we've discovered that many small asteroids have
+a similar shape, including Ryugu, Bennu, and Didymos, three asteroids that have been
+visited by spacecraft.
+
+.. figure:: /_static/moshup_640x360.gif
+   :alt: Animation of Squannit in orbit about the larger, spinning Moshup
+   :align: center
+
+   Squannit in orbit about Moshup, drawn from their radar shape models
+   [#ostro_radar_2006]_.  After an animation by Dr. Steve Ostro and colleagues.
+
+In contrast to the walnut shape of Moshup, Squannit is much more ellipsoidal.
+Interestingly, the asteroid (65803) Didymos, which is roughly half the size of
+Moshup, also has an equatorial ridge and also has a moon, called Dimorphos, that is quite
+ellipsoidal in shape. Or at least it *was* quite ellipsoidal until NASA's DART spacecraft
+impacted it in 2022 to form an enormous crater.
+
+.. figure:: /_static/didymos-and-dimorphos-with-crater.jpeg
+   :alt: Asteroids Didymos and Dimorphos imaged by the Hera spacecraft. ESA.
+   :align: center
+
+   Asteroids Didymos and Dimorphos imaged by the Hera spacecraft. ESA.
+
+
+The small sizes of Moshup and Squannit, along with their orbits that dip so close to both
+the Sun and the Earth, make them an ideal natural laboratory to study a phenomenon known
+as the Binary Yarkovsky-O’Keefe-Radzievskii-Paddack effect (BYORP). To understand BYORP,
+one must first understand YORP. The YORP effect arises due to the momentum carried by
+photons being emitted by a warm body with an irregular shape [#rubincam_yorp_2000]_. The
+irregular shape causes the momentum transfer to be asymmetric, leading to a torque that
+slowly spins up or spins down the asteroid. If the asteroid has a satellite that is
+tidally locked, the satellite acts like one big enormous lump on its side [#cuk_byorp_2005]_.
+If the satellite itself has its own irregular shape, the spin up or spin down of the
+satellite is transferred into a growing or shrinking of its orbit around the primary.
+
+
+McMahon and Scheeres (2010) [#mcmahon_kw4_2010]_ used the shape model of Moshup and Squannit
+from Ostro et al. (2006) [#ostro_radar_2006]_ to predict how much Squannit's orbit
+should be changing due to the BYORP effect. Using an analytical model, they predicted an
+average orbital expansion rate of about 7 cm per year for the system, given what was
+known about the system at the time.  Later, Scheirich et al. (2021)
+[#scheirich_satellite_2021]_ timed the mutual events of the pair from 2000 to 2019 and
+found that the semimajor axis of Squannit only grows by **1.2 ± 0.3 cm per year**,
+which is about 6 times slower than was predicted by McMahon and Scheeres.
+
+In this example, we will use Swiftest to investigate the Moshup and Squannit system.
+We will use Swiftest's nested n-body architecture to model the Moshup system orbit over
+two years near the end of the period covered by the observational study of Scheirich et al. The
+nested n-body allows us to model the perturbations on the system by the Sun and eight
+planets. We will also use the mesh body functionality in Swiftest to model the
+gravitational, rotational, and thermal effects arising from Moshup and Squannit's
+irregular shapes. Swiftest also tracks eclipses, self-shadowing, and thermal radiation that
+scatters off of the irregular surfaces onto other surfaces, including between Moshup and
+Squannit.  We will also explore alternative shapes for Squannit, other than the one derived from radar
+observations, which resembles a lumpy potato, in order to unlock the mystery of why
+Squannit's orbit is moving so slowly.
 """
 
 import hashlib
@@ -54,8 +117,8 @@ ALBEDO = 0.162 * (0.290 + 0.684 * 0.24)
 N = 2 * np.pi / PERIOD
 
 # %%
-# Download the `radar shapes of Ostro et al. <https://doi.org/10.26033/xtkf-wz81>`_
-# from NASA PDS. The depths of the mutual events need a Squannit that is 30% larger
+# Download the radar shapes of Ostro et al. (2006) [#ostro_radar_2006]_
+# from NASA PDS [#lawrence_radar_2020]_. The depths of the mutual events need a Squannit that is 30% larger
 # than its radar shape, so scale it as Scheirich et al. do. Turn both bodies to
 # their principal axes.
 
@@ -101,7 +164,7 @@ print(f"Diameters of equal volume: {2 * moshup.radius:.0f} m and {2 * squannit.r
 # - a **watermelon** is smooth,
 # - a **durian** has many small bumps. Each vertex moves at random by up to 5%
 #   of the shortest semiaxis, close to the case :math:`i = 4`, :math:`h = 0.1` of
-#   `Ćuk et al. (2024) <https://arxiv.org/abs/2406.20064>`_, and
+#   Ćuk et al. (2024) [#cuk_byorp_2024]_, and
 # - a **kiwano**, or horned melon, has 40 large horns in random places. Each is
 #   20% of the shortest semiaxis high.
 
@@ -137,14 +200,14 @@ shapes = {"radar": squannit, "watermelon": fruit("watermelon")}
 shapes |= {f"{kind} {k + 1}": fruit(kind, k) for kind in ("durian", "kiwano") for k in range(3)}
 
 
-def draw(ax, mesh, view, light=(-0.55, 0.55, 0.65)):
+def draw(ax, mesh, view, sunlight=(-0.55, 0.55, 0.65)):
     """Shade the facets that face the viewer, the far ones first."""
     corners = view.apply(mesh.vertices)[mesh.faces]
     normals = np.cross(corners[:, 1] - corners[:, 0], corners[:, 2] - corners[:, 0])
     normals /= np.linalg.norm(normals, axis=1)[:, None]
     near = np.flatnonzero(normals[:, 2] > 0)
     near = near[np.argsort(corners[near, :, 2].mean(axis=1))]
-    shade = np.maximum(0, normals[near] @ np.array(light) / np.linalg.norm(light))
+    shade = np.maximum(0, normals[near] @ np.array(sunlight) / np.linalg.norm(sunlight))
     colors = plt.cm.bone(0.12 + 0.83 * shade)
     ax.add_collection(PolyCollection(corners[near, :, :2], facecolors=colors, edgecolors=colors, linewidths=0.2))
     ax.set(aspect="equal")
@@ -174,13 +237,13 @@ plt.show()
 # alone. ``circular_orbit`` finds the total mass and the speed that give the
 # period and mean separation of Table 4 to an isolated pair on a circular orbit.
 #
-# The meshes of both bodies catch and emit the light. For its gravity we give Moshup
+# The meshes of both bodies catch and emit the sunlight. For its gravity we give Moshup
 # only its overall ellipsoidal figure, of degree two. With the gravity of its whole
 # polyhedron the orbit and the spin of Moshup trade a little angular momentum. In our tests this
 # changed the baseline below by -0.2 to -1.1 cm per year over two years, depending on where
 # Squannit starts. Squannit has the gravity of its polyhedron. The thermal inertia of
-# 150 in SI units is the mean that `Rozitis et al.
-# <https://www.asu.cas.cz/~didymos/contents/abstracts/pdf/abstracts_0014.pdf>`_
+# 150 in SI units is the mean that Rozitis et al. (2018)
+# [#rozitis_thermal_2018]_
 # found for seven binary near-Earth asteroids. The emissivity of 0.9 is assumed.
 
 START, DAYS = 2457898.5, 752.0
@@ -197,9 +260,9 @@ since = START - EPOCH
 place = Rotation.from_euler("z", L0 + 360 * since * day / PERIOD + DRIFT * (since / 365.25) ** 2, degrees=True)
 
 
-def integrate(shape, total, speed, *, light=False, tides=False, sun=True, days=DAYS):
+def integrate(shape, total, speed, *, sunlight=False, tides=False, sun=True, days=DAYS):
     response = {"rheology": "rubble_pile"} if tides else {}
-    if light:
+    if sunlight:
         response |= {"gamma": 150.0, "albedo": ALBEDO, "emissivity": 0.9}
     tstop = days * day
     with tempfile.TemporaryDirectory() as root:
@@ -213,8 +276,8 @@ def integrate(shape, total, speed, *, light=False, tides=False, sun=True, days=D
             rotation=True,
             shape_gravity_inner=10.0,
             shape_gravity_outer=11.0,
-            mesh_radiation=light,
-            mesh_mutual_heating=light,
+            mesh_radiation=sunlight,
+            mesh_mutual_heating=sunlight,
             dt=tstop / round(tstop / PERIOD * STEPS),
             tstop=tstop,
             istep_out=STEPS // SAMPLES,
@@ -348,17 +411,17 @@ def mean_anomaly_drift(run):
 
 # %%
 # Set ``SWIFTEST_KW4_RUNS`` to a directory to keep the runs there and use them
-# again. The runs with light take some minutes each, and need about 12 GB
+# again. The runs with sunlight take some minutes each, and need about 12 GB
 # of temporary disk space for the temperatures under all the facets.
 
 
-def simulate(name, light, tides):
+def simulate(name, sunlight, tides):
     cache = os.getenv("SWIFTEST_KW4_RUNS")
-    path = Path(cache or ".") / f"{name.replace(' ', '')}{'_light' * light}{'_tides' * tides}.npz"
+    path = Path(cache or ".") / f"{name.replace(' ', '')}{'_light' * sunlight}{'_tides' * tides}.npz"
     if cache and path.exists():
         with np.load(path) as run:
             return dict(run)
-    run = integrate(shapes[name], *circular_orbit(shapes[name]), light=light, tides=tides)
+    run = integrate(shapes[name], *circular_orbit(shapes[name]), sunlight=sunlight, tides=tides)
     if cache:
         np.savez(path, **run)
     return run
@@ -368,7 +431,7 @@ def simulate(name, light, tides):
 # The baseline: gravity alone
 # ---------------------------
 #
-# Without light or tides nothing should change the orbit for good. This run
+# Without sunlight or tides nothing should change the orbit for good. This run
 # tests the setup and the measurement together. Then turn on the other
 # effects, one at a time and all together.
 
@@ -380,17 +443,17 @@ labels = {
 }
 print("Radar shape          deg/yr²   cm/yr")
 measured = {}
-for (light, tides), label in labels.items():
-    measured[label] = mean_anomaly_drift(simulate("radar", light, tides))
+for (sunlight, tides), label in labels.items():
+    measured[label] = mean_anomaly_drift(simulate("radar", sunlight, tides))
     print(f"{label:<20} {measured[label][0]:+7.3f} {growth(measured[label][0]):+7.2f}")
 
 # %%
-# Gravity alone gives no drift, so any drift in the other runs is from tides or light.
+# Gravity alone gives no drift, so any drift in the other runs is from tides or sunlight.
 # The tides of two rubble piles alone would widen the orbit at about the observed rate.
 # Sunlight on the radar shape adds 8 cm per year, close to the 8.5 cm per year that
 # Scheirich et al. calculate for it, and the sum is far too fast.
 #
-# Now give every kind of fruit the same light and tides.
+# Now give every kind of fruit the same sunlight and tides.
 
 print("All physics          deg/yr²   cm/yr")
 for name in list(shapes)[1:]:
@@ -399,7 +462,7 @@ for name in list(shapes)[1:]:
 print(f"{'observed':<20} {DRIFT:+7.3f} {growth(DRIFT):+7.2f}")
 
 # %%
-# Plot the drift of the mean anomaly, as in Figure 6 of the paper, with the steady
+# Plot the drift of the mean anomaly, as in Figure 6 of Scheirich et al., with the steady
 # motion and the three effects of gravity taken away. Downward curves are growing orbits.
 # They bend at each perihelion, where the sunlight is strongest.
 
@@ -426,7 +489,7 @@ plt.show()
 # ----------------
 #
 # Bumps are random, so a few fruit say little about their kind. Estimate the
-# drift of many without a simulation: average the push of the light along the orbit
+# drift of many without a simulation: average the push of the sunlight along the orbit
 # over a turn of Squannit, with the Sun in the plane of the orbit. The facets shade and
 # heat one another, and emit at once what they absorb. The leading side is -y, as +x
 # points toward Moshup.
@@ -446,14 +509,14 @@ def push(shape):
 tide = growth(measured["Tides"][0])
 field = {kind: np.array([push(fruit(kind, seed)) for seed in range(500)]) for kind in ("durian", "kiwano")}
 print(f"Radar shape, sunlight alone: {push(squannit):+.1f} cm/yr")
-for kind, light in field.items():
-    typical, inside = np.sqrt(np.mean(light**2)), np.mean(abs(light + tide - 1.2) < 0.3)
+for kind, sunlight in field.items():
+    typical, inside = np.sqrt(np.mean(sunlight**2)), np.mean(abs(sunlight + tide - 1.2) < 0.3)
     print(f"500 {kind}s: sunlight {typical:.1f} cm/yr RMS, {100 * inside:.0f}% within the observed range with tides")
 
 fig, axes = plt.subplots(2, 1, figsize=(9, 5.5), layout="constrained", sharex=True)
-for ax, (kind, light), color in zip(axes, field.items(), ["#a88a12", "#d9721e"], strict=True):
+for ax, (kind, sunlight), color in zip(axes, field.items(), ["#a88a12", "#d9721e"], strict=True):
     ax.axvspan(0.9, 1.5, color="0.8", label="Observed")
-    ax.hist(light + tide, bins=np.arange(-14, 16, 0.5), color=color, alpha=0.75, label=f"500 {kind}s, estimated")
+    ax.hist(sunlight + tide, bins=np.arange(-14, 16, 0.5), color=color, alpha=0.75, label=f"500 {kind}s, estimated")
     ax.plot([growth(measured[f"{kind} {k}"][0]) for k in (1, 2, 3)], [5] * 3, "^", ms=9, color="k", mec="w", label="Simulated")
     ax.axvline(growth(measured["watermelon"][0]), color="#3f7f3a", lw=2, label="Watermelon")
     ax.axvline(growth(measured["Sunlight and tides"][0]), color="#b3421b", lw=2, label="Radar shape")
@@ -469,3 +532,15 @@ plt.show()
 # of them do. With these tides the observed drift favors a Squannit that is
 # smoother, or at least more even, than its radar shape. The tides themselves are uncertain, however:
 # other tides would favor other fruit.
+#
+# References
+# ----------
+# .. [#mpc_database] Minor Planet Center, (66391) Moshup. `MPC Database <https://www.minorplanetcenter.net/db_search/show_object?object_id=66391>`_
+# .. [#ostro_radar_2006] Ostro, Steven.J., Margot, J.-L., Benner, L.A.M., Giorgini, J.D., Scheeres, D.J., Fahnestock, E.G., Broschart, S.B., Bellerose, J., Nolan, M.C., Magri, C., Pravec, P., Scheirich, P., Rose, R., Jurgens, R.F., De Jong, E.M., Suzuki, S., 2006. Radar Imaging of Binary Near-Earth Asteroid (66391) 1999 KW4. Science 314, 1276–1280. `doi:10.1126/science.1133622 <https://doi.org/10.1126/science.1133622>`_
+# .. [#rubincam_yorp_2000] Rubincam, D.P., 2000. Radiative Spin-up and Spin-down of Small Asteroids. Icarus 148, 2–11. `doi:10.1006/icar.2000.6485 <https://doi.org/10.1006/icar.2000.6485>`_
+# .. [#cuk_byorp_2005] Ćuk, M., Burns, J.A., 2005. Effects of thermal radiation on the dynamics of binary NEAs. Icarus 176, 418–431. `doi:10.1016/j.icarus.2005.02.001 <https://doi.org/10.1016/j.icarus.2005.02.001>`_
+# .. [#mcmahon_kw4_2010] McMahon, J., Scheeres, D., 2010. Detailed prediction for the BYORP effect on binary near-Earth Asteroid (66391) 1999 KW4 and implications for the binary population. Icarus 209, 494–509. `doi:10.1016/j.icarus.2010.05.016 <https://doi.org/10.1016/j.icarus.2010.05.016>`_
+# .. [#scheirich_satellite_2021] Scheirich, P., Pravec, P., Kušnirák, P., Hornoch, K., McMahon, J., Scheeres, D.J., Čapek, D., Pray, D.P., Kučáková, H., Galád, A., Vraštil, J., Krugly, Y.N., Moskovitz, N., Avner, L.D., Skiff, B., McMillan, R.S., Larsen, J.A., Brucker, M.J., Tubbiolo, A.F., Cooney, W.R., Gross, J., Terrell, D., Burkhonov, O., Ergashev, K.E., Ehgamberdiev, Sh.A., Fatka, P., Durkee, R., Schunova, E.L., Inasaridze, R.Y., Ayvazian, V.R., Kapanadze, G., Gaftonyuk, N.M., Sanchez, J.A., Reddy, V., McGraw, L., Kelley, M.S., Molotov, I.E., 2021. A satellite orbit drift in binary near-Earth asteroids (66391) 1999 KW4 and (88710) 2001 SL9 — Indication of the BYORP effect. Icarus 360, 114321. `doi:10.1016/j.icarus.2021.114321 <https://doi.org/10.1016/j.icarus.2021.114321>`_
+# .. [#lawrence_radar_2020] Lawrence, K., Benner, L., 2020. Radar shape models of asteroids compiled by Lawrence Bundle V1.0. NASA Planetary Data System. `doi:10.26033/xtkf-wz81 <https://doi.org/10.26033/xtkf-wz81>`_
+# .. [#cuk_byorp_2024] Ćuk, M., Agrusa, H., Cueva, R.H., Ferrari, F., Hirabayashi, M., Jacobson, S.A., McMahon, J., Michel, P., Sánchez, P., Scheeres, D.J., Schwartz, S., Walsh, K.J., Zhang, Y., 2024. BYORP and Dissipation in Binary Asteroids: Lessons from DART. The Planetary Science Journal 5, 166. `doi:10.3847/PSJ/ad5d5e <https://doi.org/10.3847/PSJ/ad5d5e>`_
+# .. [#rozitis_thermal_2018] Rozitis, B., Brown, E.C., Green, S.F., Lowry, S.C., Fitzsimmons, A., Rozek, A., Snodgrass, C., Weissman, P., Zegmott, T., 2018. Thermal inertia of binary near-Earth asteroids. Didymos Observer Workshop, Prague. `Abstract <https://www.asu.cas.cz/~didymos/contents/abstracts/pdf/abstracts_0014.pdf>`_
