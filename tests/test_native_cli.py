@@ -9,8 +9,10 @@ from pathlib import Path
 
 import pyarrow as pa
 import pytest
+import yaml
 
 from swiftest.cli import _resolve_binary_path
+from swiftest.io import read_yaml_param
 
 BODIES = '''name,Gmass,radius,x,y,z,vx,vy,vz
 Sun,39.476926414,0.00465,0,0,0,0,0,0
@@ -18,10 +20,10 @@ Mars,1.27e-5,2.26e-5,1.524,0,0,0,5.09,0
 "Test, ""one""",0,0,2,0,0,1,4.44,0
 '''
 PARAM = """algorithms: {integrator: whm, interaction_loops: triangular}
-time: {t0: 0, tstop: 0.04, dt: 0.01}
+time: {t0: 0, tstop: 0.04, dt: 0.01, istep_out: 1}
 units: {mu2kg: 1.988409870698051e30, du2m: 149597870700, tu2s: 31557600}
 input: {in_type: ARROW, in_form: XV, nc_in: init_cond.swiftest}
-output: {istep_out: 1, bin_out: data.swiftest, out_type: ARROW, out_form: XV}
+output: {bin_out: data.swiftest, out_type: ARROW, out_form: XV}
 """
 
 
@@ -91,6 +93,16 @@ def test_classic_migration(cli, tmp_path):
     assert (tmp_path / "classic.in").read_text() == original
     cli("classic.yaml", "quiet")
     assert len(rows(cli("--follow", "Mars"))) == 3
+    (tmp_path / "other.in").write_text(original + "RADIATION YES\nCHK_RMAX 50\nFACET_VIEW_RAYS 64\n")
+    cli("--migrate", "--param", "other.in")
+    nested = yaml.safe_load((tmp_path / "other.yaml").read_text())
+    expected = read_yaml_param(tmp_path / "other.yaml", {}, verbose=False)
+    assert nested["checks"] == {"rmax": 50}
+    assert nested["physics"]["radiation"]["mesh_bodies"] == {"view_rays": 64}
+    assert expected["FACET_VIEW_RAYS"] == 64
+    (tmp_path / "ring.in").write_text(original + "RINGMOONS YES\n")
+    assert "swiftest-migrate" in cli("--migrate", "--param", "ring.in", error=True)
+    assert not (tmp_path / "ring.yaml").exists()
 
 
 def test_sharded_test_particles(cli, tmp_path):
@@ -125,7 +137,7 @@ def test_discarded_particle(cli, tmp_path):
     # The tracer starts at 2 AU with 1 AU/yr outward velocity. It crosses
     # 2.015 AU on the second step. Have the solver write the actual discard
     # and subsequent empty particle batches, keeping both state streams in sync.
-    (tmp_path / "param.yaml").write_text(PARAM + "checks: {chk_rmax: 2.015}\ndump_cadence: 2\n")
+    (tmp_path / "param.yaml").write_text(PARAM.replace("istep_out: 1", "istep_out: 1, dump_cadence: 2") + "checks: {rmax: 2.015}\n")
     cli("--init", "bodies.csv")
     cli("param.yaml", "quiet")
     tracer = rows(cli("--follow", 'Test, "one"'))
