@@ -190,6 +190,44 @@ module swiftest
          !! core_rot is known: given, or read on a restart
    end type swiftest_figure
 
+   type :: swiftest_facet_light
+      !! Light on the facets of a body, in the order of the mesh's hierarchy, as energy fluxes. Sunlight and thermal
+      !! radiation are kept apart, since the body reflects them differently. The arrays are kept from one evaluation to the
+      !! next only to save their allocation, except for beam and solved, which hold results together with what they are for.
+      real(DP), dimension(:), allocatable :: solar
+         !! Sunlight landing from outside the body
+      real(DP), dimension(:), allocatable :: thermal
+         !! Thermal radiation landing from outside the body
+      real(DP), dimension(:), allocatable :: all_solar
+         !! Sunlight landing after every bounce
+      real(DP), dimension(:), allocatable :: all_thermal
+         !! Thermal radiation landing after every bounce
+      real(DP), dimension(:), allocatable :: out_solar
+         !! Sunlight leaving, scattered
+      real(DP), dimension(:), allocatable :: out_thermal
+         !! Thermal radiation leaving
+      real(DP), dimension(:), allocatable :: surface
+         !! Temperature of each surface
+      real(DP), dimension(:), allocatable :: inflow
+         !! What the heat column adds to the balance of each surface over the step (facet_columns)
+      real(DP), dimension(:), allocatable :: work
+         !! Work array
+      real(DP), dimension(:,:), allocatable :: source
+         !! Sunlight that solved is the solution for (nface, 2)
+      real(DP), dimension(:,:), allocatable :: solved
+         !! Sunlight landing after every bounce, under the luminous bodies alone and with the other meshes (nface, 2)
+      real(DP), dimension(2) :: albedo = 0.0_DP
+         !! Albedo of that solution
+      logical, dimension(2) :: lsolved = .false.
+         !! solved holds a solution
+      real(DP), dimension(NDIM) :: force = 0.0_DP
+         !! Momentum of the light landing per unit time, times c, in the body frame
+      real(DP), dimension(NDIM) :: torque = 0.0_DP
+         !! Its moment about the centre of mass
+      type(body_shape_beam), dimension(:), allocatable :: beam
+         !! The facets that each source lights: the luminous bodies, then the other meshes
+   end type swiftest_facet_light
+
    type :: swiftest_shape
       !! The shape of a body for collision detection (COLLISION_GEOMETRY): an ellipsoid, a closed triangle mesh, or both, in
       !! the body's frame (that of its attitude) with its centre of mass at the origin. A body with one stands in for its
@@ -217,6 +255,8 @@ module swiftest
          !! The mesh, set up for queries
       type(body_shape_exchange) :: exchange
          !! Areas, recoils and view factors of the mesh's facets, set up when the light first falls on them
+      type(swiftest_facet_light) :: light
+         !! The light on the mesh's facets
       integer(I4B) :: igeom = 0
          !! What stands in for the body in this run: COLLISION_GEOMETRY_ELLIPSOID or COLLISION_GEOMETRY_SHAPE, or 0 for its
          !! sphere
@@ -1119,6 +1159,14 @@ module swiftest
       real(DP), allocatable :: facet_state(:)
          !! Time step defining the depth grid, then temperatures in input face order, for each conductive mesh
       real(DP) :: facet_time = 0.0_DP
+         !! Time to which those temperatures were last advanced
+      real(DP), dimension(:), allocatable :: facet_key
+         !! All that the last evaluation of the photon forces on the meshes depended on, while the temperatures have not
+         !! changed since. The kick that ends a step and the one that starts the next are the same evaluation
+      real(DP), dimension(:,:), allocatable :: facet_acc
+         !! Accelerations of the bodies from that evaluation (NDIM, 0:npl)
+      real(DP), dimension(:,:), allocatable :: facet_torque
+         !! Torques on the bodies from that evaluation (NDIM, 0:npl)
       real(DP) :: thermal_t = -huge(1.0_DP)
          !! Time to which the thermal states of the bodies were last advanced (none until it is set)
       integer(I4B) :: ledger_id_user_force = 0

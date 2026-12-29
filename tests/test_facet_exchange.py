@@ -125,6 +125,52 @@ def subdivided(mesh):
     return ShapeModel(vertices, index.reshape(-1, 3), unit="m")
 
 
+def shadowed_light(mesh, sun):
+    """Force of the light landing on a mesh per unit F / c, from every ray against every facet."""
+    corners = (mesh.vertices - mesh.center_of_mass)[mesh.faces]
+    e1, e2 = corners[:, 1] - corners[:, 0], corners[:, 2] - corners[:, 0]
+    normal = np.cross(e1, e2)
+    lit = np.maximum(normal @ sun, 0) / 2
+    pv = np.cross(sun, e2)
+    det = np.einsum("fk,fk->f", e1, pv)
+    for f in np.flatnonzero(lit):
+        tv = corners[f].mean(axis=0) - corners[:, 0]
+        qv = np.cross(tv, e1)
+        with np.errstate(divide="ignore", invalid="ignore"):
+            u, v, t = np.einsum("fk,fk->f", tv, pv) / det, qv @ sun / det, np.einsum("fk,fk->f", e2, qv) / det
+            hit = (u >= 0) & (v >= 0) & (u + v <= 1) & (t >= 0)
+        hit[f] = False
+        if hit.any():
+            lit[f] = 0
+    centers = corners.mean(axis=1)
+    return -lit.sum() * sun, -np.cross(lit @ centers, sun)
+
+
+@pytest.mark.parametrize("shape", ["pitted", "rough", "star"])
+def test_shadows_against_every_facet(shape):
+    """The long facets of the star overfill the grid that sorts facets across the beam, so its rays go through the hierarchy."""
+    if shape == "pitted":
+        mesh = pitted()
+    elif shape == "rough":
+        base = ShapeModel.from_ellipsoid(12, 10, 8, unit="m", subdivisions=3)
+        vertices = base.vertices * np.random.default_rng(4).uniform(0.8, 1.2, (base.nvert, 1))
+        mesh = ShapeModel(vertices, base.faces, unit="m").centered()
+    else:
+        n = 600
+        angle = 2 * np.pi * np.arange(n) / n
+        rim = np.stack([np.cos(angle), np.sin(angle), 0 * angle], axis=1) * (8 + 4 * np.cos(7 * angle))[:, None]
+        k = np.arange(n)
+        sides = [np.stack([k, (k + 1) % n, 0 * k + n], axis=1), np.stack([(k + 1) % n, k, 0 * k + n + 1], axis=1)]
+        mesh = ShapeModel(np.concatenate([rim, [[0, 0, 10], [0, 0, -10]]]), np.concatenate(sides), unit="m").centered()
+    suns = np.random.default_rng(12).normal(size=(6, 3))
+    suns = np.concatenate([suns / np.linalg.norm(suns, axis=1)[:, None], np.eye(3)])
+    _, _, force, torque, _ = recoil(mesh, suns, rays=1)
+    expected = [shadowed_light(mesh, sun) for sun in suns]
+    scale = np.linalg.norm(expected, axis=2).max(axis=0)
+    np.testing.assert_allclose(force[:, 1], [e[0] for e in expected], atol=1e-12 * scale[0], rtol=0)
+    np.testing.assert_allclose(torque[:, 1], [e[1] for e in expected], atol=1e-11 * scale[1], rtol=0)
+
+
 def test_no_recoil_in_isotropic_light():
     """
     In light that is the same from every direction a body is in equilibrium, and nothing pushes or turns it. Shadows

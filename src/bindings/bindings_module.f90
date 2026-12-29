@@ -1212,11 +1212,10 @@ module bindings_module
          type(body_shape_mesh)     :: mesh
          type(body_shape_exchange) :: exchange
          character(len=STRMAX)     :: errmsg
-         real(DP), dimension(:),   allocatable :: q, open
+         type(body_shape_beam)     :: beam(0:1)
          real(DP), dimension(:,:), allocatable :: x
          real(DP), dimension(6)    :: bare
-         real(DP), dimension(NDIM) :: df
-         integer(I4B) :: f, s
+         integer(I4B) :: f, s, m
 
          force(:,:,:) = 0.0_DP
          torque(:,:,:) = 0.0_DP
@@ -1225,33 +1224,25 @@ module bindings_module
          call mesh%setup(vert, face + 1, 0_I4B, ierr, errmsg)
          if (ierr /= 0) return
          call exchange%setup(mesh, nray)
-         allocate(q(nface), open(nface), x(NDIM, nface))
+         allocate(x(NDIM, nface))
          do f = 1, nface
             x(:, f) = (mesh%tri(1:3, f) + mesh%tri(4:6, f) + mesh%tri(7:9, f)) / 3.0_DP
             view(mesh%fid(f)) = 1.0_DP - exchange%sky(f)
          end do
          do s = 1, nsun
-            !$omp parallel do schedule(dynamic, 256) default(none) private(f) shared(nface, mesh, q, open, sun, s, x)
-            do f = 1, nface
-               open(f) = max(0.0_DP, dot_product(mesh%pnorm(1:3, f), sun(:, s)))
-               q(f) = open(f)
-               if (q(f) <= 0.0_DP) cycle
-               if (mesh%shadowed(f, x(:, f), sun(:, s))) q(f) = 0.0_DP
+            do m = 0, 1
+               call beam(m)%aim(mesh, exchange%area, sun(:, s), lshadow=(m == 1))
+               incident(1:3, m, s) = beam(m)%force
+               incident(4:6, m, s) = beam(m)%torque
             end do
-            !$omp end parallel do
             do f = 1, nface
-               if (open(f) <= 0.0_DP) cycle
-               df(:) = -exchange%area(f) * sun(:, s)
-               incident(1:3, 0, s) = incident(1:3, 0, s) + open(f) * df(:)
-               incident(4:6, 0, s) = incident(4:6, 0, s) + open(f) * (x(:, f) .cross. df(:))
-               incident(1:3, 1, s) = incident(1:3, 1, s) + q(f) * df(:)
-               incident(4:6, 1, s) = incident(4:6, 1, s) + q(f) * (x(:, f) .cross. df(:))
+               if (beam(0)%cosine(f) <= 0.0_DP) cycle
                bare(1:3) = -2.0_DP / 3.0_DP * mesh%pnorm(1:3, f)
                bare(4:6) = x(:, f) .cross. bare(1:3)
-               call add(0, open(f), bare)
-               call add(1, q(f), bare)
-               call add(2, q(f), exchange%recoil(:, f))
-               call add(3, q(f), exchange%recoil_all(:, f))
+               call add(0, beam(0)%cosine(f), bare)
+               call add(1, beam(1)%cosine(f), bare)
+               call add(2, beam(1)%cosine(f), exchange%recoil(:, f))
+               call add(3, beam(1)%cosine(f), exchange%recoil_all(:, f))
             end do
          end do
 
