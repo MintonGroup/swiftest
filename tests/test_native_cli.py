@@ -15,7 +15,7 @@ from swiftest.cli import _resolve_binary_path
 BODIES = '''name,Gmass,radius,x,y,z,vx,vy,vz
 Sun,39.476926414,0.00465,0,0,0,0,0,0
 Mars,1.27e-5,2.26e-5,1.524,0,0,0,5.09,0
-"Test, ""one""",0,0,2,0,0,0,4.44,0
+"Test, ""one""",0,0,2,0,0,1,4.44,0
 '''
 PARAM = """algorithms: {integrator: whm, interaction_loops: triangular}
 time: {t0: 0, tstop: 0.04, dt: 0.01}
@@ -122,16 +122,14 @@ def test_empty_state_stream(cli, tmp_path, omitted, remaining):
 
 
 def test_discarded_particle(cli, tmp_path):
+    # The tracer starts at 2 AU with 1 AU/yr outward velocity. It crosses
+    # 2.015 AU on the second step. Have the solver write the actual discard
+    # and subsequent empty particle batches, keeping both state streams in sync.
+    (tmp_path / "param.yaml").write_text(PARAM + "checks: {chk_rmax: 2.015}\ndump_cadence: 2\n")
     cli("--init", "bodies.csv")
     cli("param.yaml", "quiet")
-    data = tmp_path / "data.swiftest"
-    path = data / "frames.arrows"
-    frames = pa.ipc.open_stream(str(path)).read_all()
-    for key, values in [("ntp", [1, 1, 0, 0, 0]), ("tp_offset", [0, 1, 2, 2, 2])]:
-        index = frames.schema.get_field_index(key)
-        field = frames.field(index)
-        frames = frames.set_column(index, field, pa.array(values, type=field.type))
-    with pa.ipc.new_stream(str(path), frames.schema) as writer:
-        writer.write_table(frames, max_chunksize=2)
-    assert len(rows(cli("--follow", 'Test, "one"'))) == 2
-    assert [r["name"] for r in rows(cli("--left"))] == ["Sun", "Mars"]
+    tracer = rows(cli("--follow", 'Test, "one"'))
+    assert [float(r["time"]) for r in tracer] == pytest.approx([0, 0.01])
+    final = rows(cli("--left"))
+    assert [r["name"] for r in final] == ["Sun", "Mars"]
+    assert float(final[0]["time"]) == pytest.approx(0.04)
