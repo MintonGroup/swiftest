@@ -929,7 +929,13 @@ module base
          character(*), parameter :: USAGE_MSG = '("Usage: swiftest <param.yaml> [style]", /, "or: swiftest ' // &
                                                 '<whm|helio|rmvs|symba|tu|tu4|ias15> ' // &
                                                 '<paramfile> [{progress}|classic|quiet]")'
-         character(*), parameter :: HELP_MSG  = USAGE_MSG
+         character(*), parameter :: HELP_MSG = USAGE_MSG(:len(USAGE_MSG)-1) // &
+            ',/,"  --init bodies.csv [--output init_cond.swiftest] [--t0 TIME]",/,' // &
+            '"      [--units MU2KG DU2M TU2S]",/,' // &
+            '"  --follow NAME [--follow NAME ...] | --left | --list",/,' // &
+            '"      [--input data.swiftest] [--output FILE]",/,' // &
+            '"  --coarray <solver arguments>",/,"  --migrate --param param.in | --migrate <arguments>",/,' // &
+            '"See swiftest(1) for details.")'
          integer(I4B) :: iu
 
          if (present(unit)) then

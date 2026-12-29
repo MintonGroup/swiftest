@@ -13,6 +13,7 @@ program main
    !! This is used as a wrapper for the swiftest_driver subroutine so that the driver can be used as either
    !! a function call or a standalone executable program.
    use swiftest
+   use iso_c_binding, only: c_char, c_int, c_null_char
    implicit none
 
    character(len=:), allocatable :: integrator
@@ -25,10 +26,33 @@ program main
    character(len=STRMAX) :: raw_arg
    integer(I4B) :: i, narg, ierr
 
+   character(len=STRMAX+1, kind=c_char), allocatable :: args(:)
+   interface
+      integer(c_int) function swiftest_cli(argc, width, argv) bind(C)
+         import c_int, c_char
+         integer(c_int), value :: argc, width
+         character(kind=c_char), intent(in) :: argv(*)
+      end function
+   end interface
+
    ! Read command-line arguments in the main executable rather than inside libswiftest/swiftest.dll. On Windows with
    ! LLVM Flang, flang-rt is linked statically into each PE image, so ProgramStart populates argc/argv in the
    ! executable's runtime instance, not the DLL's.
    narg = command_argument_count()
+   if (narg > 0) then
+      call get_command_argument(1, raw_arg)
+      if (index(raw_arg, "--") == 1 .and. raw_arg /= "--version" .and. raw_arg /= "--help") then
+         allocate(args(0:narg))
+         do i = 0, narg
+            call get_command_argument(i, raw_arg, status=ierr)
+            if (ierr /= 0 .or. len_trim(raw_arg) == 0) error stop "Invalid or overlong CLI argument"
+            args(i) = trim(raw_arg) // c_null_char
+         end do
+         ierr = swiftest_cli(narg+1, STRMAX+1, args)
+         if (ierr /= 0) stop 1
+         stop
+      end if
+   end if
    if (narg < 1 .or. narg > 3) call base_util_exit(USAGE)
 
    integrator = ""
