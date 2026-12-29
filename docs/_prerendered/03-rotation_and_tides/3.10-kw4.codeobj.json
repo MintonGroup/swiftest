@@ -303,6 +303,52 @@
    "name": "str"
   }
  ],
+ "ShapeModel": [
+  {
+   "is_class": true,
+   "is_explicit": false,
+   "module": "swiftest.shape",
+   "module_short": "swiftest.shape",
+   "name": "ShapeModel"
+  },
+  {
+   "is_class": true,
+   "is_explicit": false,
+   "module": "swiftest",
+   "module_short": "swiftest",
+   "name": "ShapeModel"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "swiftest.shape",
+   "module_short": "swiftest.shape",
+   "name": "ShapeModel"
+  }
+ ],
+ "ShapeModel.from_ellipsoid": [
+  {
+   "is_class": true,
+   "is_explicit": false,
+   "module": "swiftest.shape",
+   "module_short": "swiftest.shape",
+   "name": "ShapeModel.from_ellipsoid"
+  },
+  {
+   "is_class": true,
+   "is_explicit": false,
+   "module": "swiftest",
+   "module_short": "swiftest",
+   "name": "ShapeModel.from_ellipsoid"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "swiftest.shape.ShapeModel",
+   "module_short": "swiftest.shape.ShapeModel",
+   "name": "from_ellipsoid"
+  }
+ ],
  "URL": [
   {
    "is_class": false,
@@ -350,9 +396,9 @@
   {
    "is_class": false,
    "is_explicit": false,
-   "module": "builtins",
-   "module_short": "builtins",
-   "name": "int"
+   "module": "numpy",
+   "module_short": "numpy",
+   "name": "ndarray"
   }
  ],
  "alpha": [
@@ -459,6 +505,15 @@
    "module": "scipy",
    "module_short": "scipy",
    "name": "Rotation.as_quat"
+  }
+ ],
+ "angle": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "numpy",
+   "module_short": "numpy",
+   "name": "ndarray"
   }
  ],
  "astronomical_unit": [
@@ -683,6 +738,64 @@
    "name": "Artist.axvline"
   }
  ],
+ "ax.axvspan": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "matplotlib.axes._axes",
+   "module_short": "matplotlib.axes",
+   "name": "Axes.axvspan"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "matplotlib.axes",
+   "module_short": "matplotlib.axes",
+   "name": "Axes.axvspan"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "matplotlib",
+   "module_short": "matplotlib",
+   "name": "Axes.axvspan"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "matplotlib.axes._base",
+   "module_short": "matplotlib.axes._base",
+   "name": "_AxesBase.axvspan"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "matplotlib.axes",
+   "module_short": "matplotlib.axes",
+   "name": "_AxesBase.axvspan"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "matplotlib",
+   "module_short": "matplotlib",
+   "name": "_AxesBase.axvspan"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "matplotlib.artist",
+   "module_short": "matplotlib.artist",
+   "name": "Artist.axvspan"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "matplotlib",
+   "module_short": "matplotlib",
+   "name": "Artist.axvspan"
+  }
+ ],
  "ax.fill_between": [
   {
    "is_class": false,
@@ -739,6 +852,64 @@
    "module": "matplotlib",
    "module_short": "matplotlib",
    "name": "Artist.fill_between"
+  }
+ ],
+ "ax.hist": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "matplotlib.axes._axes",
+   "module_short": "matplotlib.axes",
+   "name": "Axes.hist"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "matplotlib.axes",
+   "module_short": "matplotlib.axes",
+   "name": "Axes.hist"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "matplotlib",
+   "module_short": "matplotlib",
+   "name": "Axes.hist"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "matplotlib.axes._base",
+   "module_short": "matplotlib.axes._base",
+   "name": "_AxesBase.hist"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "matplotlib.axes",
+   "module_short": "matplotlib.axes",
+   "name": "_AxesBase.hist"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "matplotlib",
+   "module_short": "matplotlib",
+   "name": "_AxesBase.hist"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "matplotlib.artist",
+   "module_short": "matplotlib.artist",
+   "name": "Artist.hist"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "matplotlib",
+   "module_short": "matplotlib",
+   "name": "Artist.hist"
   }
  ],
  "ax.legend": [
@@ -998,6 +1169,38 @@
    "name": "ShapeModel"
   }
  ],
+ "beta.ellipsoid": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "swiftest.shape",
+   "module_short": "swiftest.shape",
+   "name": "ShapeModel.ellipsoid"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "swiftest",
+   "module_short": "swiftest",
+   "name": "ShapeModel.ellipsoid"
+  }
+ ],
+ "beta.volume": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "swiftest.shape",
+   "module_short": "swiftest.shape",
+   "name": "ShapeModel.volume"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "swiftest",
+   "module_short": "swiftest",
+   "name": "ShapeModel.volume"
+  }
+ ],
  "body": [
   {
    "is_class": false,
@@ -1059,6 +1262,15 @@
    "name": "tuple"
   }
  ],
+ "color": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "builtins",
+   "module_short": "builtins",
+   "name": "str"
+  }
+ ],
  "colors": [
   {
    "is_class": false,
@@ -1066,15 +1278,6 @@
    "module": "numpy",
    "module_short": "numpy",
    "name": "ndarray"
-  }
- ],
- "dt": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "numpy",
-   "module_short": "numpy",
-   "name": "float64"
   }
  ],
  "duration": [
@@ -1087,6 +1290,15 @@
   }
  ],
  "ecc": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "numpy",
+   "module_short": "numpy",
+   "name": "ndarray"
+  }
+ ],
+ "estimate": [
   {
    "is_class": false,
    "is_explicit": false,
@@ -1120,6 +1332,15 @@
    "name": "Figure"
   }
  ],
+ "football": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "builtins",
+   "module_short": "builtins",
+   "name": "function"
+  }
+ ],
  "groups": [
   {
    "is_class": false,
@@ -1143,6 +1364,15 @@
    "module": "hashlib",
    "module_short": "hashlib",
    "name": "sha256"
+  }
+ ],
+ "inside": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "numpy",
+   "module_short": "numpy",
+   "name": "float64"
   }
  ],
  "integrate": [
@@ -1190,7 +1420,7 @@
    "is_explicit": false,
    "module": "builtins",
    "module_short": "builtins",
-   "name": "str"
+   "name": "NoneType"
   }
  ],
  "light": [
@@ -1250,6 +1480,15 @@
    "name": "ShapeModel.check"
   }
  ],
+ "m.faces": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "numpy",
+   "module_short": "numpy",
+   "name": "ndarray"
+  }
+ ],
  "m.nface": [
   {
    "is_class": false,
@@ -1264,6 +1503,104 @@
    "module": "swiftest",
    "module_short": "swiftest",
    "name": "ShapeModel.nface"
+  }
+ ],
+ "m.nvert": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "swiftest.shape",
+   "module_short": "swiftest.shape",
+   "name": "ShapeModel.nvert"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "swiftest",
+   "module_short": "swiftest",
+   "name": "ShapeModel.nvert"
+  }
+ ],
+ "m.principal_axes": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "swiftest.shape",
+   "module_short": "swiftest.shape",
+   "name": "ShapeModel.principal_axes"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "swiftest",
+   "module_short": "swiftest",
+   "name": "ShapeModel.principal_axes"
+  }
+ ],
+ "m.rotated": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "swiftest.shape",
+   "module_short": "swiftest.shape",
+   "name": "ShapeModel.rotated"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "swiftest",
+   "module_short": "swiftest",
+   "name": "ShapeModel.rotated"
+  }
+ ],
+ "m.scaled": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "swiftest.shape",
+   "module_short": "swiftest.shape",
+   "name": "ShapeModel.scaled"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "swiftest",
+   "module_short": "swiftest",
+   "name": "ShapeModel.scaled"
+  }
+ ],
+ "m.vertices": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "numpy",
+   "module_short": "numpy",
+   "name": "ndarray"
+  }
+ ],
+ "m.volume": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "swiftest.shape",
+   "module_short": "swiftest.shape",
+   "name": "ShapeModel.volume"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "swiftest",
+   "module_short": "swiftest",
+   "name": "ShapeModel.volume"
+  }
+ ],
+ "marker": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "builtins",
+   "module_short": "builtins",
+   "name": "str"
   }
  ],
  "mean": [
@@ -1311,6 +1648,15 @@
    "name": "str"
   }
  ],
+ "name.replace": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "builtins",
+   "module_short": "builtins",
+   "name": "builtin_function_or_method"
+  }
+ ],
  "normals": [
   {
    "is_class": false,
@@ -1318,6 +1664,22 @@
    "module": "numpy",
    "module_short": "numpy",
    "name": "ndarray"
+  }
+ ],
+ "np.angle": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "numpy",
+   "module_short": "numpy",
+   "name": "_ArrayFunctionDispatcher"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "numpy",
+   "module_short": "numpy",
+   "name": "angle"
   }
  ],
  "np.arange": [
@@ -1416,6 +1778,22 @@
    "name": "array_split"
   }
  ],
+ "np.column_stack": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "numpy",
+   "module_short": "numpy",
+   "name": "_ArrayFunctionDispatcher"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "numpy",
+   "module_short": "numpy",
+   "name": "column_stack"
+  }
+ ],
  "np.cos": [
   {
    "is_class": false,
@@ -1462,6 +1840,38 @@
    "module": "numpy",
    "module_short": "numpy",
    "name": "degrees"
+  }
+ ],
+ "np.diag": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "numpy",
+   "module_short": "numpy",
+   "name": "_ArrayFunctionDispatcher"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "numpy",
+   "module_short": "numpy",
+   "name": "diag"
+  }
+ ],
+ "np.exp": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "numpy",
+   "module_short": "numpy",
+   "name": "ufunc"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "numpy",
+   "module_short": "numpy",
+   "name": "exp"
   }
  ],
  "np.isclose": [
@@ -1544,6 +1954,22 @@
    "name": "maximum"
   }
  ],
+ "np.mean": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "numpy",
+   "module_short": "numpy",
+   "name": "_ArrayFunctionDispatcher"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "numpy",
+   "module_short": "numpy",
+   "name": "mean"
+  }
+ ],
  "np.pi": [
   {
    "is_class": false,
@@ -1576,6 +2002,22 @@
    "name": "polyfit"
   }
  ],
+ "np.random.default_rng": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "_cython_3_3_1",
+   "module_short": "_cython_3_3_1",
+   "name": "cython_function_or_method"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "numpy.random",
+   "module_short": "numpy.random",
+   "name": "default_rng"
+  }
+ ],
  "np.roll": [
   {
    "is_class": false,
@@ -1606,6 +2048,22 @@
    "module": "numpy",
    "module_short": "numpy",
    "name": "savez"
+  }
+ ],
+ "np.sign": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "numpy",
+   "module_short": "numpy",
+   "name": "ufunc"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "numpy",
+   "module_short": "numpy",
+   "name": "sign"
   }
  ],
  "np.sin": [
@@ -1823,6 +2281,15 @@
    "name": "subplots"
   }
  ],
+ "pressure": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "numpy",
+   "module_short": "numpy",
+   "name": "float64"
+  }
+ ],
  "rate": [
   {
    "is_class": false,
@@ -1939,6 +2406,33 @@
    "name": "int"
   }
  ],
+ "secular": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "builtins",
+   "module_short": "builtins",
+   "name": "function"
+  }
+ ],
+ "seed": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "builtins",
+   "module_short": "builtins",
+   "name": "int"
+  }
+ ],
+ "semiaxes": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "numpy",
+   "module_short": "numpy",
+   "name": "ndarray"
+  }
+ ],
  "shade": [
   {
    "is_class": false,
@@ -1989,6 +2483,38 @@
    "name": "ShapeModel.nface"
   }
  ],
+ "shape.radiation_recoil": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "swiftest.shape",
+   "module_short": "swiftest.shape",
+   "name": "ShapeModel.radiation_recoil"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "swiftest",
+   "module_short": "swiftest",
+   "name": "ShapeModel.radiation_recoil"
+  }
+ ],
+ "shape.radius": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "swiftest.shape",
+   "module_short": "swiftest.shape",
+   "name": "ShapeModel.radius"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "swiftest",
+   "module_short": "swiftest",
+   "name": "ShapeModel.radius"
+  }
+ ],
  "shape.vertices": [
   {
    "is_class": false,
@@ -1996,6 +2522,24 @@
    "module": "numpy",
    "module_short": "numpy",
    "name": "ndarray"
+  }
+ ],
+ "simulated": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "builtins",
+   "module_short": "builtins",
+   "name": "dict"
+  }
+ ],
+ "simulated.items": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "builtins",
+   "module_short": "builtins",
+   "name": "builtin_function_or_method"
   }
  ],
  "spin": [
@@ -2067,6 +2611,15 @@
    "name": "int"
   }
  ],
+ "sunward": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "numpy",
+   "module_short": "numpy",
+   "name": "ndarray"
+  }
+ ],
  "swiftest.Simulation": [
   {
    "is_class": true,
@@ -2124,6 +2677,15 @@
    "name": "ndarray"
   }
  ],
+ "tide": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "numpy",
+   "module_short": "numpy",
+   "name": "float64"
+  }
+ ],
  "tides": [
   {
    "is_class": false,
@@ -2140,6 +2702,15 @@
    "module": "numpy",
    "module_short": "numpy",
    "name": "ndarray"
+  }
+ ],
+ "timing": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "builtins",
+   "module_short": "builtins",
+   "name": "function"
   }
  ],
  "tmp": [
@@ -2185,6 +2756,15 @@
    "module": "numpy",
    "module_short": "numpy",
    "name": "ndarray"
+  }
+ ],
+ "value": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "numpy",
+   "module_short": "numpy",
+   "name": "float64"
   }
  ],
  "values": [

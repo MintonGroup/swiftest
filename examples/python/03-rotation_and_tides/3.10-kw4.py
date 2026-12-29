@@ -18,7 +18,8 @@ We compare with the roughly **7 cm per year** expansion predicted by
 `McMahon & Scheeres (2010) <https://doi.org/10.1016/j.icarus.2010.05.016>`_
 for radiation alone, and with the **1.2 ± 0.3 cm per year** that
 `Scheirich et al. (2021) <https://arxiv.org/abs/1912.06456>`_ measured
-from two decades of mutual events.
+from two decades of mutual events. At the end we replace Squannit with bumpy
+ellipsoids, to see how much of the difference its shape can explain.
 """
 
 import hashlib
@@ -36,14 +37,14 @@ from scipy.constants import Julian_year, astronomical_unit, c
 from scipy.spatial.transform import Rotation
 
 import swiftest
-from swiftest.shape import load_shape
+from swiftest.shape import ShapeModel, load_shape
 
 # %%
 # The radar shapes
 # ----------------
 #
 # Download the `Ostro et al. radar models <https://doi.org/10.26033/xtkf-wz81>`_
-# from NASA PDS. Work in metres, kilograms and seconds. Centre both meshes
+# from NASA PDS. Work in meters, kilograms and seconds. Center both meshes
 # assuming uniform density and retain the archived axes.
 
 URL = "https://sbnarchive.psi.edu/pds4/non_mission/gbo.ast.jpl.radar.shape_models_V1_0.zip"
@@ -117,7 +118,6 @@ Z = np.array([0.0, 0.0, 1.0])
 
 orbits, steps, samples = 4, 128, 4
 duration = orbits * YEAR
-dt = duration / round(duration / P * steps)
 
 # %%
 # Every effect at once
@@ -139,7 +139,10 @@ dt = duration / round(duration / P * steps)
 # adds the rest. General relativity and the Sun's gravity act in all of them.
 
 
-def integrate(light, tides):
+def integrate(light, tides, secondary=beta, circular=False):
+    # The circular solar orbit has the same mean sunlight and lasts one revolution.
+    eccentricity, tstop = (0.0, YEAR) if circular else (ES, duration)
+    force = G1 / np.sqrt(1 - ES**2) if circular else G1
     response = {"rheology": "rubble_pile"} if tides else {}
     settings = {}
     if light == "full":
@@ -159,8 +162,8 @@ def integrate(light, tides):
             shape_gravity_inner=10.0,
             shape_gravity_outer=11.0,
             mesh_radiation=light != "dark",
-            dt=dt,
-            tstop=duration,
+            dt=tstop / round(tstop / P * steps),
+            tstop=tstop,
             istep_out=steps // samples,
             verbose=False,
             **settings,
@@ -180,7 +183,7 @@ def integrate(light, tides):
         sim.add_body(
             name="Squannit",
             mass=MB,
-            shape=beta,
+            shape=secondary,
             shape_lmax=12,
             shape_gravity=True,
             rh=[A * (1 - E), 0, 0],
@@ -192,16 +195,16 @@ def integrate(light, tides):
         # Start at heliocentric aphelion, with the Sun on the solar ascending node.
         frame = Rotation.from_euler("ZX", [NODE, INC], degrees=True)
         outer = sim.add_external_perturbers(
-            host_rh=frame.apply([-AS * (1 + ES), 0.0, 0.0]),
-            host_vh=frame.apply([0.0, -np.sqrt(GM / AS * (1 - ES) / (1 + ES)), 0.0]),
+            host_rh=frame.apply([-AS * (1 + eccentricity), 0.0, 0.0]),
+            host_vh=frame.apply([0.0, -np.sqrt(GM / AS * (1 - eccentricity) / (1 + eccentricity)), 0.0]),
             step_multiplier=steps,
             verbose=False,
         )
-        outer.add_body(name="Sun", Gmass=GM, radius=6.957e8, luminosity=4 * np.pi * c * G1, rh=Z * 0, vh=Z * 0)
+        outer.add_body(name="Sun", Gmass=GM, radius=6.957e8, luminosity=4 * np.pi * c * force, rh=Z * 0, vh=Z * 0)
         sim.run()
 
         moon = sim.to_xarray("data").sel(name="Squannit")
-        return moon.time.values.copy(), moon.a.values.copy()
+        return moon.time.values.copy(), moon.a.values.copy(), moon.rh.values.copy()
 
 
 # %%
@@ -211,24 +214,24 @@ def integrate(light, tides):
 # The integrations take tens of minutes in all, and each one with the full
 # light model needs 12 GB of temporary disk space for the temperatures under
 # all the facets. Set ``SWIFTEST_KW4_RUNS`` to a directory to keep the
-# trajectories there and use them again.
+# trajectories there and use them again. The last section adds ten shorter runs.
 
 
-def trajectory(light, tides):
+def trajectory(light, tides, name="", **kwargs):
     cache = os.getenv("SWIFTEST_KW4_RUNS")
     if not cache:
-        return integrate(light, tides)
-    path = Path(cache) / f"{light}_{'tide' if tides else 'rigid'}.npz"
+        return integrate(light, tides, **kwargs)
+    path = Path(cache) / f"{light}_{'tide' if tides else 'rigid'}{name}.npz"
     if not path.exists():
-        time, values = integrate(light, tides)
-        np.savez(path, t=time, a=values)
+        time, values, position = integrate(light, tides, **kwargs)
+        np.savez(path, t=time, a=values, r=position)
     with np.load(path) as run:
-        return run["t"], run["a"]
+        return run["t"], run["a"], run["r"]
 
 
 axis = {}
 for case in [("dark", False), ("dark", True), ("simple", True), ("full", False), ("full", True)]:
-    time, values = trajectory(*case)
+    time, values, _ = trajectory(*case)
     if not axis:
         t = time
     if not np.array_equal(time, t) or not np.isclose(time[-1], duration) or not np.isfinite(values).all():
@@ -240,7 +243,7 @@ for case in [("dark", False), ("dark", True), ("simple", True), ("full", False),
 # ------------------------------
 #
 # Subtract the matching dark orbit before averaging. The osculating
-# semimajor axis oscillates by metres while the drift is only centimetres.
+# semimajor axis oscillates by meters while the drift is only centimeters.
 # The time integral of inverse-square flux is proportional to unwrapped
 # heliocentric true anomaly. Fit radiation against this measure of exposure
 # and tides against elapsed time. Each fit includes an intercept.
@@ -300,15 +303,136 @@ plt.show()
 #
 # That is about six times the observed expansion, so the physics that the
 # secular theory leaves out does not explain why the real binary drifts so
-# slowly. What remains uncertain is mostly the input. The BYORP effect
-# depends on details of the shape finer than the radar models resolve, and
-# tides depend on the poorly known rheology.
+# slowly.
+
+# %%
+# How well is the rate measured?
+# ------------------------------
 #
-# These are fits to a short arc. The four revolutions taken one at a time
-# give +12.4, +4.4, +4.4 and +10.9 cm/yr for the full light model with
-# tides, because the mutual phase and libration of the lit and dark runs
-# drift apart. Over the first revolution halving the time step changes the
-# rate by less than 1%, and thermal inertias from 0 to 480 give rates from
-# +12.1 to +12.6 cm/yr. The starting phases are choices for the
-# experiment. A prediction for the observed binary would require fitting
-# the initial state and attitude.
+# We look for a drift of centimeters in an axis that the Sun's gravity makes
+# swing by meters. Subtracting the dark run removes these swings only while
+# both runs keep the same mutual phase. Sunlight changes the period, so the
+# lit Squannit gets slightly ahead or behind. The Sun's pull, strongest at
+# perihelion, then probably acts a little differently on the two orbits. What
+# is left looks like a drift.
+#
+# A test shows how much. Sunlight should hardly move the orbit of a smooth
+# ellipsoid, yet with one in place of Squannit the same fit gives -2.2 cm/yr.
+# **Take the rates of sunlight above as uncertain by about 2 cm/yr.** The four
+# revolutions taken one at a time scatter more, with +12.4, +4.4, +4.4 and
+# +10.9 cm/yr for the full light model with tides.
+#
+# Over the first revolution halving the time step changes the rate by less
+# than 1%, and thermal inertias from 0 to 480 give +12.1 to +12.6 cm/yr. The
+# starting phases are choices for the experiment. A prediction for the
+# observed binary would require fitting the initial state and attitude.
+
+# %%
+# A more ellipsoidal Squannit
+# ---------------------------
+#
+# A symmetric body feels no BYORP, so the drift comes from the lumps of the
+# shape. Scheirich et al. suggest that the radar shape may not be good enough
+# to predict it. `Ćuk et al. (2024) <https://arxiv.org/abs/2406.20064>`_ study
+# ellipsoids with random bumps. Give the ellipsoid of the same volume and
+# ratios of moments as the radar shape 5,120 facets, and move each vertex at
+# random by up to 5% of the shortest semiaxis. This is their :math:`i = 4`,
+# :math:`h = 0.1`, with offsets within :math:`\pm h/2`, which fits their figures.
+
+semiaxes, _ = beta.ellipsoid()
+
+
+def football(seed=None):
+    m = ShapeModel.from_ellipsoid(*semiaxes, subdivisions=4, unit="m")
+    m = m.scaled((beta.volume / m.volume) ** (1 / 3))
+    if seed is None:
+        return m
+    ray = m.vertices / np.linalg.norm(m.vertices, axis=1)[:, None]
+    bumps = 0.05 * semiaxes[2] * np.random.default_rng([2024, seed]).uniform(-1, 1, (m.nvert, 1))
+    m = ShapeModel(m.vertices + ray * bumps, m.faces, unit="m").centered()
+    # Turn the principal axes to x, y and z, by the smallest angle.
+    _, axes = m.principal_axes()
+    axes = axes * np.sign(np.diag(axes))
+    axes[:, 1] = np.cross(axes[:, 2], axes[:, 0])
+    m = m.rotated(axes.T)
+    return m.scaled((beta.volume / m.volume) ** (1 / 3))
+
+
+# %%
+# First estimate the drift without an integration. Average the recoil along the
+# orbit over a turn of a synchronous Squannit, with the Sun in the plane of the
+# orbit. The leading side is -y, as +x points toward Moshup. The facets shade
+# and heat one another, and emit at once what they absorb.
+
+angle = 2 * np.pi * np.arange(128) / 128
+sunward = np.column_stack([np.cos(angle), np.sin(angle), 0 * angle])
+pressure = G1 / (AS**2 * np.sqrt(1 - ES**2))
+
+
+def secular(shape):
+    """Drift from sunlight in cm/yr, with Lambertian emission."""
+    push, _ = shape.radiation_recoil(sunward, self_interaction="heating", rays=64)
+    along = -2 / 3 * push[:, 1].mean() * shape.radius**2 * pressure
+    return 100 * Julian_year * 2 * along / (N * MB)
+
+
+estimate = np.array([secular(football(seed)) for seed in range(1000)])
+print(f"Radar shape       {secular(beta):+.2f} cm/yr")
+print(f"Smooth ellipsoid  {abs(secular(football())):.2f} cm/yr")
+print(f"1000 footballs    {np.sqrt(np.mean(estimate**2)):.2f} cm/yr RMS, largest {abs(estimate).max():.2f}")
+
+# %%
+# Then integrate the radar shape, the smooth ellipsoid and the first three
+# footballs with all the physics. A circular solar orbit with the same mean
+# sunlight avoids the kicks at perihelion. Measure the drift from the timing of
+# the mutual orbit, as observers do. A steady drift makes the longitude of the
+# lit run fall behind that of the dark run with the square of time.
+
+
+def timing(shape, name):
+    """Drift from sunlight in cm/yr, from the longitudes of a lit and a dark run."""
+    (time, _, lit), (_, _, dark) = [trajectory(k, True, f"_{name}", secondary=shape, circular=True) for k in ("full", "dark")]
+    longitude = [np.arctan2(position[:, 1], position[:, 0]) for position in (lit, dark)]
+    lag = np.unwrap(np.angle(np.exp(1j * (longitude[0] - longitude[1]))))
+    curvature = np.polyfit(time, lag, 2)[0]
+    return 100 * Julian_year * curvature * -4 * A / (3 * N)
+
+
+simulated = {"Radar shape": timing(beta, "radar"), "Smooth ellipsoid": timing(football(), "smooth")}
+for seed in range(3):
+    simulated[f"Football {seed + 1}"] = timing(football(seed), f"football{seed}")
+for name, value in simulated.items():
+    print(f"{name:<17} {value:+.2f} cm/yr")
+
+# %%
+# Add the drift from tides to both.
+
+tide = rate(years, tidal)
+fig, ax = plt.subplots(figsize=(9, 4.8), layout="constrained")
+ax.hist(estimate + tide, bins=40, color="#8fb8bf", label="1000 footballs, orbit-averaged estimate")
+ax.axvspan(0.9, 1.5, color="0.75", zorder=0, label="Observed, Scheirich et al. (2021)")
+for (name, value), marker in zip(simulated.items(), "sD^^^", strict=True):
+    color = {"s": "#b3421b", "D": "#7a4a9e", "^": "#086978"}[marker]
+    label = None if name in ("Football 2", "Football 3") else name.replace(" 1", "s 1 to 3") + ", integrated"
+    ax.plot(value + tide, 4, marker, ms=9, color=color, mec="white", label=label)
+ax.set(xlabel="Drift of the semimajor axis from sunlight and tides (cm/yr)", ylabel="Footballs per bin")
+ax.legend(frameon=False)
+plt.show()
+
+inside = np.mean(abs(estimate + tide - 1.2) < 0.3)
+print(f"{100 * inside:.0f}% of the footballs fall within the observed range")
+
+# %%
+# On the circular orbit the smooth ellipsoid drifts by only 0.1 cm/yr, and the
+# integrations agree with the estimate to about 0.3 cm/yr.
+#
+# Footballs of Squannit's size typically feel 0.9 cm/yr of drift from sunlight,
+# outward or inward at random, and none of the thousand reaches half of the
+# 7 cm/yr of the radar shape. The lumps of the radar shape are broad, so their
+# pushes probably add up where those of small random bumps cancel. With tides
+# a quarter of the footballs fall within the observed range.
+#
+# A more ellipsoidal Squannit can therefore explain the slow drift, but this
+# does not show that the radar shape is wrong. The bumps are random, so they
+# cannot predict the drift of the real body, and the rate of the tides rests
+# on a poorly known rheology.
