@@ -291,6 +291,21 @@ Matplotlib ``ax`` it is given, or a new figure, and returns the Axes (or the Ani
     @savefig basic_simulation_orbits_plot.png width=500px
     ax.set_title("The giant planets")
 
+:func:`~swiftest.visualize.view3d` opens an interactive 3D view of any run, with PyVista. Bodies are drawn to scale, with
+their shape models or ellipsoids in the attitudes the run recorded, and otherwise as spheres that turn with their spin.
+Drag to turn the view, step through time with ``n`` and ``b``, and go to the first collision with ``c``:
+
+.. code-block:: python
+
+    # Two bodies and their fragments, or a binary, about their centre of mass
+    swiftest.visualize.view3d(sim).show()
+
+    # Planets on their orbits, enlarged
+    swiftest.visualize.view3d(sim, center="Sun", scale=1000, tracks=True, velocities=False).show()
+
+    # A movie, without a window (needs imageio)
+    swiftest.visualize.view3d(sim, times=200, off_screen=True).movie("run.gif")
+
 .. ipython:: python
     :okwarning:
     :suppress:

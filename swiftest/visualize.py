@@ -32,6 +32,20 @@ def _pyplot() -> Any:
     return plt
 
 
+def _pyvista() -> Any:
+    """
+    Return ``pyvista``, or raise ``ImportError`` saying how to install it.
+    """
+    try:
+        import pyvista
+    except ImportError as exc:
+        raise ImportError(
+            "The 3D view needs PyVista, which is not installed. Install it with `pip install swiftest[plot]` "
+            "(or `pip install pyvista`)."
+        ) from exc
+    return pyvista
+
+
 def _square_plot():
     plt = _pyplot()
     figsize = (4, 4)
@@ -584,9 +598,23 @@ def element_scatter(
     return FuncAnimation(ax.figure, update, frames=len(data), interval=interval, blit=True)
 
 
-def _collision_tracks(sim: Any, times: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+def _central_ids(sim: Any) -> set[int]:
+    return {int(b.id) for b in sim.bodies if str(b.particle_type) == "Central Body"}
+
+
+def _massive_ids(sim: Any) -> list[int]:
+    """The ids of the massive bodies other than the central body, with those that only collisions show."""
+    ids = set(sim.frames.pl.id[0].tolist())
+    for event in sim.collision_tree:
+        ids.update(event.before.id.tolist(), event.after.id.tolist())
+    return sorted(ids - _central_ids(sim))
+
+
+def _body_tracks(sim: Any, times: np.ndarray, ids: Any) -> dict[str, np.ndarray]:
     """
-    Each body's position, radius and spin orientation at the given times, centred on the colliding mass.
+    Each body's heliocentric position and velocity, ``Gmass``, radius and spin (deg/TU) at the given times.
+
+    The arrays have the shape (time, body) or (time, body, 3). A body has no mass and no radius while it does not exist.
 
     Positions are interpolated with cubic Hermite splines through the recorded positions and velocities. The samples can
     be far apart (regular frames come once a step, and a body in a shallow encounter is recorded only at the substeps
@@ -594,43 +622,40 @@ def _collision_tracks(sim: Any, times: np.ndarray) -> tuple[np.ndarray, np.ndarr
     jumping to its true speed where the samples become dense.
     """
     from scipy.interpolate import CubicHermiteSpline
-    from scipy.spatial.transform import Rotation
 
-    frames = sim.frames
-    cb_ids = {int(b.id) for b in sim.bodies if str(b.particle_type) == "Central Body"}
-    ids = set(frames.pl.id[0].tolist()) - cb_ids
+    central = _central_ids(sim)
     impacts: dict[int, list] = {}
     births: dict[int, list] = {}
     for event in sim.collision_tree:
-        ids.update(event.after.id.tolist())
         for body in event.before:
             impacts.setdefault(int(body.id), []).append((event.time, body))
         for body in event.after:
             births.setdefault(int(body.id), []).append((event.time, body))
 
-    def state(t, b):
-        return [t, b.rh.x, b.rh.y, b.vh.x, b.vh.y, b.Gmass, b.radius, b.rot.x, b.rot.y, b.rot.z]
+    vectors = ("rh", "vh", "rot")
 
+    def state(t, b):
+        return [t, *(b[v][c] for v in vectors for c in "xyz"), b.Gmass, b.radius]
+
+    ids = list(ids)
     shape = (len(times), len(ids))
-    xy, gm, radius, spin = np.zeros((*shape, 2)), np.zeros(shape), np.zeros(shape), np.zeros((*shape, 3))
-    for j, body_id in enumerate(sorted(ids)):
+    tracks = {key: np.zeros((*shape, 3)) for key in vectors} | {key: np.zeros(shape) for key in ("Gmass", "radius")}
+    for j, body_id in enumerate(ids):
+        if body_id in central:  # at the origin
+            track = sim.trajectory(body_id)
+            ts = np.asarray(track.time)
+            for key in ("Gmass", "radius"):
+                tracks[key][:, j] = np.interp(times, ts, np.asarray(track[key]))
+            if "rot" in track.fields:
+                for k, c in enumerate("xyz"):
+                    tracks["rot"][:, j, k] = np.interp(times, ts, np.asarray(track.rot[c]))
+            continue
         track = sim.trajectory(body_id, include_encounters=True)
         if len(track) > 0:
-            fields = (
-                track.time,
-                track.rh.x,
-                track.rh.y,
-                track.vh.x,
-                track.vh.y,
-                track.Gmass,
-                track.radius,
-                track.rot.x,
-                track.rot.y,
-                track.rot.z,
-            )
+            fields = [track.time, *(track[v][c] for v in vectors for c in "xyz"), track.Gmass, track.radius]
             samples = np.column_stack([np.asarray(field) for field in fields])
         else:  # A fragment destroyed in the step it was made in appears only in the collision tree
-            samples = np.empty((0, 10))
+            samples = np.empty((0, 12))
         # The encounter output records the state just after an impact: add the state just before it, from the
         # collision tree, so that the interpolation does not smear an impact across the preceding step. The state just
         # after it comes from the tree too, after the output, so that the output wins where both exist.
@@ -642,18 +667,26 @@ def _collision_tracks(sim: Any, times: np.ndarray) -> tuple[np.ndarray, np.ndarr
         unique = samples[first]
         active = (times >= ts[0]) & (times <= ts[-1])
         if len(ts) > 1:
-            for k in range(2):
-                xy[active, j, k] = CubicHermiteSpline(ts, unique[:, 1 + k], unique[:, 3 + k])(times[active])
+            path = CubicHermiteSpline(ts, unique[:, 1:4], unique[:, 4:7])
+            tracks["rh"][active, j] = path(times[active])
+            tracks["vh"][active, j] = path(times[active], 1)
         else:
-            xy[active, j] = unique[0, 1:3]
-        values = np.column_stack([np.interp(times[active], ts, col) for col in unique[:, 5:].T])
-        gm[active, j] = values[:, 0]
-        radius[active, j] = values[:, 1]
-        spin[active, j] = values[:, 2:]
+            tracks["rh"][active, j], tracks["vh"][active, j] = unique[0, 1:4], unique[0, 4:7]
+        values = np.column_stack([np.interp(times[active], ts, col) for col in unique[:, 7:].T])
+        tracks["rot"][active, j] = values[:, :3]
+        tracks["Gmass"][active, j], tracks["radius"][active, j] = values[:, 3], values[:, 4]
+    return tracks
 
+
+def _collision_tracks(sim: Any, times: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Each body's position on the sky, radius and spin orientation at the given times, centred on the colliding mass."""
+    from scipy.spatial.transform import Rotation
+
+    tracks = _body_tracks(sim, times, _massive_ids(sim))
+    xy, gm, radius, spin = tracks["rh"][..., :2], tracks["Gmass"], tracks["radius"], tracks["rot"]
     # Bodies that do not exist at a time have no mass, and so no weight in the centre
     center = (gm[..., None] * xy).sum(axis=1) / gm.sum(axis=1)[:, None]
-    xy -= center[:, None, :]
+    xy = xy - center[:, None, :]
     # The spin is in degrees per time unit: integrate it for the angle each body has turned through
     angles = np.zeros_like(spin)
     angles[1:] = np.cumsum(spin[:-1] * np.diff(times)[:, None, None], axis=0)
@@ -764,6 +797,396 @@ def collision_movie(
         return bodies, diameters
 
     return FuncAnimation(fig, update, frames=nframes, interval=1000 / fps, blit=True)
+
+
+def _orientations(sim: Any, body_id: int, times: np.ndarray, spin: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """
+    A body's rotation matrices from the body to the inertial frame at the given times, and where it has an attitude.
+
+    Between two output frames the attitude turns with the body's spin, which counts whole turns, and the small
+    difference that is left at the later frame is spread evenly. A body without an attitude starts unrotated and turns
+    with its spin.
+    """
+    from scipy.spatial.transform import Rotation
+
+    from .orientation import rotation_from_attitude
+
+    # A run of turns in the frame of the first time
+    matrices = np.empty((len(times), 3, 3))
+    matrices[0] = np.eye(3)
+    turns = Rotation.from_rotvec(spin[:-1] * np.diff(times)[:, None], degrees=True).as_matrix()
+    for i, turn in enumerate(turns):
+        matrices[i + 1] = turn @ matrices[i]
+
+    has_attitude = np.zeros(len(times), dtype=bool)
+    frames = sim.frames
+    if body_id in _central_ids(sim):
+        bodies, ts = frames.cb, np.asarray(frames.time)
+    else:
+        bodies = sim.trajectory(body_id)
+        ts = np.asarray(bodies.time) if len(bodies) else np.empty(0)
+    if "attitude" not in bodies.fields or "rot" not in bodies.fields or len(ts) == 0:
+        return matrices, has_attitude
+    q = ak.to_numpy(bodies["attitude"]).astype(float).reshape(-1, 4)
+    rot = np.column_stack([ak.to_numpy(bodies["rot"][c]) for c in "xyz"])
+    good = np.all(np.isfinite(q), axis=1)
+    k = np.clip(np.searchsorted(ts, times, side="right") - 1, 0, len(ts) - 1)
+    after = np.minimum(k + 1, len(ts) - 1)
+    has_attitude = good[k] & (times >= ts[0]) & (times <= ts[-1])
+    if not has_attitude.any():
+        return matrices, has_attitude
+    k, after, t = k[has_attitude], after[has_attitude], times[has_attitude]
+    # The body may have lost its attitude in a collision by the next frame. It then keeps the spin it had.
+    after = np.where(good[after], after, k)
+    rate = (rot[k] + rot[after]) / 2
+    step = ts[after] - ts[k]
+    start, end = rotation_from_attitude(q[k]), rotation_from_attitude(q[after])
+    miss = (end * (Rotation.from_rotvec(rate * step[:, None], degrees=True) * start).inv()).as_rotvec()
+    share = np.divide(t - ts[k], step, out=np.zeros_like(t), where=step > 0)
+    turned = Rotation.from_rotvec(rate * (t - ts[k])[:, None], degrees=True) * start
+    matrices[has_attitude] = (Rotation.from_rotvec(miss * share[:, None]) * turned).as_matrix()
+    return matrices, has_attitude
+
+
+class Scene3D:
+    """
+    An interactive 3D view of a run, made by :func:`view3d`.
+
+    Attributes
+    ----------
+    plotter : pyvista.Plotter
+        The scene, to be adjusted further.
+    times : numpy.ndarray
+        The times of the view's frames, in the simulation's time unit.
+    ids : list of int
+        The bodies drawn.
+    position, velocity : numpy.ndarray
+        Their positions and velocities relative to the center of the view, of shape (time, body, 3).
+    radius : numpy.ndarray
+        Their radii, of shape (time, body), zero while a body does not exist.
+    orientation : numpy.ndarray
+        Their rotation matrices from the body to the inertial frame, of shape (time, body, 3, 3).
+    frame : int
+        The frame shown.
+    """
+
+    def __init__(self, sim, bodies, times, center, test_particles, tracks, velocities, scale, time_unit, off_screen, window_size):
+        pv = _pyvista()
+        self._sim = sim
+        central = _central_ids(sim)
+        massive = _massive_ids(sim)
+        center_id = None if center is None else int(sim.body(center).id)
+        if bodies is None:
+            self.ids = list(massive)
+            if center_id in central or not massive:
+                self.ids = sorted(central) + self.ids
+        else:
+            if isinstance(bodies, (str, int, np.integer)):
+                bodies = [bodies]
+            self.ids = [int(sim.body(b).id) for b in bodies]
+            strangers = [b for b, i in zip(bodies, self.ids, strict=True) if i not in central and i not in massive]
+            if strangers:
+                raise ValueError(f"{strangers} are not massive bodies. Test particles are drawn with test_particles=True")
+        if center_id is None and not set(self.ids) - central:
+            center_id = next(iter(central))
+        if center_id is not None and center_id not in central and center_id not in massive:
+            raise ValueError(f"The view can be centered on a massive body or the central body, not on {center!r}")
+
+        span = np.asarray(sim.frames.time)[[0, -1]]
+        if isinstance(times, (int, np.integer)):
+            if times < 1:
+                raise ValueError(f"times must be at least 1, not {times}")
+            times = np.linspace(*span, times)
+        self.times = np.atleast_1d(np.asarray(times, dtype=float))
+        if self.times.size == 0 or np.any(np.diff(self.times) <= 0) or self.times[0] < span[0] or self.times[-1] > span[1]:
+            raise ValueError(f"times must increase within the run's output, from {span[0]} to {span[1]}")
+        impacts = np.asarray([float(event.time) for event in sim.collision_tree])
+
+        # The spins change at impacts, which can fall between two frames of the view
+        inside = impacts[(impacts > self.times[0]) & (impacts < self.times[-1])]
+        timeline = np.union1d(self.times, inside)
+        shown = np.searchsorted(timeline, self.times)
+        every = self.ids if center_id is None or center_id in self.ids else [*self.ids, center_id]
+        data = _body_tracks(sim, timeline, every)
+        orientation = np.empty((len(timeline), len(every), 3, 3))
+        attitude = np.zeros((len(timeline), len(every)), dtype=bool)
+        for j, body_id in enumerate(every):
+            orientation[:, j], attitude[:, j] = _orientations(sim, body_id, timeline, data["rot"][:, j])
+        exists = data["radius"] > 0
+        if center_id is None:
+            weight = np.where([i in central for i in every], 0.0, data["Gmass"])
+            total = weight.sum(axis=1)
+            origin, drift = ((weight[..., None] * data[key]).sum(axis=1) for key in ("rh", "vh"))
+            with np.errstate(invalid="ignore", divide="ignore"):
+                origin, drift = origin / total[:, None], drift / total[:, None]
+            present = total > 0
+        else:
+            j = every.index(center_id)
+            origin, drift, present = data["rh"][:, j], data["vh"][:, j], exists[:, j]
+        if not present.any():
+            raise ValueError("The body or bodies the view is centered on do not exist at the times asked for")
+        # Stay where the center was last seen, once it is gone
+        last = np.maximum.accumulate(np.where(present, np.arange(len(timeline)), -1))
+        last[last < 0] = np.flatnonzero(present)[0]
+        self._origin = origin[last][shown]
+        n = len(self.ids)
+        self.position = data["rh"][shown, :n] - self._origin[:, None]
+        self.velocity = data["vh"][shown, :n] - drift[last][shown][:, None]
+        self.radius = data["radius"][shown, :n]
+        self.orientation = orientation[shown, :n]
+        self._attitude = attitude[shown, :n]
+        self._scale = np.where([i in central for i in self.ids], 1.0, float(scale))
+        self._time_scale, self._time_unit = _factor(sim, "time", time_unit)
+        self.first_impact = int(np.clip(np.searchsorted(self.times, impacts.min()), 0, len(self.times) - 1)) if len(impacts) else 0
+
+        # One scale for the whole run, so that the arrows can be compared
+        orbiters = np.array([i not in central for i in self.ids])
+        sized = orbiters if orbiters.any() else ~orbiters
+        there = self.radius > 0
+        speeds = np.linalg.norm(self.velocity, axis=2)[there]
+        peak = speeds.max() if len(speeds) else 0.0
+        self._arrow_scale = 2 * (self._scale * self.radius)[:, sized].max() / peak if peak > 0 else 0.0
+
+        self.plotter = pv.Plotter(off_screen=off_screen, window_size=window_size, title="Swiftest")
+        self.plotter.set_background("black")
+        self.plotter.enable_lightkit()
+        self._bodies: dict[tuple[int, str], Any] = {}
+        self._arrows: dict[int, Any] = {}
+        self._sphere = self._checker_sphere(pv)
+        self._arrow = pv.Arrow(shaft_radius=0.015, tip_radius=0.045, tip_length=0.18)
+        self._show_arrows = bool(velocities)
+        if tracks:
+            for j in range(n):
+                path = self.position[there[:, j], j]
+                if len(path) > 1:
+                    self.plotter.add_mesh(pv.lines_from_points(path), color="steelblue", line_width=1, lighting=False)
+        self._particles = None
+        if test_particles and "tp" in sim.frames.fields and ak.any(ak.num(sim.frames.tp.id) > 0):
+            self._particles = pv.PolyData()
+        self._label = self.plotter.add_text("", position="upper_left", font_size=10, color="white")
+        self.plotter.clear_events_for_key("b")  # PyVista binds it to picking
+        for key, action in (
+            ("n", lambda: self.set_frame(self.frame + 1)),
+            ("b", lambda: self.set_frame(self.frame - 1)),
+            ("c", lambda: self.set_frame(self.first_impact)),
+            ("a", self.toggle_velocities),
+        ):
+            self.plotter.add_key_event(key, action)
+        self.frame = 0
+        self.set_frame(self.first_impact)
+        self.plotter.reset_camera()
+
+    @staticmethod
+    def _checker_sphere(pv: Any) -> Any:
+        """A unit sphere with a pattern that shows how a body turns."""
+        sphere = pv.Sphere(radius=1, theta_resolution=48, phi_resolution=26)
+        x, y, z = sphere.cell_centers().points.T
+        sphere.cell_data["checker"] = (
+            np.floor(np.arctan2(y, x) * 6 / np.pi) + np.floor(np.arctan2(z, np.hypot(x, y)) * 6 / np.pi)
+        ) % 2
+        return sphere
+
+    def _surface(self, j: int) -> str:
+        """How a body is drawn in this frame: with its shape, or as a sphere."""
+        shape = self._sim.shapes.get(self.ids[j])
+        # A body that a collision made has no attitude, and the solver too then takes it for a sphere
+        if shape is None or (self._attitude[:, j].any() and not self._attitude[self.frame, j]):
+            return "sphere"
+        return "mesh" if shape.mesh is not None else "ellipsoid"
+
+    def _actor(self, j: int, surface: str) -> Any:
+        key = (self.ids[j], surface)
+        if key not in self._bodies:
+            look: dict[str, Any]
+            name = f"{surface}_{self.ids[j]}"
+            if surface == "mesh":
+                mesh = self._sim.shapes[self.ids[j]].mesh
+                faces = np.column_stack([np.full(mesh.nface, 3), mesh.faces])
+                body, look = _pyvista().PolyData(mesh.vertices, faces), {"color": "tan"}
+            else:
+                body, look = self._sphere, {"scalars": "checker", "cmap": ["dimgray", "snow"], "show_scalar_bar": False}
+            self._bodies[key] = self.plotter.add_mesh(body, name=name, reset_camera=False, render=False, **look)
+        return self._bodies[key]
+
+    def set_frame(self, frame: int) -> None:
+        """Show a frame, by its index in :attr:`times`. An index out of range shows the first or last frame."""
+        from .orientation import rotation_from_attitude
+
+        self.frame = i = int(np.clip(frame, 0, len(self.times) - 1))
+        for actor in (*self._bodies.values(), *self._arrows.values()):
+            actor.visibility = False
+        for j in np.flatnonzero(self.radius[i] > 0):
+            surface = self._surface(j)
+            axes = np.eye(3)
+            if surface == "sphere":
+                axes = self.radius[i, j] * axes
+            elif surface == "ellipsoid":
+                shape = self._sim.shapes[self.ids[j]]
+                axes = rotation_from_attitude(shape.ellipsoid_frame).as_matrix() * shape.semi_axes
+            matrix = np.eye(4)
+            matrix[:3, :3] = self._scale[j] * self.orientation[i, j] @ axes
+            matrix[:3, 3] = self.position[i, j]
+            actor = self._actor(j, surface)
+            actor.user_matrix = matrix
+            actor.visibility = True
+
+            speed = np.linalg.norm(self.velocity[i, j])
+            if not self._show_arrows or speed == 0:
+                continue
+            if self.ids[j] not in self._arrows:
+                self._arrows[self.ids[j]] = self.plotter.add_mesh(
+                    self._arrow, name=f"velocity_{self.ids[j]}", color="chocolate", opacity=0.8, reset_camera=False, render=False
+                )
+            arrow = self._arrows[self.ids[j]]
+            # Axes with x along the velocity
+            x = self.velocity[i, j] / speed
+            y = np.cross(x, np.eye(3)[np.argmin(np.abs(x))])
+            y /= np.linalg.norm(y)
+            matrix = np.eye(4)
+            matrix[:3, :3] = np.column_stack((x, y, np.cross(x, y))) * (speed * self._arrow_scale)
+            matrix[:3, 3] = self.position[i, j] + self._scale[j] * self.radius[i, j] * x
+            arrow.user_matrix = matrix
+            arrow.visibility = True
+
+        count = f"Bodies {np.count_nonzero(self.radius[i])}"
+        if self._particles is not None:
+            points = self._particle_positions(self.times[i]) - self._origin[i]
+            count += f"   Test particles {len(points)}"
+            self.plotter.remove_actor("particles", reset_camera=False, render=False)
+            if len(points):
+                self.plotter.add_points(
+                    points, name="particles", color="lightskyblue", point_size=4, reset_camera=False, render=False
+                )
+        time = f"{self._time_scale * self.times[i]:.7g} {self._time_unit}"
+        self._label.set_text(
+            "upper_left",
+            f"Frame {i + 1}/{len(self.times)}   t = {time}   {count}\nn/b step   c collision   a velocities   r fit",
+        )
+        self.plotter.reset_camera_clipping_range()
+        self.plotter.render()
+
+    def _particle_positions(self, time: float) -> np.ndarray:
+        """The heliocentric positions of the test particles, interpolated between the frames about a time."""
+        frames = self._sim.frames
+        ts = np.asarray(frames.time)
+        k = int(np.clip(np.searchsorted(ts, time, side="right") - 1, 0, len(ts) - 1))
+
+        def states(m):
+            tp = frames.tp[m]
+            r, v = (np.column_stack([ak.to_numpy(tp[key][c]) for c in "xyz"]).reshape(-1, 3) for key in ("rh", "vh"))
+            return ak.to_numpy(tp.id), r, v
+
+        ids, r0, v0 = states(k)
+        if time <= ts[k] or k + 1 == len(ts):
+            return r0
+        later, r1, v1 = states(k + 1)
+        _, a, b = np.intersect1d(ids, later, return_indices=True)  # those lost by the next frame disappear now
+        h = ts[k + 1] - ts[k]
+        s = (time - ts[k]) / h
+        return (
+            (1 + 2 * s) * (1 - s) ** 2 * r0[a]
+            + s * (1 - s) ** 2 * h * v0[a]
+            + s**2 * (3 - 2 * s) * r1[b]
+            - s**2 * (1 - s) * h * v1[b]
+        )
+
+    def toggle_velocities(self) -> None:
+        """Show or hide the velocity arrows."""
+        self._show_arrows = not self._show_arrows
+        self.set_frame(self.frame)
+
+    def show(self, **kwargs: Any) -> Any:
+        """Open the window. The arguments are those of :meth:`pyvista.Plotter.show`."""
+        return self.plotter.show(**kwargs)
+
+    def screenshot(self, path: Any, frame: int | None = None) -> None:
+        """Save a picture of a frame (by default the one shown). Needs ``off_screen=True`` or an open window."""
+        if frame is not None:
+            self.set_frame(frame)
+        self.plotter.screenshot(str(path))
+
+    def movie(self, path: Any, *, fps: float = 30.0) -> None:
+        """
+        Save every frame to a GIF or, with ``imageio-ffmpeg``, an MP4 file. Needs ``off_screen=True`` or an open window.
+        """
+        if str(path).lower().endswith(".gif"):
+            self.plotter.open_gif(str(path), fps=fps)
+        else:
+            self.plotter.open_movie(str(path), framerate=fps)
+        for i in range(len(self.times)):
+            self.set_frame(i)
+            self.plotter.write_frame()
+        self.plotter.mwriter.close()
+
+
+def view3d(
+    sim: Any,
+    bodies: Any = None,
+    *,
+    times: Any = 1000,
+    center: Any = None,
+    test_particles: bool = True,
+    tracks: bool = False,
+    velocities: bool = True,
+    scale: float = 1.0,
+    time_unit: Any = None,
+    off_screen: bool | None = None,
+    window_size: tuple[int, int] | None = None,
+) -> Scene3D:
+    """
+    An interactive 3D view of the bodies of a run, to scale, with their shapes and their rotation.
+
+    A body with a shape model or an ellipsoid (see :mod:`swiftest.shape`) is drawn with it, in the attitude the run
+    recorded. Any other body is a sphere with a pattern that turns with its spin. The motion includes the encounter
+    output, so fragments that are born and lost between two frames are shown; run with ``encounter_save="both"`` (or
+    ``"trajectory"``) to have them. Attitudes are recorded only in the regular frames, and between them a body turns at
+    a steady rate: write several frames per turn to follow one that tumbles.
+
+    Drag to turn the view and scroll to zoom. The keys ``n`` and ``b`` step forward and back, ``c`` goes to the first
+    collision, ``a`` shows or hides the velocities and ``r`` fits the bodies in the window. The view opens at the first
+    collision, or at the start of a run without one. It needs PyVista (``pip install swiftest[plot]``).
+
+    Parameters
+    ----------
+    sim : Simulation
+        A simulation that has been run.
+    bodies : str, int or sequence of them, optional
+        The massive bodies to draw, by name or id. Defaults to all of them, without the central body unless the view is
+        centered on it or there are no others.
+    times : int or sequence of float, default 1000
+        The number of frames, evenly spaced over the run, or their times in the simulation's time unit.
+    center : str or int, optional
+        The body to center the view on, which can be the central body. Defaults to the centre of mass of the bodies drawn,
+        other than the central body. Velocities are relative to the center.
+    test_particles : bool, default True
+        Draw the test particles as points.
+    tracks : bool, default False
+        Draw the path of each body over the frames of the view.
+    velocities : bool, default True
+        Draw the velocities as arrows.
+    scale : float, default 1
+        Enlarge the bodies other than the central body by this factor, to see planets on their orbits.
+    time_unit : astropy unit, optional
+        The unit of the time shown. Defaults to the simulation's.
+    off_screen : bool, optional
+        Draw without a window, to save pictures or movies.
+    window_size : (int, int), optional
+        The size of the window, in pixels.
+
+    Returns
+    -------
+    Scene3D
+        The view. Call its ``show()`` to open the window, or ``screenshot()`` or ``movie()`` to save it.
+
+    Examples
+    --------
+    >>> swiftest.visualize.view3d(sim).show()
+    >>> swiftest.visualize.view3d(sim, center="Sun", scale=1000, tracks=True, velocities=False).show()
+    >>> swiftest.visualize.view3d(sim, times=200, off_screen=True).movie("impact.gif")
+    """
+    if not scale > 0:
+        raise ValueError(f"scale must be positive, not {scale}")
+    return Scene3D(sim, bodies, times, center, test_particles, tracks, velocities, scale, time_unit, off_screen, window_size)
 
 
 def _ring_arrays(sim: Any, distance_unit: Any, sigma_unit: Any) -> tuple[np.ndarray, np.ndarray, np.ndarray, Any, Any]:

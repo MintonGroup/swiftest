@@ -147,7 +147,7 @@ Plotting Functions
 
 Plots of a run, in ``swiftest.visualize``. Each takes the :class:`~swiftest.Simulation` whose output it draws and an
 optional Matplotlib ``ax`` to draw into, and returns the Axes, or the Animation for the animated ones. They need
-Matplotlib (``pip install swiftest[plot]``).
+Matplotlib (``pip install swiftest[plot]``). ``view3d`` opens an interactive 3D view with PyVista instead.
 
 .. autosummary::
     :toctree: generated/
@@ -156,6 +156,8 @@ Matplotlib (``pip install swiftest[plot]``).
     visualize.conservation
     visualize.element_scatter
     visualize.collision_movie
+    visualize.view3d
+    visualize.Scene3D
     visualize.ring
     visualize.ring_animation
     visualize.ring_mass

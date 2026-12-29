@@ -45,6 +45,12 @@ def test_missing_matplotlib_message(monkeypatch: pytest.MonkeyPatch) -> None:
         visualize._pyplot()
 
 
+def test_missing_pyvista_message(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setitem(sys.modules, "pyvista", None)
+    with pytest.raises(ImportError, match=r"swiftest\[plot\]"):
+        visualize._pyvista()
+
+
 def test_missing_core_message(monkeypatch: pytest.MonkeyPatch) -> None:
     from swiftest import _compiled
 
