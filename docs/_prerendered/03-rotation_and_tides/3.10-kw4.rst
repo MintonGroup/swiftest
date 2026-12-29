@@ -455,7 +455,7 @@ over each orbit first. Then :math:`\dot a = -4 a \, \Delta M_d / 3 n`.
 .. GENERATED FROM PYTHON SOURCE LINES 350-353
 
 Set ``SWIFTEST_KW4_RUNS`` to a directory to keep the runs there and use them
-again. The runs with light take some minutes each, and need about 6 GB
+again. The runs with light take some minutes each, and need about 12 GB
 of temporary disk space for the temperatures under all the facets.
 
 .. GENERATED FROM PYTHON SOURCE LINES 353-367
@@ -687,7 +687,7 @@ other tides would favor other fruit.
 
 .. rst-class:: sphx-glr-timing
 
-   **Total running time of the script:** (1 minutes 9.308 seconds)
+   **Total running time of the script:** (1 minutes 9.796 seconds)
 
 
 .. _sphx_glr_download_auto_examples_03-rotation_and_tides_3.10-kw4.py:

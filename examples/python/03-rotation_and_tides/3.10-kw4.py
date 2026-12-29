@@ -348,7 +348,7 @@ def mean_anomaly_drift(run):
 
 # %%
 # Set ``SWIFTEST_KW4_RUNS`` to a directory to keep the runs there and use them
-# again. The runs with light take some minutes each, and need about 6 GB
+# again. The runs with light take some minutes each, and need about 12 GB
 # of temporary disk space for the temperatures under all the facets.
 
 
