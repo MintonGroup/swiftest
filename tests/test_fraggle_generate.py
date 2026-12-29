@@ -58,7 +58,7 @@ CASES = {
 
 
 @functools.cache
-def outcome(name, seed=None, min_frag_ratio=MIN_FRAG_RATIO, bounce_mass_ratio=None, nfrag_reference_gmass=None, nfrag_max=None):
+def outcome(name, seed=None, min_frag_ratio=MIN_FRAG_RATIO, bounce_mass_ratio=None, fragment_reference_gmass=None, fragment_max=None):
     ratio, b, speed, rot, _ = CASES[name]
     with tempfile.TemporaryDirectory() as simdir:
         return fh.run_collision(
@@ -70,8 +70,8 @@ def outcome(name, seed=None, min_frag_ratio=MIN_FRAG_RATIO, bounce_mass_ratio=No
             seed=seed,
             min_frag_ratio=min_frag_ratio,
             bounce_mass_ratio=bounce_mass_ratio,
-            nfrag_reference_gmass=nfrag_reference_gmass,
-            nfrag_max=nfrag_max,
+            fragment_reference_gmass=fragment_reference_gmass,
+            fragment_max=fragment_max,
         )
 
 
@@ -425,9 +425,9 @@ def expected_nfrag(o, hit_and_run=False):
 @pytest.mark.parametrize("name", ["disruption_headon", "disruption_small_projectile", "disruption_oblique", "hitandrun_disruptive"])
 def test_fragment_count_power_law(name):
     """
-    With a reference debris mass set, the number of fragments grows as the cube root of the debris mass, up to nfrag_max.
+    With a reference debris mass set, the number of fragments grows as the cube root of the debris mass, up to fragment_max.
     """
-    o = outcome(name, min_frag_ratio=1e-4, nfrag_reference_gmass=NFRAG_REF_GMASS, nfrag_max=NFRAG_MAX)
+    o = outcome(name, min_frag_ratio=1e-4, fragment_reference_gmass=NFRAG_REF_GMASS, fragment_max=NFRAG_MAX)
     assert o.regime == CASES[name][4]
     # The number Fraggle sets out to make. Its velocity solver may then merge the two largest to find a solution.
     ngen = int(re.search(r"Fraggle generating\s+(\d+)", o.log).group(1))
@@ -437,7 +437,7 @@ def test_fragment_count_power_law(name):
 
 def test_fragment_count_grows_with_debris():
     """A collision with more debris makes more fragments."""
-    kw = {"min_frag_ratio": 1e-4, "nfrag_reference_gmass": NFRAG_REF_GMASS, "nfrag_max": NFRAG_MAX}
+    kw = {"min_frag_ratio": 1e-4, "fragment_reference_gmass": NFRAG_REF_GMASS, "fragment_max": NFRAG_MAX}
     big = outcome("disruption_headon", **kw)
     small = outcome("disruption_small_projectile", **kw)
     assert len(big.after.Gmass) > len(small.after.Gmass)
@@ -452,12 +452,12 @@ def test_cascade_control_parameters(tmp_path):
     sim = swiftest.Simulation(simdir=tmp_path, verbose=False)
     with warnings.catch_warnings():
         warnings.simplefilter("error")
-        sim.set_parameter(collision_model="fraggle", bounce_mass_ratio=1e-3, nfrag_reference_mass=1e-12, nfrag_max=50)
+        sim.set_parameter(collision_model="fraggle", bounce_mass_ratio=1e-3, fragment_reference_mass=1e-12, fragment_max=50)
     assert sim.param["BOUNCE_MASS_RATIO"] == 1e-3
     assert sim.param["NFRAG_REF_GMASS"] == pytest.approx(1e-12 * sim.GU)
     assert sim.param["NFRAG_MAX"] == 50
-    for bad in [{"bounce_mass_ratio": 1.5}, {"nfrag_max": 0}, {"nfrag_reference_mass": -1.0}]:
+    for bad in [{"bounce_mass_ratio": 1.5}, {"fragment_max": 0}, {"fragment_reference_mass": -1.0}]:
         with pytest.raises(ValueError):
             sim.set_parameter(**bad)
     with pytest.raises(ValueError):
-        sim.set_parameter(nfrag_reference_mass=1.0, nfrag_reference_gmass=1.0)
+        sim.set_parameter(fragment_reference_mass=1.0, fragment_reference_gmass=1.0)

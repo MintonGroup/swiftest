@@ -215,6 +215,8 @@ module swiftest
          !! Offset into facet_state, or -1 for instantaneous reradiation
       type(body_shape_mesh) :: mesh
          !! The mesh, set up for queries
+      type(body_shape_exchange) :: exchange
+         !! Areas, recoils and view factors of the mesh's facets, set up when the light first falls on them
       integer(I4B) :: igeom = 0
          !! What stands in for the body in this run: COLLISION_GEOMETRY_ELLIPSOID or COLLISION_GEOMETRY_SHAPE, or 0 for its
          !! sphere
@@ -1848,6 +1850,13 @@ module swiftest
          character(len=*),           intent(inout) :: iomsg
             !! Message to pass if iostat /= 0
       end subroutine swiftest_io_param_reader
+
+      module subroutine swiftest_io_log_param(param, paths, values)
+         implicit none
+         class(swiftest_parameters), intent(in) :: param     !! Current run configuration parameters
+         character(len=*),           intent(in) :: paths(:)  !! The path of each setting of the file
+         character(len=*),           intent(in) :: values(:) !! Its value as YAML
+      end subroutine swiftest_io_log_param
 
       module subroutine swiftest_io_param_writer(self, unit, iotype, v_list, iostat, iomsg)
          implicit none

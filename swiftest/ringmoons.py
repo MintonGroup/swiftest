@@ -42,6 +42,7 @@ class RingmoonsExtension(Extension):
         if self.sim.param.get("CHK_PLPL", True) is False:
             raise ValueError("The Ringmoons extension requires plpl_encounter_check=True")
         self.sim.param[self.switch_param] = True
+        self.sim.param.setdefault("YARKOVSKY_SCHACH", False)
         # Ringmoons brings rules with it (tides, rotation, and so on)
         self.sim._apply_parameter_rules()
         if not hasattr(self.sim, "_ring"):
@@ -64,6 +65,7 @@ class RingmoonsExtension(Extension):
         r_outer: Any = None,
         particle_radius: Any = None,
         particle_density: Any = None,
+        yarkovsky_schach: bool | None = None,
         albedo: float | None = None,
         emissivity: float | None = None,
         rot_k: float | None = None,
@@ -81,9 +83,9 @@ class RingmoonsExtension(Extension):
         Parameters
         ----------
         conversions : bool, optional
-            Turn seeds that grow past ``minimum_fragment_gmass`` into massive bodies, and bodies that are too small or
+            Turn seeds that grow past ``fragment_min_gmass`` into massive bodies, and bodies that are too small or
             inside the rigid Roche limit into seeds (RINGMOONS_CONVERSIONS). Left unset, conversions are on whenever
-            ``minimum_fragment_gmass`` is positive.
+            ``fragment_min_gmass`` is positive.
         nbins : int, optional
             Number of radial bins, evenly spaced in ``sqrt(r)`` (RINGMOONS_NBINS).
         r_inner, r_outer : float or Quantity, optional
@@ -94,6 +96,9 @@ class RingmoonsExtension(Extension):
             Radius of the ring particles (DU).
         particle_density : float or Quantity, optional
             Bulk density of the ring particles (MU / DU**3).
+        yarkovsky_schach : bool, optional
+            Apply the Yarkovsky-Schach (eclipse) torque to the ring (default False). It needs the four thermal properties
+            below and a light source other than the central body.
         albedo, emissivity, rot_k : float, optional
             Bond albedo, emissivity and rotational constant K of the ring particles, for the Yarkovsky-Schach torque.
         gamma : float or Quantity, optional
@@ -116,6 +121,7 @@ class RingmoonsExtension(Extension):
             "r_outer": r_outer,
             "particle_radius": particle_radius,
             "particle_density": particle_density,
+            "yarkovsky_schach": yarkovsky_schach,
             "albedo": albedo,
             "emissivity": emissivity,
             "rot_k": rot_k,
@@ -132,6 +138,8 @@ class RingmoonsExtension(Extension):
             if known[name].type == "float" and (value < 0.0 or (value == 0.0 and name in GRID_SETTINGS)):
                 raise ValueError(f"{name} must be positive")
         self.sim.param.update(out)
+        if yarkovsky_schach:
+            self.sim._apply_parameter_rules()  # the torque needs rotation
         changed = self._ring_mismatches() if any(k in given for k in GRID_SETTINGS) else []
         if changed:
             warnings.warn(

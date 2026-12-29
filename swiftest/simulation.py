@@ -70,6 +70,7 @@ _UNIT_FACTOR_KEYS = ("MU2KG", "DU2M", "TU2S")
 _KEEP = object()  # marks a unit name that set_unit_system leaves unchanged
 _COLLISION_MODELS = ("MERGE", "BOUNCE", "FRAGGLE")
 _COLLISION_GEOMETRIES = ("SPHERE", "ELLIPSOID", "SHAPE")
+_FACET_SELF_INTERACTIONS = ("NONE", "SHADOW", "RECAPTURE", "HEATING")
 
 
 def _parse_ephemeris_date(value: Any) -> str:
@@ -131,6 +132,22 @@ def _setter_argument_names(function: Callable[..., Any]) -> frozenset[str]:
 def _setter_arguments(setter: Callable[..., Any]) -> frozenset[str]:
     """The named arguments of one of Simulation's grouped setters (a bound method)."""
     return _setter_argument_names(getattr(setter, "__func__", setter))
+
+
+# Arguments of Simulation and set_parameter that have a new name, which an old name is refused with
+_RENAMED_ARGUMENTS = {
+    "facet_radiation": "mesh_radiation",
+    "facet_self_interaction": "mesh_self_interaction",
+    "facet_view_rays": "mesh_view_rays",
+    "facet_mutual_heating": "mesh_mutual_heating",
+    "minimum_fragment_gmass": "fragment_min_gmass",
+    "minimum_fragment_mass": "fragment_min_mass",
+    "nfrag_reduction": "fragment_reduction",
+    "nfrag_max": "fragment_max",
+    "nfrag_reference_gmass": "fragment_reference_gmass",
+    "nfrag_reference_mass": "fragment_reference_mass",
+    "yarkovsky_schach": "a setting of the Ringmoons extension, sim.ringmoons.set_parameter(yarkovsky_schach=...)",
+}
 
 
 def _reject_unknown_kwargs(function: str, kwargs: Mapping[str, Any], valid: Sequence[str]) -> None:
@@ -984,7 +1001,7 @@ class Simulation:
                 min_gmfrag = self.param.get("GMTINY", 0.0)
             if min_gmfrag <= 0.0:
                 raise ValueError(
-                    "Ringmoons conversions need a positive minimum_fragment_gmass (MIN_GMFRAG, or GMTINY with "
+                    "Ringmoons conversions need a positive fragment_min_gmass (MIN_GMFRAG, or GMTINY with "
                     "Fraggle) so that seeds can become SyMBA bodies. Set one, or sim.ringmoons.set_parameter(conversions=False)."
                 )
 
@@ -995,6 +1012,7 @@ class Simulation:
                 "gives it its luminosity), or give a body a luminosity with add_body or modify_body."
             )
 
+        self._check_radiation_has_effect()
         if self._uses_facet_radiation(self.param) and not self.restart:
             frame = self._first_frame()
             targets = [i for i, shape in self.shapes.items() if shape.mesh is not None]
@@ -1015,7 +1033,7 @@ class Simulation:
             with path.open(encoding="ascii") as stream:
                 if stream.readline().split()[:1] != [self.param["TIDE_MODEL"]]:
                     raise ValueError("TIDE_MODEL changed. Set the tidal pairs again using the new model.")
-        if self.param.get("BYORP_FILE"):
+        if _params.radiation_effect(self.param, "BYORP_FILE"):
             if not self._has_light_source(include_central=False):
                 raise ValueError("Tabulated BYORP needs a light source other than the primary")
             path = self.simdir / self.param["BYORP_FILE"]
@@ -1029,7 +1047,7 @@ class Simulation:
                         for _ in range(int(n)):
                             next(stream)
 
-        if self.param.get("YORP", False):
+        if _params.radiation_effect(self.param, "YORP"):
             if not self.param["CHK_CLOSE"]:
                 raise ValueError("YORP requires close_encounter_check to retain body radii")
             if not self.param["YORP_FILE"]:
@@ -1106,6 +1124,20 @@ class Simulation:
 
         return
 
+    def _check_radiation_has_effect(self) -> None:
+        """Raise ValueError if radiation=True was asked for and none of its effects applies to the simulation."""
+        if (
+            self.param.get("RADIATION_ENABLED")
+            and not any(self.param.get(key) for key in ("RADIATION", "YARKOVSKY", "YORP", "BYORP", "BYORP_FILE"))
+            and not self._uses_facet_radiation(self.param)
+        ):
+            raise ValueError(
+                "radiation=True has no effect to switch on: ask for poynting_robertson=True (radiation pressure and "
+                "Poynting-Robertson drag, which radiation=True used to mean), yarkovsky=True or yorp=True, or give a lit body a "
+                "mesh and an attitude (with mesh_radiation=True if it was switched off). Leave radiation "
+                "unset to have it follow the switches of its effects."
+            )
+
     def _refuse_unit_physics_when_scale_free(self) -> None:
         """Raise ValueError if a scale-free simulation turns on physics that needs physical units."""
         needs_units = [
@@ -1113,11 +1145,11 @@ class Simulation:
             for label, on in (
                 ("general_relativity", self.param.get("GR", False)),
                 ("tides", self.param.get("TIDES", False)),
-                ("yarkovsky", self.param.get("YARKOVSKY", False)),
-                ("yorp", self.param.get("YORP", False)),
-                ("tabulated BYORP", self.param.get("BYORP_FILE")),
-                ("facet radiation", self._uses_facet_radiation(self.param)),
-                ("radiation", self.param.get("RADIATION", False)),
+                ("yarkovsky", _params.radiation_effect(self.param, "YARKOVSKY")),
+                ("yorp", _params.radiation_effect(self.param, "YORP")),
+                ("tabulated BYORP", _params.radiation_effect(self.param, "BYORP_FILE")),
+                ("mesh_radiation", self._uses_facet_radiation(self.param)),
+                ("poynting_robertson", _params.radiation_effect(self.param, "RADIATION")),
                 ("collision_model='fraggle'", str(self.param.get("COLLISION_MODEL", "")).upper() == "FRAGGLE"),
                 (f"integrator={self.integrator!r}", self._uses_ringmoons),
             )
@@ -2087,20 +2119,20 @@ class Simulation:
             Beyond this many times that radius the field is the body's spherical harmonics; the two are blended
             in between, conserving energy. Must be above ``shape_gravity_inner``. Parameter input file equivalent is
             `SHAPE_GRAVITY_OUTER`
-        minimum_fragment_gmass : float, optional
+        fragment_min_gmass : float, optional
             If fragmentation is turned on, this sets the mimimum G*mass of a collisional fragment that can be generated if a
             fragmentation model is enabled. Ignored otherwise.
-            Only set one of minimum_fragment_gmass or minimum_fragment_mass
+            Only set one of fragment_min_gmass or fragment_min_mass
             Parameter input file equivalent is None
-        minimum_fragment_mass : float, optional
+        fragment_min_mass : float, optional
             If fragmentation is turned on, this sets the mimimum mass of a collisional fragment that can be generated. if a
             fragmentation model is enabled. Ignored otherwise. If not set, Fraggle uses GMTINY.
-            Only set one of minimum_fragment_gmass or minimum_fragment_mass
+            Only set one of fragment_min_gmass or fragment_min_mass
             Parameter input file equivalent is `MIN_GMFRAG`
-        nfrag_reduction : float, optional
+        fragment_reduction : float, optional
             If fragmentation is turned on, this is a reduction factor used to limit the number of fragments generated in a collision.
-            For instance, if the SFD of the collision would generated 300 fragments above the `minimum_fragment_mass`, then a value
-            of `nfrag_reduction = 30.0` would reduce it to 10.
+            For instance, if the SFD of the collision would generated 300 fragments above the `fragment_min_mass`, then a value
+            of `fragment_reduction = 30.0` would reduce it to 10.
             Currently only used by the Fraggle collision model.
         coefficient_of_restitution : float, optional
             Ratio of the speed at which two bodies separate to the speed at which they approach, along the line joining
@@ -2114,20 +2146,20 @@ class Simulation:
             bounce removes the energy the disruption would have lost, as far as a bounce can. This keeps cratering-scale
             impacts, such as small bodies striking a planet, from adding fragments to the run. Must be between 0 and 1. The
             default of 0 turns it off. Parameter input file equivalent is `BOUNCE_MASS_RATIO`
-        nfrag_reference_mass : float, optional
+        fragment_reference_mass : float, optional
             If Fraggle is the collision model and this is set, the number of fragments a collision makes grows as the cube
             root of the mass of its debris (the mass outside the largest remnant, and outside the runner of a hit and run):
-            ``nfrag = nfrag_max * (debris mass / nfrag_reference_mass)**(1/3)``, from 5 up to ``nfrag_max``. Debris of
-            this mass or more makes ``nfrag_max`` fragments. Large collisions then make many more fragments than small
-            ones, which keeps the number of bodies in a long run under control. ``nfrag_reduction`` is not used, and no
+            ``nfrag = fragment_max * (debris mass / fragment_reference_mass)**(1/3)``, from 5 up to ``fragment_max``. Debris of
+            this mass or more makes ``fragment_max`` fragments. Large collisions then make many more fragments than small
+            ones, which keeps the number of bodies in a long run under control. ``fragment_reduction`` is not used, and no
             fragment is lighter than the minimum fragment mass. The default of 0 keeps the logarithmic rule set by
-            ``nfrag_reduction``. Only set one of nfrag_reference_mass or nfrag_reference_gmass. Parameter input file
+            ``fragment_reduction``. Only set one of fragment_reference_mass or fragment_reference_gmass. Parameter input file
             equivalent is `NFRAG_REF_GMASS`
-        nfrag_reference_gmass : float, optional
-            G*mass version of ``nfrag_reference_mass``.
-        nfrag_max : int, optional
-            The number of fragments made by a collision whose debris has the mass ``nfrag_reference_mass``, and the most
-            any collision makes. Used only when ``nfrag_reference_mass`` is set. Default 100. Parameter input file
+        fragment_reference_gmass : float, optional
+            G*mass version of ``fragment_reference_mass``.
+        fragment_max : int, optional
+            The number of fragments made by a collision whose debris has the mass ``fragment_reference_mass``, and the most
+            any collision makes. Used only when ``fragment_reference_mass`` is set. Default 100. Parameter input file
             equivalent is `NFRAG_MAX`
         rotation : bool, default True
             Track body rotation and apply orbit-averaged gravitational spin precession to spinning,
@@ -2213,6 +2245,9 @@ class Simulation:
         builtin_args = list(self._builtin_param_to_argument.values()) + [a.argument for a in _params.schema().arguments]
         valid_args = builtin_args
 
+        moved = [f"{name} is now {_RENAMED_ARGUMENTS[name]}" for name in kwargs if name in _RENAMED_ARGUMENTS]
+        if moved:
+            raise TypeError(f"Renamed argument(s): {'; '.join(moved)}")
         unrecognized = {k: v for k, v in kwargs.items() if k not in valid_args}
         if unrecognized:
             # Deprecated: unknown arguments will raise TypeError, as in an ordinary call
@@ -2331,9 +2366,9 @@ class Simulation:
         if not self._resolves_collisions:
             param["COLLISION_MODEL"] = "MERGE"
         needs_rotation = (
-            param.get("YORP", False)
-            or param.get("YARKOVSKY", False)
-            or param.get("YARKOVSKY_SCHACH", False)
+            _params.radiation_effect(param, "YORP")
+            or _params.radiation_effect(param, "YARKOVSKY")
+            or (self._uses_ringmoons and param.get("YARKOVSKY_SCHACH", False))
             or param.get("COLLISION_MODEL") == "FRAGGLE"
             or self._symba_plpl_active
             or (self.integrator == "ias15" and param.get("CHK_CLOSE", False))
@@ -2826,23 +2861,26 @@ class Simulation:
         collision_geometry: Literal["SPHERE", "ELLIPSOID", "SHAPE"] | None = None,
         shape_gravity_inner: float | None = None,
         shape_gravity_outer: float | None = None,
-        minimum_fragment_gmass: float | None = None,
-        minimum_fragment_mass: float | None = None,
-        nfrag_reduction: float | None = None,
+        fragment_min_gmass: float | None = None,
+        fragment_min_mass: float | None = None,
+        fragment_reduction: float | None = None,
         coefficient_of_restitution: float | None = None,
         bounce_mass_ratio: float | None = None,
-        nfrag_reference_mass: float | None = None,
-        nfrag_reference_gmass: float | None = None,
-        nfrag_max: int | None = None,
+        fragment_reference_mass: float | None = None,
+        fragment_reference_gmass: float | None = None,
+        fragment_max: int | None = None,
         rotation: bool | None = None,
         compute_conservation_values: bool | None = None,
         extra_force: bool | None = None,
         big_discard: bool | None = None,
         rhill_present: bool | None = None,
         yarkovsky: bool | None = None,
-        yarkovsky_schach: bool | None = None,
-        facet_radiation: bool | None = None,
+        mesh_radiation: bool | None = None,
+        mesh_self_interaction: Literal["NONE", "SHADOW", "RECAPTURE", "HEATING"] | None = None,
+        mesh_view_rays: int | None = None,
+        mesh_mutual_heating: bool | None = None,
         radiation: bool | None = None,
+        poynting_robertson: bool | None = None,
         radiation_shadow_min_radius: float | None = None,
         tp_damping_tau_e: float | None = None,
         tp_damping_tau_i: float | None = None,
@@ -2902,20 +2940,20 @@ class Simulation:
             Beyond this many times that radius the field is the body's spherical harmonics; the two are blended
             in between, conserving energy. Must be above ``shape_gravity_inner``. Parameter input file equivalent is
             `SHAPE_GRAVITY_OUTER`
-        minimum_fragment_gmass : float, optional
+        fragment_min_gmass : float, optional
             If fragmentation is turned on, this sets the mimimum G*mass of a collisional fragment that can be generated if a
             fragmentation model is enabled. Ignored otherwise.
-            Only set one of minimum_fragment_gmass or minimum_fragment_mass
+            Only set one of fragment_min_gmass or fragment_min_mass
             Parameter input file equivalent is None
-        minimum_fragment_mass : float, optional
+        fragment_min_mass : float, optional
             If fragmentation is turned on, this sets the mimimum mass of a collisional fragment that can be generated. if a
             fragmentation model is enabled. Ignored otherwise. If not set, Fraggle uses GMTINY.
-            Only set one of minimum_fragment_gmass or minimum_fragment_mass
+            Only set one of fragment_min_gmass or fragment_min_mass
             Parameter input file equivalent is `MIN_GMFRAG`
-        nfrag_reduction : float, optional
+        fragment_reduction : float, optional
             If fragmentation is turned on, this is a reduction factor used to limit the number of fragments generated in a collision.
-            For instance, if the SFD of the collision would generated 300 fragments above the `minimum_fragment_mass`, then a value
-            of `nfrag_reduction = 30.0` would reduce it to 10.
+            For instance, if the SFD of the collision would generated 300 fragments above the `fragment_min_mass`, then a value
+            of `fragment_reduction = 30.0` would reduce it to 10.
             Currently only used by the Fraggle collision model.
         coefficient_of_restitution : float, optional
             Ratio of the speed at which two bodies separate to the speed at which they approach, along the line joining
@@ -2929,20 +2967,20 @@ class Simulation:
             bounce removes the energy the disruption would have lost, as far as a bounce can. This keeps cratering-scale
             impacts, such as small bodies striking a planet, from adding fragments to the run. Must be between 0 and 1. The
             default of 0 turns it off. Parameter input file equivalent is `BOUNCE_MASS_RATIO`
-        nfrag_reference_mass : float, optional
+        fragment_reference_mass : float, optional
             If Fraggle is the collision model and this is set, the number of fragments a collision makes grows as the cube
             root of the mass of its debris (the mass outside the largest remnant, and outside the runner of a hit and run):
-            ``nfrag = nfrag_max * (debris mass / nfrag_reference_mass)**(1/3)``, from 5 up to ``nfrag_max``. Debris of
-            this mass or more makes ``nfrag_max`` fragments. Large collisions then make many more fragments than small
-            ones, which keeps the number of bodies in a long run under control. ``nfrag_reduction`` is not used, and no
+            ``nfrag = fragment_max * (debris mass / fragment_reference_mass)**(1/3)``, from 5 up to ``fragment_max``. Debris of
+            this mass or more makes ``fragment_max`` fragments. Large collisions then make many more fragments than small
+            ones, which keeps the number of bodies in a long run under control. ``fragment_reduction`` is not used, and no
             fragment is lighter than the minimum fragment mass. The default of 0 keeps the logarithmic rule set by
-            ``nfrag_reduction``. Only set one of nfrag_reference_mass or nfrag_reference_gmass. Parameter input file
+            ``fragment_reduction``. Only set one of fragment_reference_mass or fragment_reference_gmass. Parameter input file
             equivalent is `NFRAG_REF_GMASS`
-        nfrag_reference_gmass : float, optional
-            G*mass version of ``nfrag_reference_mass``.
-        nfrag_max : int, optional
-            The number of fragments made by a collision whose debris has the mass ``nfrag_reference_mass``, and the most
-            any collision makes. Used only when ``nfrag_reference_mass`` is set. Default 100. Parameter input file
+        fragment_reference_gmass : float, optional
+            G*mass version of ``fragment_reference_mass``.
+        fragment_max : int, optional
+            The number of fragments made by a collision whose debris has the mass ``fragment_reference_mass``, and the most
+            any collision makes. Used only when ``fragment_reference_mass`` is set. Default 100. Parameter input file
             equivalent is `NFRAG_MAX`
         rotation : bool, optional
             Track body rotation and apply orbit-averaged gravitational spin precession to spinning,
@@ -3000,12 +3038,24 @@ class Simulation:
             2). The layers start a fraction of the diurnal skin depth thick at the surface and thicken toward the
             centre; 32 resolve the phase of the seasonal temperature wave to about 0.3%, 64 to about 0.1%. The cost of
             the Yarkovsky force grows in proportion. A restart must keep the number its run started with.
-        yarkovsky_schach : bool, optional
-            Turns on Yarkovsky-Schach model
-        facet_radiation : bool, optional
+        mesh_radiation : bool, optional
             Automatically resolve illumination and recoil on rotating triangle meshes with a light source (default True).
             Explicit YORP or BYORP prescriptions select the averaged models instead.
+        mesh_self_interaction : {"NONE", "SHADOW", "RECAPTURE", "HEATING"}, optional
+            What the facets of one mesh do to each other's light, each choice adding to the one before: nothing, block
+            the sunlight, take back the momentum of the scattered and thermal light that they catch, or also absorb,
+            scatter and re-emit it (the default). The first three are for comparison: they leave out energy or momentum
+            that a concave body does exchange.
+        mesh_view_rays : int, optional
+            Rays traced from each facet, once at the start of a run, to find which other facets it sees (default 256).
+        mesh_mutual_heating : bool, optional
+            Also light each mesh with what every other mesh scatters and radiates toward it, taken as a distant source
+            (default False).
         radiation : bool, optional
+            The master switch of the effects of radiation: `poynting_robertson`, `yarkovsky`, `yorp`, tabulated BYORP and
+            `mesh_radiation`. False turns all of them off, whatever their own switches say. Unset, radiation is on if any
+            of them is. True does not switch on an effect: a run in which none applies raises ``ValueError``.
+        poynting_robertson : bool, optional
             Apply radiation pressure and Poynting-Robertson drag from every body with a luminosity, dimmed by the shadows
             of the bodies in the way. It acts on the massive bodies and on test particles that have a radius and density.
             At least one body must have a luminosity.
@@ -3142,22 +3192,22 @@ class Simulation:
                     self.param["SHAPE_GRAVITY_OUTER"] = outer
                     update_list.append("shape_gravity_outer")
 
-            if minimum_fragment_gmass is not None and minimum_fragment_mass is not None:
-                raise ValueError("Give either minimum_fragment_mass or minimum_fragment_gmass, not both")
-            if minimum_fragment_mass is not None:
-                minimum_fragment_gmass = float(minimum_fragment_mass) * self.GU
-            if minimum_fragment_gmass is not None:
-                minimum_fragment_gmass = float(minimum_fragment_gmass)
-                if not np.isfinite(minimum_fragment_gmass):
+            if fragment_min_gmass is not None and fragment_min_mass is not None:
+                raise ValueError("Give either fragment_min_mass or fragment_min_gmass, not both")
+            if fragment_min_mass is not None:
+                fragment_min_gmass = float(fragment_min_mass) * self.GU
+            if fragment_min_gmass is not None:
+                fragment_min_gmass = float(fragment_min_gmass)
+                if not np.isfinite(fragment_min_gmass):
                     raise ValueError("The minimum fragment mass must be finite")
-                if minimum_fragment_gmass < 0.0:
-                    minimum_fragment_gmass = -1.0  # Fraggle uses GMTINY
-                self.param["MIN_GMFRAG"] = minimum_fragment_gmass
-                update_list.append("minimum_fragment_gmass")
+                if fragment_min_gmass < 0.0:
+                    fragment_min_gmass = -1.0  # Fraggle uses GMTINY
+                self.param["MIN_GMFRAG"] = fragment_min_gmass
+                update_list.append("fragment_min_gmass")
 
-            if nfrag_reduction is not None:
-                self.param["NFRAG_REDUCTION"] = nfrag_reduction
-                update_list.append("nfrag_reduction")
+            if fragment_reduction is not None:
+                self.param["NFRAG_REDUCTION"] = fragment_reduction
+                update_list.append("fragment_reduction")
 
             if coefficient_of_restitution is not None:
                 coefficient_of_restitution = float(coefficient_of_restitution)
@@ -3173,22 +3223,22 @@ class Simulation:
                 self.param["BOUNCE_MASS_RATIO"] = bounce_mass_ratio
                 update_list.append("bounce_mass_ratio")
 
-            if nfrag_reference_mass is not None and nfrag_reference_gmass is not None:
-                raise ValueError("Only set one of nfrag_reference_mass or nfrag_reference_gmass")
-            if nfrag_reference_mass is not None:
-                nfrag_reference_gmass = float(nfrag_reference_mass) * self.GU
-            if nfrag_reference_gmass is not None:
-                nfrag_reference_gmass = float(nfrag_reference_gmass)
-                if nfrag_reference_gmass < 0.0:
-                    raise ValueError("nfrag_reference_mass must not be negative")
-                self.param["NFRAG_REF_GMASS"] = nfrag_reference_gmass
-                update_list.append("nfrag_reference_gmass")
+            if fragment_reference_mass is not None and fragment_reference_gmass is not None:
+                raise ValueError("Only set one of fragment_reference_mass or fragment_reference_gmass")
+            if fragment_reference_mass is not None:
+                fragment_reference_gmass = float(fragment_reference_mass) * self.GU
+            if fragment_reference_gmass is not None:
+                fragment_reference_gmass = float(fragment_reference_gmass)
+                if fragment_reference_gmass < 0.0:
+                    raise ValueError("fragment_reference_mass must not be negative")
+                self.param["NFRAG_REF_GMASS"] = fragment_reference_gmass
+                update_list.append("fragment_reference_gmass")
 
-            if nfrag_max is not None:
-                if int(nfrag_max) != nfrag_max or nfrag_max < 1:
-                    raise ValueError("nfrag_max must be a positive integer")
-                self.param["NFRAG_MAX"] = int(nfrag_max)
-                update_list.append("nfrag_max")
+            if fragment_max is not None:
+                if int(fragment_max) != fragment_max or fragment_max < 1:
+                    raise ValueError("fragment_max must be a positive integer")
+                self.param["NFRAG_MAX"] = int(fragment_max)
+                update_list.append("fragment_max")
 
             if yorp_file is not None:
                 path = os.fsdecode(yorp_file)
@@ -3228,17 +3278,35 @@ class Simulation:
                 self.param["YARKOVSKY"] = yarkovsky
                 update_list.append("yarkovsky")
 
-            if yarkovsky_schach is not None:
-                self.param["YARKOVSKY_SCHACH"] = yarkovsky_schach
-                update_list.append("yarkovsky_schach")
+            if mesh_radiation is not None:
+                self.param["FACET_RADIATION"] = bool(mesh_radiation)
+                update_list.append("mesh_radiation")
 
-            if facet_radiation is not None:
-                self.param["FACET_RADIATION"] = bool(facet_radiation)
-                update_list.append("facet_radiation")
+            if mesh_self_interaction is not None:
+                self.param["FACET_SELF_INTERACTION"] = self._choice(
+                    "mesh_self_interaction", mesh_self_interaction, _FACET_SELF_INTERACTIONS
+                )
+                update_list.append("mesh_self_interaction")
+
+            if mesh_view_rays is not None:
+                if int(mesh_view_rays) != mesh_view_rays or mesh_view_rays < 1:
+                    raise ValueError("mesh_view_rays must be a whole number of at least 1")
+                self.param["FACET_VIEW_RAYS"] = int(mesh_view_rays)
+                update_list.append("mesh_view_rays")
+
+            if mesh_mutual_heating is not None:
+                self.param["FACET_MUTUAL_HEATING"] = bool(mesh_mutual_heating)
+                update_list.append("mesh_mutual_heating")
 
             if radiation is not None:
-                self.param["RADIATION"] = bool(radiation)
+                self.param["RADIATION_ENABLED"] = bool(radiation)
                 update_list.append("radiation")
+            elif self.param.get("RADIATION_ENABLED") is False and any((poynting_robertson, yarkovsky, yorp, mesh_radiation)):
+                _warn.warn("radiation=False keeps every effect of radiation off: set radiation=True to use this one")
+
+            if poynting_robertson is not None:
+                self.param["RADIATION"] = bool(poynting_robertson)
+                update_list.append("poynting_robertson")
 
             if radiation_shadow_min_radius is not None:
                 rmin_shadow = float(radiation_shadow_min_radius)
@@ -3366,12 +3434,12 @@ class Simulation:
             "shape_gravity_inner",
             "shape_gravity_outer",
             "encounter_save",
-            "minimum_fragment_gmass",
-            "nfrag_reduction",
+            "fragment_min_gmass",
+            "fragment_reduction",
             "coefficient_of_restitution",
             "bounce_mass_ratio",
-            "nfrag_reference_gmass",
-            "nfrag_max",
+            "fragment_reference_gmass",
+            "fragment_max",
             "rotation",
             "general_relativity",
             "compute_conservation_values",
@@ -3390,9 +3458,12 @@ class Simulation:
             "yarkovsky_model",
             "yarkovsky_rho_cp",
             "yarkovsky_nlayer",
-            "yarkovsky_schach",
-            "facet_radiation",
+            "mesh_radiation",
+            "mesh_self_interaction",
+            "mesh_view_rays",
+            "mesh_mutual_heating",
             "radiation",
+            "poynting_robertson",
             "radiation_shadow_min_radius",
             "tp_damping_tau_e",
             "tp_damping_tau_i",
@@ -3410,10 +3481,10 @@ class Simulation:
             for arg in valid_arg:
                 key = valid_var[arg]
                 if key in feature_dict:
-                    if arg == "minimum_fragment_gmass":
+                    if arg == "fragment_min_gmass":
                         print(f"{arg:<{self._getter_column_width}} {feature_dict[key]} {self.DU_name}^3 / {self.TU_name}^2 ")
                         print(
-                            f"{'minimum_fragment_mass':<{self._getter_column_width}} {feature_dict[key] / self.GU} {self.MU_name}"
+                            f"{'fragment_min_mass':<{self._getter_column_width}} {feature_dict[key] / self.GU} {self.MU_name}"
                         )
                     else:
                         print(f"{arg:<{self._getter_column_width}} {feature_dict[key]}")
@@ -5485,7 +5556,7 @@ class Simulation:
         # central body, which it does not act on
         is_central = nbodies == 1 and ("name" not in self.init_cond or self.init_cond.sizes.get("name", 0) == 0)
         if (
-            self.param["YARKOVSKY"]
+            _params.radiation_effect(self.param, "YARKOVSKY")
             and not (Gmass is None and radius is None)
             and not is_central
             and not (body_shape is not None and body_shape.mesh is not None and self.param.get("FACET_RADIATION"))
@@ -6813,7 +6884,7 @@ class Simulation:
             dsnew = dsnew.reindex(coords)
         dsnew, dsmod = _union_relaxation_modes(dsnew, dsmod)
         dsnew.update(dsmod)
-        if self.param["YARKOVSKY"]:
+        if _params.radiation_effect(self.param, "YARKOVSKY"):
             self._check_yarkovsky_properties(dsnew)
         if arguments["mass"] is not None or arguments["Gmass"] is not None:
             dsnew = self._set_particle_type(dsnew)
@@ -7217,7 +7288,7 @@ class Simulation:
     def _uses_facet_radiation(self, param: dict) -> bool:
         """Resolve the automatic choice after the mesh and any outer sources are known."""
         return bool(
-            param.get("FACET_RADIATION", True)
+            _params.radiation_effect(param, "FACET_RADIATION", True)
             and param.get("RIGID_ROTATION")
             and not (param.get("BYORP") or param.get("YORP"))
             and any(shape.mesh is not None for shape in self.shapes.values())
@@ -7268,7 +7339,8 @@ class Simulation:
             param_file = Path(param_file).with_suffix(".in")
         # A copy: writing a file never changes the simulation's parameters or the caller's dictionary
         param = dict(self.param if param is None else param)
-        param["FACET_RADIATION"] = self._uses_facet_radiation(param)
+        if param.get("RADIATION_ENABLED") is not False:  # else the master switch turns the meshes off, and their own is kept
+            param["FACET_RADIATION"] = self._uses_facet_radiation(param)
 
         _log.info(f"Writing parameter inputs to file {str(self.simdir / param_file)}", verbose)
         param["! VERSION"] = f"{codename} input file"
@@ -7903,6 +7975,8 @@ class Simulation:
                 f"{self.param.get('ISTEP_OUT', 1)} step(s): no step size is set yet. Set dt before saving, or give "
                 f"istep_out instead."
             )
+        if param_is_own and codename == "Swiftest" and not getattr(self, "_autosave_enabled", False):
+            self._check_radiation_has_effect()  # run() checks it for a simulation that is saved after every change
         # A nested run needs its external perturber simulation written, with this system in it as the host, and
         # EXT_PERT_HOST_ID and EXT_PERT_NSUB set, so that the saved files run as they are (from the command line, or on
         # several Coarray images)
@@ -7912,7 +7986,8 @@ class Simulation:
             self._write_external_perturbers(verbose=verbose)
         # A copy, so that saving never changes the caller's dictionary
         param = dict(self.param if param is None else param)
-        param["FACET_RADIATION"] = self._uses_facet_radiation(param)
+        if param.get("RADIATION_ENABLED") is not False:  # else the master switch turns the meshes off, and their own is kept
+            param["FACET_RADIATION"] = self._uses_facet_radiation(param)
 
         if not self.simdir.exists():
             self.simdir.mkdir(parents=True, exist_ok=True)

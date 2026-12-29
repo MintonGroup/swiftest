@@ -2,18 +2,19 @@
 #
 # The one table of the run parameters: the parameter file key, the Python argument that sets it, its type, default,
 # allowed values, units, section and description. The Python frontend builds its parameter maps, defaults, type lists
-# and documentation from this file, and a test checks it against the keys the Fortran reader knows. The planned YAML
-# parameter file groups the keys by `section`.
+# and documentation from this file, and tests check it against the keys and the paths the Fortran reader knows
+# (src/swiftest/swiftest_io.f90 and src/misc/param_yaml_module.f90).
 #
 # Fields of each entry under `parameters`:
-#   key          the parameter file key
+#   key          the name of the parameter in Swiftest and in the classic param.in
 #   argument     the argument of Simulation() and set_parameter() that sets it; null if Python sets it itself
 #   type         int, float, quad (a unit factor, kept in quadruple precision by Fortran), bool, str, choice,
 #                int_list or float_pair
 #   default      the value a new Simulation starts with; null if it has none or it depends on other settings
 #   choices      for type choice: the allowed values, upper case
 #   units        for a dimensional value: its units in terms of MU, DU and TU, as in swiftest.units.PARAM_UNITS
-#   section      the group the key belongs to
+#   path         where the key goes in param.yaml: its section, any groups nested in it, and its name there, separated
+#                by dots (a name alone is a setting at the top of the file). A switch that has settings of its own is the `enabled` of its group.
 #   integrators  the integrators that use it, if not all
 #   internal     true if Python sets it while setting up a run; users do not set it
 #   run_state    true for the bookkeeping older solvers wrote back at each dump; the output store now keeps it
@@ -32,17 +33,24 @@ sections:
   output: The output files
   units: The unit system
   checks: Close encounters and the distances at which bodies are discarded
-  collisions: Collision models and fragmentation
-  physics: Forces and effects beyond point-mass gravity
+  physics: Gravity, collisions, tides, radiation and other effects
   algorithms: Algorithm choices that do not change the results
   random: The random number generator
   external_perturbers: An external perturber simulation, set by add_external_perturbers
-  ringmoons: The Ringmoons ring, set by add_ring
+  extensions: The add-ons that are switched on, each with its settings
   swifter: Settings used only by Swifter and Swift
   run_state: Bookkeeping that older solvers wrote back at each dump, now kept in the output
   retired: Keys the solver still reads but ignores
 
 parameters:
+  # top level
+  - key: ENERGY
+    argument: compute_conservation_values
+    type: bool
+    default: true
+    path: track_energy_and_momentum
+    description: Compute and report energy, angular momentum and mass conservation
+
   # time
   - key: T0
     swifter: true
@@ -50,14 +58,14 @@ parameters:
     type: float
     default: 0.0
     units: TU
-    section: time
+    path: time.t0
     description: The reference time of the simulation
   - key: TSTART
     argument: tstart
     type: float
     default: 0.0
     units: TU
-    section: time
+    path: time.tstart
     description: The time the run starts from; for a new simulation, the same as t0. For a restart, the time of the frame to restart from, and at t0 the last frame
   - key: TSTOP
     swifter: true
@@ -65,7 +73,7 @@ parameters:
     type: float
     default: null
     units: TU
-    section: time
+    path: time.tstop
     description: The time the run stops
   - key: DT
     swifter: true
@@ -73,32 +81,32 @@ parameters:
     type: float
     default: null
     units: TU
-    section: time
+    path: time.dt
     description: The step size; run() suggests one if it is not set
   - key: ISTEP_OUT
     swifter: true
     argument: istep_out
     type: int
     default: 1
-    section: time
+    path: time.istep_out
     description: The number of steps between outputs
   - key: NSTEP_OUT
     argument: nstep_out
     type: int
     default: null
-    section: time
+    path: time.nstep_out
     description: The total number of outputs, spaced geometrically when given with istep_out or tstep_out
   - key: DUMP_CADENCE
     argument: dump_cadence
     type: int
     default: null
-    section: time
+    path: time.dump_cadence
     description: When outputs are written to disk; 1 as each is taken, n every n outputs, 0 only at the end of the run; unset, on the wall-clock interval DUMP_INTERVAL
   - key: DUMP_INTERVAL
     argument: dump_interval
     type: float
     default: 60.0
-    section: time
+    path: time.dump_interval
     description: With DUMP_CADENCE unset, the wall time in seconds after which buffered outputs are written to disk (sooner if the buffer grows large)
 
   # input
@@ -108,41 +116,49 @@ parameters:
     type: choice
     choices: [ARROW, ARROW_DOUBLE, ARROW_FLOAT, ASCII]
     default: ARROW
-    section: input
+    path: input.in_type
     description: The format of the initial conditions file
   - key: IN_FORM
     argument: init_cond_format
     type: choice
     choices: [XV, EL]
     default: XV
-    section: input
+    path: input.in_form
     description: Initial conditions as position and velocity vectors (XV) or orbital elements (EL)
   - key: NC_IN
     argument: init_cond_file_name
     type: str
     default: init_cond.swiftest
-    section: input
+    path: input.nc_in
     description: The initial conditions file, relative to the simulation directory
   - key: CB_IN
     argument: null
     type: str
     default: null
-    section: input
+    path: input.cb_in
     description: The central body file of ASCII initial conditions (init_cond_file_name["CB"])
   - key: PL_IN
     swifter: true
     argument: null
     type: str
     default: null
-    section: input
+    path: input.pl_in
     description: The massive body file of ASCII initial conditions (init_cond_file_name["PL"])
   - key: TP_IN
     swifter: true
     argument: null
     type: str
     default: null
-    section: input
+    path: input.tp_in
     description: The test particle file of ASCII initial conditions (init_cond_file_name["TP"])
+  - key: RING_FILE
+    argument: null
+    type: str
+    default: null
+    internal: true
+    path: input.ring_file
+    integrators: [symba, ias15]
+    description: The file holding the ring
 
   # output
   - key: OUT_TYPE
@@ -151,7 +167,7 @@ parameters:
     type: choice
     choices: [ARROW, ARROW_DOUBLE, ARROW_FLOAT]
     default: ARROW
-    section: output
+    path: output.out_type
     description: The format of the output files
   - key: OUT_FORM
     swifter: true
@@ -159,14 +175,14 @@ parameters:
     type: choice
     choices: [XV, XVEL, EL]
     default: XV
-    section: output
+    path: output.out_form
     description: Output position and velocity vectors (XV), orbital elements (EL), or both (XVEL)
   - key: BIN_OUT
     swifter: true
     argument: output_file_name
     type: str
     default: data.swiftest
-    section: output
+    path: output.bin_out
     description: The output dataset directory, relative to the simulation directory
   - key: OUT_STAT
     swifter: true
@@ -174,14 +190,21 @@ parameters:
     type: choice
     choices: [NEW, REPLACE, APPEND, UNKNOWN]
     default: REPLACE
-    section: output
+    path: output.out_stat
     description: Whether a run replaces the output (REPLACE, NEW) or adds to it (APPEND); set from restart
   - key: RESTART
     argument: restart
     type: bool
     default: false
-    section: output
+    path: output.restart
     description: Continue a run from its output (the frame at tstart, or the last frame) instead of starting a new one
+  - key: ENCOUNTER_SAVE
+    argument: encounter_save
+    type: choice
+    choices: [NONE, TRAJECTORY, CLOSEST, BOTH]
+    default: NONE
+    path: output.encounter_save
+    description: Which close encounter data to save
 
   # units
   - key: MU2KG
@@ -189,39 +212,39 @@ parameters:
     argument: MU2KG
     type: quad
     default: 1.988409870698051e+30
-    section: units
+    path: units.mu2kg
     description: The mass unit in kilograms
   - key: DU2M
     swifter: true
     argument: DU2M
     type: quad
     default: 149597870700.0
-    section: units
+    path: units.du2m
     description: The distance unit in meters
   - key: TU2S
     swifter: true
     argument: TU2S
     type: quad
     default: 31557600.0
-    section: units
+    path: units.tu2s
     description: The time unit in seconds
   - key: MU_NAME
     argument: MU_name
     type: str
     default: null
-    section: units
+    path: units.mu_name
     description: The display name of the mass unit, a standard one (MSun, kg) or one of the user's own (MMars)
   - key: DU_NAME
     argument: DU_name
     type: str
     default: null
-    section: units
+    path: units.du_name
     description: The display name of the distance unit
   - key: TU_NAME
     argument: TU_name
     type: str
     default: null
-    section: units
+    path: units.tu_name
     description: The display name of the time unit
 
   # checks
@@ -230,13 +253,13 @@ parameters:
     argument: close_encounter_check
     type: bool
     default: true
-    section: checks
+    path: checks.close
     description: Check for close encounters between bodies; massive bodies then need radii
   - key: CHK_PLPL
     argument: plpl_encounter_check
     type: bool
     default: true
-    section: checks
+    path: checks.plpl
     integrators: [symba]
     description: Check for close encounters and collisions between massive bodies in SyMBA; disable for test-particle-only encounter runs (required false with COARRAY)
   - key: CHK_RMIN
@@ -245,7 +268,7 @@ parameters:
     type: float
     default: null
     units: DU
-    section: checks
+    path: checks.rmin
     description: Bodies closer than this to the central body are discarded; the default is its radius
   - key: CHK_RMAX
     swifter: true
@@ -253,7 +276,7 @@ parameters:
     type: float
     default: -1.0
     units: DU
-    section: checks
+    path: checks.rmax
     description: Bodies farther than this from the central body are discarded; a negative value turns the check off
   - key: CHK_EJECT
     swifter: true
@@ -261,7 +284,7 @@ parameters:
     type: float
     default: -1.0
     units: DU
-    section: checks
+    path: checks.eject
     description: Unbound bodies farther than this are discarded; a negative value turns the check off
   - key: CHK_QMIN
     swifter: true
@@ -269,7 +292,7 @@ parameters:
     type: float
     default: null
     units: DU
-    section: checks
+    path: checks.qmin
     description: Bodies whose pericenter falls below this are discarded
   - key: CHK_QMIN_COORD
     swifter: true
@@ -277,7 +300,7 @@ parameters:
     type: choice
     choices: [HELIO, BARY]
     default: HELIO
-    section: checks
+    path: checks.qmin_coord
     description: The frame of the pericenter check
   - key: CHK_QMIN_RANGE
     swifter: true
@@ -285,16 +308,63 @@ parameters:
     type: float_pair
     default: [-1.0, -1.0]
     units: DU
-    section: checks
+    path: checks.qmin_range
     description: The range of semimajor axes over which the pericenter check applies; a negative bound is not set
 
-  # collisions
+  # physics
+  - key: GR
+    argument: general_relativity
+    type: bool
+    default: true
+    path: physics.gr
+    description: Include the post-Newtonian correction of general relativity
+  - key: GMTINY
+    swifter: true
+    argument: gmtiny
+    type: float
+    default: 0.0
+    units: DU**3 / TU**2
+    path: physics.gmtiny
+    integrators: [symba]
+    description: Bodies with G*mass below this interact with larger bodies but not with each other
+  - key: EXTRA_FORCE
+    swifter: true
+    argument: extra_force
+    type: bool
+    default: false
+    path: physics.extra_force
+    description: Apply the user-defined force
+  - key: ROTATION
+    argument: rotation
+    type: bool
+    default: true
+    path: physics.rotation.enabled
+    description: Track body rotation and spin precession
+  - key: RIGID_ROTATION
+    argument: null
+    type: bool
+    default: false
+    path: physics.rotation.rigid
+    internal: true
+    description: Some massive bodies carry an attitude and rotate as free rigid bodies (set when any body is given one)
+  - key: SHAPE_GRAVITY_INNER
+    argument: shape_gravity_inner
+    type: float
+    default: 1.5
+    path: physics.shape_gravity_inner
+    description: Inside this many times the radius of the sphere that holds a massive body's mesh, a body whose shape gives its gravity (shape_gravity) has the exact field of its mesh
+  - key: SHAPE_GRAVITY_OUTER
+    argument: shape_gravity_outer
+    type: float
+    default: 2.0
+    path: physics.shape_gravity_outer
+    description: Beyond this many times the radius of the sphere that holds a massive body's mesh, a body whose shape gives its gravity has the field of its spherical harmonics; the two are blended in between
   - key: COLLISION_MODEL
     argument: collision_model
     type: choice
     choices: [MERGE, BOUNCE, FRAGGLE]
     default: FRAGGLE
-    section: collisions
+    path: physics.collisions.model
     integrators: [symba, ias15]
     description: How collisions between bodies are resolved
   - key: COLLISION_GEOMETRY
@@ -302,251 +372,207 @@ parameters:
     type: choice
     choices: [SPHERE, ELLIPSOID, SHAPE]
     default: SPHERE
-    section: collisions
+    path: physics.collisions.geometry
     description: What stands in for a body in collision detection, its radius, its ellipsoid or its shape model; a body without the one asked for falls back to its ellipsoid, then to its radius
-  - key: SHAPE_GRAVITY_INNER
-    argument: shape_gravity_inner
-    type: float
-    default: 1.5
-    section: collisions
-    description: Inside this many times the radius of the sphere that holds a massive body's mesh, a body whose shape gives its gravity (shape_gravity) has the exact field of its mesh
-  - key: SHAPE_GRAVITY_OUTER
-    argument: shape_gravity_outer
-    type: float
-    default: 2.0
-    section: collisions
-    description: Beyond this many times the radius of the sphere that holds a massive body's mesh, a body whose shape gives its gravity has the field of its spherical harmonics; the two are blended in between
-  - key: GMTINY
-    swifter: true
-    argument: gmtiny
-    type: float
-    default: 0.0
-    units: DU**3 / TU**2
-    section: collisions
-    integrators: [symba]
-    description: Bodies with G*mass below this interact with larger bodies but not with each other
-  - key: MIN_GMFRAG
-    argument: minimum_fragment_gmass
-    type: float
-    default: -1.0
-    units: DU**3 / TU**2
-    section: collisions
-    integrators: [symba, ias15]
-    description: The smallest G*mass of a collisional fragment; a negative value means GMTINY
-  - key: NFRAG_REDUCTION
-    argument: nfrag_reduction
-    type: float
-    default: 30.0
-    section: collisions
-    integrators: [symba, ias15]
-    description: The factor by which Fraggle reduces the number of fragments of a collision
   - key: COEFFICIENT_OF_RESTITUTION
     argument: coefficient_of_restitution
     type: float
     default: 1.0
-    section: collisions
+    path: physics.collisions.coefficient_of_restitution
     integrators: [symba, ias15]
     description: The ratio of separation to approach speed of a bounce, from 0 to 1
   - key: BOUNCE_MASS_RATIO
     argument: bounce_mass_ratio
     type: float
     default: 0.0
-    section: collisions
+    path: physics.collisions.bounce_mass_ratio
     integrators: [symba, ias15]
     description: Fraggle bounces disruptions whose smaller body has less than this fraction of the larger one's mass
+  - key: MIN_GMFRAG
+    argument: fragment_min_gmass
+    type: float
+    default: -1.0
+    units: DU**3 / TU**2
+    path: physics.collisions.fragments.min_gmass
+    integrators: [symba, ias15]
+    description: The smallest G*mass of a collisional fragment; a negative value means GMTINY
+  - key: NFRAG_REDUCTION
+    argument: fragment_reduction
+    type: float
+    default: 30.0
+    path: physics.collisions.fragments.reduction
+    integrators: [symba, ias15]
+    description: The factor by which Fraggle reduces the number of fragments of a collision
   - key: NFRAG_MAX
-    argument: nfrag_max
+    argument: fragment_max
     type: int
     default: 100
-    section: collisions
+    path: physics.collisions.fragments.max
     integrators: [symba, ias15]
-    description: The most fragments a collision makes, when nfrag_reference_gmass is set
+    description: The most fragments a collision makes, when fragment_reference_gmass is set
   - key: NFRAG_REF_GMASS
-    argument: nfrag_reference_gmass
+    argument: fragment_reference_gmass
     type: float
     default: 0.0
     units: DU**3 / TU**2
-    section: collisions
+    path: physics.collisions.fragments.reference_gmass
     integrators: [symba, ias15]
-    description: The G*mass of debris that makes nfrag_max fragments; 0 keeps the rule set by nfrag_reduction
-  - key: ENCOUNTER_SAVE
-    argument: encounter_save
-    type: choice
-    choices: [NONE, TRAJECTORY, CLOSEST, BOTH]
-    default: NONE
-    section: collisions
-    description: Which close encounter data to save
-
-  # physics
-  - key: GR
-    argument: general_relativity
-    type: bool
-    default: true
-    section: physics
-    description: Include the post-Newtonian correction of general relativity
-  - key: ROTATION
-    argument: rotation
-    type: bool
-    default: true
-    section: physics
-    description: Track body rotation and spin precession
-  - key: BYORP
-    argument: null
-    type: bool
-    default: false
-    section: physics
-    internal: true
-    description: Apply prescribed or tabulated BYORP recoil to massive secondaries
-  - key: BYORP_FILE
-    argument: null
-    type: str
-    default: ""
-    section: physics
-    internal: true
-    description: Dimensionless transverse and inclination coefficients by body name
-  - key: RIGID_ROTATION
-    argument: null
-    type: bool
-    default: false
-    section: physics
-    internal: true
-    description: Some massive bodies carry an attitude and rotate as free rigid bodies (set when any body is given one)
-  - key: ENERGY
-    argument: compute_conservation_values
-    type: bool
-    default: true
-    section: physics
-    description: Compute and report energy, angular momentum and mass conservation
-  - key: EXTRA_FORCE
-    swifter: true
-    argument: extra_force
-    type: bool
-    default: false
-    section: physics
-    description: Apply the user-defined force
+    description: The G*mass of debris that makes fragment_max fragments; 0 keeps the rule set by fragment_reduction
   - key: TIDES
     argument: tides
     type: bool
     default: false
-    section: physics
-    description: Apply tidal dissipation
-  - key: TIDE_PAIRS_FILE
-    argument: null
-    type: str
-    default: ""
-    section: physics
-    internal: true
-    description: Directed massive-body equilibrium tide pairs with individual lag or quality factor
+    path: physics.tides.enabled
+    description: Apply the dissipation of equilibrium tides. A body with a rheology responds to tides without it
   - key: TIDE_MODEL
     argument: tide_model
     type: choice
     choices: [CONSTANT_TIME_LAG, CONSTANT_Q]
     default: CONSTANT_TIME_LAG
-    section: physics
+    path: physics.tides.model
     description: The tidal model
+  - key: TIDE_PAIRS_FILE
+    argument: null
+    type: str
+    default: ""
+    path: physics.tides.pairs_file
+    internal: true
+    description: A file of the time lag or Q of each selected (responding body, tide raiser) pair, in place of the values of the bodies; written by sim.set_tidal_pairs, and left out unless it is used
+  - key: RADIATION_ENABLED
+    argument: radiation
+    type: bool
+    default: null
+    path: physics.radiation.enabled
+    description: The master switch of the effects of radiation. False turns all of them off whatever their own switches say; unset, radiation is on if any of them is
+  - key: RADIATION_SHADOW_MIN_RADIUS
+    argument: radiation_shadow_min_radius
+    type: float
+    default: 0.0
+    units: DU
+    path: physics.radiation.shadow_min_radius
+    description: Smallest radius of a massive body that casts a shadow for the radiation forces; 0 lets all of them
+  - key: RADIATION
+    argument: poynting_robertson
+    type: bool
+    default: false
+    path: physics.radiation.sphere_bodies.poynting-robertson.enabled
+    description: Apply radiation pressure and Poynting-Robertson drag from the luminous bodies, with their shadows
   - key: YARKOVSKY
     argument: yarkovsky
     type: bool
     default: false
-    section: physics
+    path: physics.radiation.sphere_bodies.yarkovsky.enabled
     description: Apply the Yarkovsky thermal recoil force to rotating massive bodies
   - key: YARKOVSKY_MODEL
     argument: yarkovsky_model
     type: choice
     choices: [VOKROUHLICKY, VERAS]
     default: VOKROUHLICKY
-    section: physics
+    path: physics.radiation.sphere_bodies.yarkovsky.model
     description: The Yarkovsky model
   - key: YARKOVSKY_RHO_CP
     argument: yarkovsky_rho_cp
     type: float
     default: 1020000.0
-    section: physics
+    path: physics.radiation.sphere_bodies.yarkovsky.rho_cp
     description: The surface volumetric heat capacity for the Vokrouhlicky model, in J m^-3 K^-1
   - key: YARKOVSKY_NLAYER
     argument: yarkovsky_nlayer
     type: int
     default: 32
-    section: physics
+    path: physics.radiation.sphere_bodies.yarkovsky.nlayer
     description: Number of radial layers of each body's thermal state for the Vokrouhlicky model
-  - key: YARKOVSKY_SCHACH
-    argument: yarkovsky_schach
+  - key: YORP
+    argument: yorp
     type: bool
     default: false
-    section: physics
-    integrators: [symba, ias15]
-    description: Apply the Yarkovsky-Schach (eclipse) torque to the Ringmoons ring
+    path: physics.radiation.sphere_bodies.yorp.enabled
+    description: Apply the tabulated secular YORP torques
+  - key: YORP_FILE
+    argument: yorp_file
+    type: str
+    default: ""
+    path: physics.radiation.sphere_bodies.yorp.file
+    description: The YORP tables, relative to the simulation directory
+  - key: BYORP
+    argument: null
+    type: bool
+    default: false
+    path: physics.radiation.sphere_bodies.byorp.enabled
+    internal: true
+    description: Apply prescribed or tabulated BYORP recoil to massive secondaries
+  - key: BYORP_FILE
+    argument: null
+    type: str
+    default: ""
+    path: physics.radiation.sphere_bodies.byorp.file
+    internal: true
+    description: Dimensionless transverse and inclination coefficients by body name
   - key: FACET_RADIATION
-    argument: facet_radiation
+    argument: mesh_radiation
     type: bool
     default: true
-    section: physics
+    path: physics.radiation.mesh_bodies.enabled
     description: Resolve photon forces and torques on illuminated rotating triangle meshes wherever they apply (rigid rotation, a body with a mesh, a light source, and no prescribed YORP or BYORP); off elsewhere
-  - key: RADIATION
-    argument: radiation
+  - key: FACET_SELF_INTERACTION
+    argument: mesh_self_interaction
+    type: choice
+    choices: [NONE, SHADOW, RECAPTURE, HEATING]
+    default: HEATING
+    path: physics.radiation.mesh_bodies.self_interaction
+    description: What the facets of a mesh do to each other's light under mesh_radiation, each choice adding to the one before; nothing, block sunlight, take back the momentum of the light they catch, or absorb, scatter and re-emit it
+  - key: FACET_VIEW_RAYS
+    argument: mesh_view_rays
+    type: int
+    default: 256
+    path: physics.radiation.mesh_bodies.view_rays
+    description: Rays traced from each facet to find which others it sees, for the RECAPTURE and HEATING choices of mesh_self_interaction
+  - key: FACET_MUTUAL_HEATING
+    argument: mesh_mutual_heating
     type: bool
     default: false
-    section: physics
-    description: Apply radiation pressure and Poynting-Robertson drag from the luminous bodies, with their shadows
-  - key: RADIATION_SHADOW_MIN_RADIUS
-    argument: radiation_shadow_min_radius
-    type: float
-    default: 0.0
-    units: DU
-    section: physics
-    description: Smallest radius of a massive body that casts a shadow for the radiation forces; 0 lets all of them
+    path: physics.radiation.mesh_bodies.mutual_heating
+    description: Also light each mesh with what the other meshes scatter and radiate toward it, as distant sources
   - key: TP_DAMPING_TAU_E
     argument: tp_damping_tau_e
     type: float
     default: 0.0
     units: TU
-    section: physics
+    path: physics.tp_damping.tau_e
     description: E-folding time of each test particle's eccentricity vector toward the mean of its annulus; 0 for none
   - key: TP_DAMPING_TAU_I
     argument: tp_damping_tau_i
     type: float
     default: 0.0
     units: TU
-    section: physics
+    path: physics.tp_damping.tau_i
     description: E-folding time of the test particles' inclination to the mean plane of their annulus; 0 for none
   - key: TP_DAMPING_NBIN
     argument: tp_damping_nbin
     type: int
     default: 1
-    section: physics
+    path: physics.tp_damping.nbin
     description: Number of annuli, of equal width between TP_DAMPING_RMIN and TP_DAMPING_RMAX, each with its own mean plane
   - key: TP_DAMPING_RMIN
     argument: tp_damping_rmin
     type: float
     default: 0.0
     units: DU
-    section: physics
+    path: physics.tp_damping.rmin
     description: Inner edge of the innermost damping annulus
   - key: TP_DAMPING_RMAX
     argument: tp_damping_rmax
     type: float
     default: 0.0
     units: DU
-    section: physics
+    path: physics.tp_damping.rmax
     description: Outer edge of the outermost damping annulus; 0 for none, with a single annulus
   - key: TP_DAMPING_PLANE_STEPS
     argument: tp_damping_plane_steps
     type: int
     default: 100
-    section: physics
+    path: physics.tp_damping.plane_steps
     description: Steps between updates of the damping annuli's mean orbits, which are also updated after every frame
-  - key: YORP
-    argument: yorp
-    type: bool
-    default: false
-    section: physics
-    description: Apply the tabulated secular YORP torques
-  - key: YORP_FILE
-    argument: yorp_file
-    type: str
-    default: ""
-    section: physics
-    description: The YORP tables, relative to the simulation directory
 
   # algorithms
   - key: INTERACTION_LOOPS
@@ -554,56 +580,56 @@ parameters:
     type: choice
     choices: [TRIANGULAR, FLAT]
     default: TRIANGULAR
-    section: algorithms
+    path: algorithms.interaction_loops
     description: The loop over pairs of bodies for their gravity
   - key: ENCOUNTER_CHECK
     argument: encounter_check_loops
     type: choice
     choices: [TRIANGULAR, SORTSWEEP]
     default: SORTSWEEP
-    section: algorithms
+    path: algorithms.encounter_check
     description: The close encounter search, for both kinds of pairs
   - key: ENCOUNTER_CHECK_PLPL
     argument: null
     type: choice
     choices: [TRIANGULAR, SORTSWEEP]
     default: null
-    section: algorithms
+    path: algorithms.encounter_check_plpl
     description: The close encounter search between massive bodies; overrides ENCOUNTER_CHECK
   - key: ENCOUNTER_CHECK_PLTP
     argument: null
     type: choice
     choices: [TRIANGULAR, SORTSWEEP]
     default: null
-    section: algorithms
+    path: algorithms.encounter_check_pltp
     description: The close encounter search between massive bodies and test particles; overrides ENCOUNTER_CHECK
   - key: INTEGRATOR
     argument: null
     type: str
     default: null
     internal: true
-    section: algorithms
+    path: algorithms.integrator
     description: Integrator selected when the executable is given the YAML file alone
   - key: COMPOSITION
     argument: composition
     type: choice
     choices: [PEFRL, FOREST_RUTH]
     default: null
-    section: algorithms
+    path: algorithms.composition
     integrators: [tu4]
     description: Fourth-order T+U composition (default PEFRL)
   - key: IAS15_EPSILON
     argument: ias15_epsilon
     type: float
     default: 1.0e-9
-    section: algorithms
+    path: algorithms.ias15_epsilon
     integrators: [ias15]
     description: The accuracy of the adaptive sub-steps; 0 takes fixed sub-steps of length dt
   - key: COARRAY
     argument: coarray
     type: bool
     default: false
-    section: algorithms
+    path: algorithms.coarray
     integrators: [whm, rmvs, helio, symba]
     description: Distribute the test particles over coarray images
 
@@ -612,16 +638,16 @@ parameters:
     argument: seed
     type: int_list
     default: null
-    section: random
+    path: random.seed
     description: The seed of the random number generator; a random one if not set
 
-  # external perturbers
+  # external_perturbers
   - key: EXT_PERT_DIR
     argument: null
     type: str
     default: null
     internal: true
-    section: external_perturbers
+    path: external_perturbers.dir
     description: The directory of the external perturber simulation
   - key: EXT_PERT_INTEGRATOR
     argument: null
@@ -629,28 +655,28 @@ parameters:
     choices: [WHM, RMVS, HELIO, SYMBA, TU4, IAS15]
     default: null
     internal: true
-    section: external_perturbers
+    path: external_perturbers.integrator
     description: The integrator of the external perturber simulation
   - key: EXT_PERT_HOST_ID
     argument: null
     type: int
     default: null
     internal: true
-    section: external_perturbers
+    path: external_perturbers.host_id
     description: The id of the host body in the external perturber simulation
   - key: EXT_PERT_NSUB
     argument: null
     type: int
     default: null
     internal: true
-    section: external_perturbers
+    path: external_perturbers.nsub
     description: The number of this simulation's steps in one step of the external perturber simulation
   - key: EXT_PERT_DIRECT
     argument: null
     type: int_list
     default: null
     internal: true
-    section: external_perturbers
+    path: external_perturbers.direct
     description: The ids of the external perturber simulation's bodies that act on this system directly; all if not set
   - key: EXT_PERT_INTERP
     argument: null
@@ -658,29 +684,29 @@ parameters:
     choices: [HERMITE, LINEAR]
     default: null
     internal: true
-    section: external_perturbers
+    path: external_perturbers.interp
     description: How the perturbers' positions are interpolated within a step
 
-  # ringmoons
+  # extensions
   - key: RINGMOONS
     argument: null
     type: bool
     default: false
-    section: ringmoons
+    path: extensions.ringmoons
     integrators: [symba, ias15]
     description: Evolve a Ringmoons ring and seeds as an add-on to SyMBA, or to IAS15 with CHK_CLOSE (extensions=["ringmoons"]); set with sim.ringmoons.set_parameter
   - key: RINGMOONS_CONVERSIONS
     argument: null
     type: bool
     default: null
-    section: ringmoons
+    path: extensions.ringmoons.conversions
     integrators: [symba, ias15]
     description: Turn seeds that grow past MIN_GMFRAG into massive bodies and back; unset means whenever MIN_GMFRAG is positive; set with sim.ringmoons.set_parameter
   - key: RINGMOONS_NBINS
     argument: null
     type: int
     default: null
-    section: ringmoons
+    path: extensions.ringmoons.nbins
     integrators: [symba, ias15]
     description: Number of radial bins of the ring, evenly spaced in sqrt(r); set with sim.ringmoons.set_parameter
   - key: RINGMOONS_R_INNER
@@ -688,7 +714,7 @@ parameters:
     type: float
     default: null
     units: DU
-    section: ringmoons
+    path: extensions.ringmoons.r_inner
     integrators: [symba, ias15]
     description: Inner edge of the ring grid at the start of the run; add_ring sets 0.99 times the central body's radius if it is not given; set with sim.ringmoons.set_parameter
   - key: RINGMOONS_R_OUTER
@@ -696,7 +722,7 @@ parameters:
     type: float
     default: null
     units: DU
-    section: ringmoons
+    path: extensions.ringmoons.r_outer
     integrators: [symba, ias15]
     description: Outer edge of the ring grid at the start of the run; add_ring sets 1.2 times the fluid Roche limit if it is not given; set with sim.ringmoons.set_parameter
   - key: RINGMOONS_PARTICLE_RADIUS
@@ -704,7 +730,7 @@ parameters:
     type: float
     default: null
     units: DU
-    section: ringmoons
+    path: extensions.ringmoons.particle_radius
     integrators: [symba, ias15]
     description: Radius of the ring particles; set with sim.ringmoons.set_parameter
   - key: RINGMOONS_PARTICLE_DENSITY
@@ -712,28 +738,35 @@ parameters:
     type: float
     default: null
     units: MU / DU**3
-    section: ringmoons
+    path: extensions.ringmoons.particle_density
     integrators: [symba, ias15]
     description: Bulk density of the ring particles; set with sim.ringmoons.set_parameter
+  - key: YARKOVSKY_SCHACH
+    argument: null
+    type: bool
+    default: null
+    path: extensions.ringmoons.yarkovsky_schach
+    integrators: [symba, ias15]
+    description: Apply the Yarkovsky-Schach (eclipse) torque to the ring (off unless set); set with sim.ringmoons.set_parameter
   - key: RINGMOONS_ALBEDO
     argument: null
     type: float
     default: null
-    section: ringmoons
+    path: extensions.ringmoons.albedo
     integrators: [symba, ias15]
     description: Bond albedo of the ring particles, for the Yarkovsky-Schach torque; set with sim.ringmoons.set_parameter
   - key: RINGMOONS_EMISSIVITY
     argument: null
     type: float
     default: null
-    section: ringmoons
+    path: extensions.ringmoons.emissivity
     integrators: [symba, ias15]
     description: Emissivity of the ring particles, for the Yarkovsky-Schach torque; set with sim.ringmoons.set_parameter
   - key: RINGMOONS_ROT_K
     argument: null
     type: float
     default: null
-    section: ringmoons
+    path: extensions.ringmoons.rot_k
     integrators: [symba, ias15]
     description: Rotational constant K of the ring particles, for the Yarkovsky-Schach torque; set with sim.ringmoons.set_parameter
   - key: RINGMOONS_GAMMA
@@ -741,17 +774,9 @@ parameters:
     type: float
     default: null
     units: MU / TU**(5/2)
-    section: ringmoons
+    path: extensions.ringmoons.gamma
     integrators: [symba, ias15]
     description: Thermal inertia of the ring particles, for the Yarkovsky-Schach torque (without the kelvin); set with sim.ringmoons.set_parameter
-  - key: RING_FILE
-    argument: null
-    type: str
-    default: null
-    internal: true
-    section: ringmoons
-    integrators: [symba, ias15]
-    description: The file holding the ring
 
   # swifter
   - key: BIG_DISCARD
@@ -759,46 +784,46 @@ parameters:
     argument: big_discard
     type: bool
     default: false
-    section: swifter
+    path: swifter.big_discard
     description: Include the massive bodies in discards (Swifter only)
   - key: RHILL_PRESENT
     swifter: true
     argument: rhill_present
     type: bool
     default: false
-    section: swifter
+    path: swifter.rhill_present
     description: The input files give each body's Hill radius
 
-  # run state
-  - {key: FIRSTKICK, argument: null, type: bool, default: null, run_state: true, section: run_state,
+  # run_state
+  - {key: FIRSTKICK, argument: null, type: bool, default: null, run_state: true, path: run_state.firstkick,
      description: Whether the next step starts with a full kick}
-  - {key: FIRSTENERGY, argument: null, type: bool, default: null, run_state: true, section: run_state,
+  - {key: FIRSTENERGY, argument: null, type: bool, default: null, run_state: true, path: run_state.firstenergy,
      description: Whether the conservation values have yet to be computed}
-  - {key: EORBIT_ORIG, argument: null, type: float, default: null, run_state: true, section: run_state,
+  - {key: EORBIT_ORIG, argument: null, type: float, default: null, run_state: true, path: run_state.eorbit_orig,
      description: The orbital energy at the start of the run}
-  - {key: GMTOT_ORIG, argument: null, type: float, default: null, run_state: true, section: run_state,
+  - {key: GMTOT_ORIG, argument: null, type: float, default: null, run_state: true, path: run_state.gmtot_orig,
      description: The total G*mass at the start of the run}
-  - {key: LTOT_ORIG, argument: null, type: str, default: null, run_state: true, section: run_state,
+  - {key: LTOT_ORIG, argument: null, type: str, default: null, run_state: true, path: run_state.ltot_orig,
      description: The total angular momentum vector at the start of the run}
-  - {key: LORBIT_ORIG, argument: null, type: str, default: null, run_state: true, section: run_state,
+  - {key: LORBIT_ORIG, argument: null, type: str, default: null, run_state: true, path: run_state.lorbit_orig,
      description: The orbital angular momentum vector at the start of the run}
-  - {key: LROT_ORIG, argument: null, type: str, default: null, run_state: true, section: run_state,
+  - {key: LROT_ORIG, argument: null, type: str, default: null, run_state: true, path: run_state.lrot_orig,
      description: The rotational angular momentum vector at the start of the run}
-  - {key: LESCAPE, argument: null, type: str, default: null, run_state: true, section: run_state,
+  - {key: LESCAPE, argument: null, type: str, default: null, run_state: true, path: run_state.lescape,
      description: The angular momentum carried away by discarded bodies}
-  - {key: GMESCAPE, argument: null, type: float, default: null, run_state: true, section: run_state,
+  - {key: GMESCAPE, argument: null, type: float, default: null, run_state: true, path: run_state.gmescape,
      description: The G*mass carried away by discarded bodies}
-  - {key: ECOLLISIONS, argument: null, type: float, default: null, run_state: true, section: run_state,
+  - {key: ECOLLISIONS, argument: null, type: float, default: null, run_state: true, path: run_state.ecollisions,
      description: The energy lost in collisions}
-  - {key: EUNTRACKED, argument: null, type: float, default: null, run_state: true, section: run_state,
+  - {key: EUNTRACKED, argument: null, type: float, default: null, run_state: true, path: run_state.euntracked,
      description: The energy of bodies removed from the run}
 
   # retired
-  - {key: NPLMAX, argument: null, type: int, default: null, retired: true, section: retired,
+  - {key: NPLMAX, argument: null, type: int, default: null, retired: true, path: retired.nplmax,
      description: Retired; ignored}
-  - {key: NTPMAX, argument: null, type: int, default: null, retired: true, section: retired,
+  - {key: NTPMAX, argument: null, type: int, default: null, retired: true, path: retired.ntpmax,
      description: Retired; ignored}
-  - {key: SPIN_PRECESSION, argument: null, type: bool, default: null, retired: true, section: retired,
+  - {key: SPIN_PRECESSION, argument: null, type: bool, default: null, retired: true, path: retired.spin_precession,
      description: Retired; spin precession follows rotation}
 
 arguments:
@@ -814,5 +839,5 @@ arguments:
   - {argument: TU, sets: TU2S, description: "The time unit by name (y, d, s) or as an astropy unit"}
   - {argument: tstep_out, sets: ISTEP_OUT, units: TU, description: "The time between outputs, rounded to a whole number of steps"}
   - {argument: mtiny, sets: GMTINY, units: MU, description: GMTINY given as a mass}
-  - {argument: minimum_fragment_mass, sets: MIN_GMFRAG, units: MU, description: MIN_GMFRAG given as a mass}
-  - {argument: nfrag_reference_mass, sets: NFRAG_REF_GMASS, units: MU, description: NFRAG_REF_GMASS given as a mass}
+  - {argument: fragment_min_mass, sets: MIN_GMFRAG, units: MU, description: MIN_GMFRAG given as a mass}
+  - {argument: fragment_reference_mass, sets: NFRAG_REF_GMASS, units: MU, description: NFRAG_REF_GMASS given as a mass}

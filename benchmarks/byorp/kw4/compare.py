@@ -89,7 +89,7 @@ def run(kind, steps, days=None, multiplier=None):
             rotation=True,
             shape_gravity_inner=10.0 if dual else 4.0 if poly else 1.5,
             shape_gravity_outer=11.0 if dual else 5.0 if poly else 2.0,
-            facet_radiation=not dark,
+            mesh_radiation=not dark,
             dt=dt,
             tstop=duration,
             istep_out=max(1, steps // 16),

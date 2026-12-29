@@ -333,8 +333,8 @@ def test_coarray_single_image_and_symba_fallback(tmp_path: Path, caf_exe: Path) 
     # 4. SyMBA with COARRAY=T and explicit CHK_PLPL=T fails cleanly at runtime
     d_bad = tmp_path / "symba_bad_chk_plpl"
     _build_test_system(d_bad, "symba", coarray=True, n_bound=4, n_escape=0)
-    param_txt = (d_bad / "param.yaml").read_text().replace("chk_plpl: false", "chk_plpl: true")
-    assert "chk_plpl: true" in param_txt
+    param_txt = (d_bad / "param.yaml").read_text().replace("  plpl: false", "  plpl: true")
+    assert "  plpl: true" in param_txt
     (d_bad / "param.yaml").write_text(param_txt)
     env = os.environ.copy()
     env["OMP_NUM_THREADS"] = "1"
@@ -371,7 +371,7 @@ def _build_nested_mars(simdir: Path, *, coarray: bool) -> swiftest.Simulation:
         DU="AU",
         TU="d",
         rotation=True,
-        radiation=True,
+        poynting_robertson=True,
         general_relativity=False,
         compute_conservation_values=False,
         verbose=False,

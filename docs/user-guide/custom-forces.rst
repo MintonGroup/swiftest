@@ -72,7 +72,7 @@ As a simple example, we will create a custom force that applies a constant accel
          end do
 
 
-When the code is compiled in Swiftest and extra forces are enabled, either by passing ``extra_force = True`` to the ``Simulation.run()`` method in Python or by setting ``EXTRA_FORCE = YES`` in the Fortran input file, this force will be applied to all bodies during each kick step of the integrator.
+When the code is compiled in Swiftest and extra forces are enabled, either by passing ``extra_force=True`` to the ``Simulation.run()`` method in Python or by setting ``extra_force: true`` under ``physics`` in ``param.yaml``, this force will be applied to all bodies during each kick step of the integrator.
 
 Using derived types
 ===================

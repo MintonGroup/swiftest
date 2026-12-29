@@ -74,9 +74,9 @@ class TestFraggle(unittest.TestCase):
         ]
 
         # ----------------------------------------------------------------------------------------------------------------------
-        # To increase the number of bodies generated in each collision type, decrease the value of the corresponding nfrag_reduction number
+        # To increase the number of bodies generated in each collision type, decrease the value of the corresponding fragment_reduction number
         # ----------------------------------------------------------------------------------------------------------------------
-        nfrag_reduction = {
+        fragment_reduction = {
             "disruption_headon": 10.0,
             "disruption_off_axis": 10.0,
             "supercatastrophic_headon": 10.0,
@@ -211,7 +211,7 @@ class TestFraggle(unittest.TestCase):
                 )
 
                 # Set fragmentation parameters
-                minimum_fragment_gmass = 0.01 * body_Gmass[style][1]
+                fragment_min_gmass = 0.01 * body_Gmass[style][1]
                 gmtiny = 0.50 * body_Gmass[style][1]
                 sim.set_parameter(
                     collision_model="fraggle",
@@ -219,8 +219,8 @@ class TestFraggle(unittest.TestCase):
                     # encounter substep, which makes this test several times slower and uses ~2 GB of memory.
                     encounter_save="closest",
                     gmtiny=gmtiny,
-                    minimum_fragment_gmass=minimum_fragment_gmass,
-                    nfrag_reduction=nfrag_reduction[style],
+                    fragment_min_gmass=fragment_min_gmass,
+                    fragment_reduction=fragment_reduction[style],
                 )
                 sim.run(dt=tstop[style] / 4, tstop=tstop[style], istep_out=1, dump_cadence=0)
 
@@ -266,7 +266,7 @@ class TestFraggle(unittest.TestCase):
         # off axis collisions, and also ensure that little rotation occurs for head on collisions.
 
         collision_type = ["disruption_off_axis_clockwise", "disruption_off_axis_counterclockwise", "disruption_headon"]
-        nfrag_reduction = 10.0
+        fragment_reduction = 10.0
         names = ["Target", "Projectile"]
         pos_vectors = [np.array([1.0, -5.0e-05, 0.0]), np.array([1.0, 5.0e-05, 0.0])]
         vel_vectors = {
@@ -295,7 +295,7 @@ class TestFraggle(unittest.TestCase):
                 sim.add_body(name=names, Gmass=body_Gmass, radius=body_radius, rh=pos_vectors, vh=vel_vectors[style])
 
                 # Set fragmentation parameters
-                minimum_fragment_gmass = 0.01 * body_Gmass[1]
+                fragment_min_gmass = 0.01 * body_Gmass[1]
                 gmtiny = 0.50 * body_Gmass[1]
                 sim.set_parameter(
                     collision_model="fraggle",
@@ -303,8 +303,8 @@ class TestFraggle(unittest.TestCase):
                     # encounter substep, which makes this test several times slower and uses ~2 GB of memory.
                     encounter_save="closest",
                     gmtiny=gmtiny,
-                    minimum_fragment_gmass=minimum_fragment_gmass,
-                    nfrag_reduction=nfrag_reduction,
+                    fragment_min_gmass=fragment_min_gmass,
+                    fragment_reduction=fragment_reduction,
                 )
                 sim.run(dt=dt, tstop=tstop, istep_out=1, dump_cadence=0)
 

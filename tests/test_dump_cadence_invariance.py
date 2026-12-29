@@ -89,7 +89,7 @@ def _ringmoons(simdir: Path) -> swiftest.Simulation:
     _add_moon(sim, "Pebble", 5.02, 1e-10)
     _add_moon(sim, "Far", 9.0, 1e-10)
     gm = sim.init_cond["Gmass"].values.ravel()[0]
-    sim.set_parameter(minimum_fragment_gmass=MFRAG * gm, gmtiny=1e-12 * gm, seed=1, verbose=False)
+    sim.set_parameter(fragment_min_gmass=MFRAG * gm, gmtiny=1e-12 * gm, seed=1, verbose=False)
     return sim
 
 

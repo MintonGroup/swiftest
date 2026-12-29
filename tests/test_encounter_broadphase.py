@@ -654,8 +654,8 @@ class TestEncounterBroadphase(unittest.TestCase):
                 encounter_save="CLOSEST",
                 collision_model="fraggle",
                 rotation=True,
-                nfrag_reduction=10.0,
-                minimum_fragment_gmass=1e-9,
+                fragment_reduction=10.0,
+                fragment_min_gmass=1e-9,
                 seed=31415,
                 verbose=False,
             )

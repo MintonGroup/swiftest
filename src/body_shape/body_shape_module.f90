@@ -23,7 +23,8 @@ module body_shape
    implicit none
    private
 
-   public :: body_shape_geometry, body_shape_ellipsoid, body_shape_mesh, body_shape_path, body_shape_field
+   public :: body_shape_geometry, body_shape_ellipsoid, body_shape_mesh, body_shape_path, body_shape_field, &
+             body_shape_exchange
 
    type, abstract :: body_shape_path
       !! A path through a step, which a shape is tested against (body_shape_path_hit). An extension holds what the path
@@ -117,8 +118,40 @@ module body_shape
       procedure :: distance    => body_shape_mesh_distance
       procedure :: bounds      => body_shape_mesh_bounds
       procedure :: shadowed => body_shape_mesh_shadowed
+      procedure :: first_hit   => body_shape_mesh_first_hit
       procedure :: segment_hit => body_shape_mesh_segment_hit
    end type body_shape_mesh
+
+   type :: body_shape_exchange
+      !! Radiative exchange between the faces of a mesh, each a diffuse (Lambertian) emitter. Constant for a rigid body.
+      !! Faces are in the order of the mesh's hierarchy. The view factor $F_{ij}$ is the fraction of the light leaving
+      !! face i that lands on face j. $S_{ij} = A_i F_{ij}$ is symmetric to rounding (reciprocity) and no row of F sums to
+      !! more than one, so that an exchange creates no energy.
+      integer(I4B) :: nface = 0
+         !! Number of faces (0: not set up)
+      integer(I4B) :: nray = 0
+         !! Rays traced from each face
+      integer(I8B), dimension(:),   allocatable :: first
+         !! First entry of each face's row of F in col and view (nface + 1)
+      integer(I4B), dimension(:),   allocatable :: col
+         !! Face that receives
+      real(DP),     dimension(:),   allocatable :: view
+         !! View factor $F_{ij}$
+      real(DP),     dimension(:),   allocatable :: area
+         !! Area of each face
+      real(DP),     dimension(:),   allocatable :: sky
+         !! Fraction of the light leaving each face that escapes to space, $1 - \sum_j F_{ij}$
+      real(DP),     dimension(:,:), allocatable :: recoil
+         !! Net force (1:3) and torque about the origin (4:6) on the body per unit area and unit emitted flux over c, for
+         !! light that leaves each face once: the photons that land on another face return the momentum they took
+      real(DP),     dimension(:,:), allocatable :: recoil_all
+         !! The same when every face re-emits all that lands on it, summed over every bounce: per unit area and unit flux
+         !! first absorbed
+   contains
+      procedure :: setup    => body_shape_exchange_setup
+      procedure :: incident => body_shape_exchange_incident
+      procedure :: solve    => body_shape_exchange_solve
+   end type body_shape_exchange
 
    type :: body_shape_field
       !! The gravity of a uniform body bounded by a closed, outward-wound triangle mesh, in closed form, valid outside, on
@@ -275,6 +308,42 @@ module body_shape
          integer(I4B), intent(in) :: i
          real(DP), intent(in) :: x(3), sun(3)
       end function body_shape_mesh_shadowed
+
+      module subroutine body_shape_mesh_first_hit(self, i, x, dir, hit, dist)
+         !! First face that a ray from the surface meets
+         implicit none
+         class(body_shape_mesh),    intent(in)  :: self !! The mesh
+         integer(I4B),              intent(in)  :: i    !! Face the ray leaves, which it cannot meet (0: none)
+         real(DP), dimension(NDIM), intent(in)  :: x    !! Start of the ray, within r_out of the origin
+         real(DP), dimension(NDIM), intent(in)  :: dir  !! Unit direction of the ray
+         integer(I4B),              intent(out) :: hit  !! Face met, in the hierarchy's order (0: none)
+         real(DP),                  intent(out) :: dist !! Distance to it
+      end subroutine body_shape_mesh_first_hit
+
+      module subroutine body_shape_exchange_setup(self, mesh, nray)
+         !! Traces the rays of every face and assembles the view factors and recoils
+         implicit none
+         class(body_shape_exchange), intent(inout) :: self !! The exchange
+         type(body_shape_mesh),      intent(in)    :: mesh !! The mesh, set up
+         integer(I4B),               intent(in)    :: nray !! Rays traced from each face
+      end subroutine body_shape_exchange_setup
+
+      module subroutine body_shape_exchange_incident(self, radiosity, flux)
+         !! Flux that lands on each face from the others, $\sum_j F_{ij} B_j$
+         implicit none
+         class(body_shape_exchange), intent(in)  :: self      !! The exchange
+         real(DP), dimension(:),     intent(in)  :: radiosity !! Flux leaving each face, $B$
+         real(DP), dimension(:),     intent(out) :: flux      !! Flux landing on each face
+      end subroutine body_shape_exchange_incident
+
+      module subroutine body_shape_exchange_solve(self, source, reflectivity, total)
+         !! Total flux landing on each face with every bounce, $x = s + \rho F x$
+         implicit none
+         class(body_shape_exchange), intent(in)  :: self         !! The exchange
+         real(DP), dimension(:),     intent(in)  :: source       !! Flux from outside, $s$
+         real(DP),                   intent(in)  :: reflectivity !! Fraction of what lands that leaves again, $\rho$
+         real(DP), dimension(:),     intent(out) :: total        !! Total flux, $x$
+      end subroutine body_shape_exchange_solve
 
       module function body_shape_mesh_segment_hit(self, p0, p1, radius, t, dev) result(lhit)
          implicit none

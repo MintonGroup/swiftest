@@ -2765,6 +2765,21 @@ def _is_yaml_name(path: Path) -> bool:
     return path.suffix.lower() in (".yaml", ".yml")
 
 
+def _is_flat_yaml(path: Path) -> bool:
+    """Whether a file is a param.yaml from before the sections had groups, which the present reader refuses."""
+    if not (_is_yaml_name(path) and path.is_file()):
+        return False
+    try:
+        io.read_yaml_param(path, {}, verbose=False)
+    except ValueError:
+        try:
+            io.read_yaml_param(path, {}, verbose=False, flat_form=True)
+        except ValueError:
+            return False
+        return True
+    return False
+
+
 def convert_param_file(
     param_file: os.PathLike | str,
     to: Literal["yaml", "classic"] = "yaml",
@@ -2775,6 +2790,9 @@ def convert_param_file(
 ) -> Path:
     """
     Convert a Swiftest parameter file between the classic ``param.in`` form and the YAML form (``param.yaml``).
+
+    A ``param.yaml`` of a development version from before the sections had groups (``physics.tides`` was a switch, for
+    instance) is converted to the present layout in place, with the old file kept as ``param.flat.yaml``.
 
     The source file is kept. Comments of the source are not carried over.
 
@@ -2812,9 +2830,26 @@ def convert_param_file(
         raise ValueError(f'to must be "yaml" or "classic", not {to!r}')
     source = Path(param_file)
     if source.is_dir():
-        source = source / ("param.in" if to == "yaml" else "param.yaml")
+        name = "param.in" if to == "yaml" else "param.yaml"
+        if to == "yaml" and _is_flat_yaml(source / "param.yaml"):
+            name = "param.yaml"
+        source = source / name
     if not source.is_file():
         raise FileNotFoundError(f"Parameter file {source} not found.")
+    if to == "yaml" and output is None and _is_flat_yaml(source):
+        backup = source.with_suffix(".flat.yaml")
+        if backup.exists() and not overwrite:
+            raise FileExistsError(f"{backup} exists; pass overwrite=True (--overwrite) to replace it")
+        param = io.read_yaml_param(source, {}, verbose=False, flat_form=True)
+        # The external perturber simulation inside the run has a parameter file of its own
+        child = source.parent / str(param.get("EXT_PERT_DIR") or "external_perturbers") / "param.yaml"
+        if child != source and _is_flat_yaml(child):
+            convert_param_file(child, overwrite=overwrite, dry_run=dry_run, verbose=verbose)
+        if not dry_run:
+            shutil.copy2(source, backup)
+            io.write_yaml_param(param, source)
+        _log.info(f"{'Would convert' if dry_run else 'Converted'} {source} to the nested layout (old file: {backup})", verbose)
+        return source
     if _is_yaml_name(source) == (to == "yaml"):
         raise ValueError(f"{source} is already a {'YAML' if to == 'yaml' else 'classic'} parameter file")
     target = Path(output) if output is not None else source.with_suffix(".yaml" if to == "yaml" else ".in")
@@ -2854,7 +2889,8 @@ def _build_arg_parser() -> argparse.ArgumentParser:
             "collisions.nc, encounters.nc, ring.nc) to the Swiftest Arrow IPC format "
             "(data.swiftest/, init_cond.swiftest/) and optionally clean up old .nc files. "
             "With --upgrade, bring Arrow datasets written by an earlier Swiftest version up to the current format. "
-            "With --param, convert param.in parameter files to param.yaml."
+            "With --param, convert param.in parameter files, and param.yaml files in an earlier layout, to the present "
+            "param.yaml."
         ),
     )
     parser.add_argument(
@@ -2948,7 +2984,9 @@ def _build_arg_parser() -> argparse.ArgumentParser:
         help=(
             "Instead of migrating NetCDF4 files, convert parameter files from the classic param.in form to the YAML "
             "form (param.yaml), written beside the source, which is kept. Each path may be a parameter file or a "
-            "simulation directory (its param.in). With --overwrite, an existing YAML file is replaced."
+            "simulation directory (its param.in). With --overwrite, an existing YAML file is replaced. A param.yaml "
+            "written before the sections had groups is rewritten in the present layout, with the old one kept as "
+            "param.flat.yaml."
         ),
     )
     parser.add_argument(

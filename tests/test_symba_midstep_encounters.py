@@ -67,8 +67,8 @@ def run(simdir, nstep):
             tstop=TSTOP,
             istep_out=nstep,
             gmtiny=0.5 * GMASS[1],
-            minimum_fragment_gmass=0.01 * GMASS[1],
-            nfrag_reduction=10.0,
+            fragment_min_gmass=0.01 * GMASS[1],
+            fragment_reduction=10.0,
         )
     return sim
 

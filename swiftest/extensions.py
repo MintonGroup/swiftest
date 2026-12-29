@@ -137,7 +137,7 @@ def setting(
         key=key or "",
         argument=argument,
         type=type,
-        section="",
+        path="",
         description=description,
         default=default,
         choices=tuple(choices),
@@ -185,7 +185,7 @@ class Extension:
 
     - ``integrators``: the integrators it can ride on.
     - ``parameters``: its settings, made with :func:`setting`, for an extension whose keys are not in
-      ``parameters.yaml``. A built-in extension's settings are the entries of ``parameters.yaml`` in the section named
+      ``parameters.yaml``. A built-in extension's settings are the entries of ``parameters.yaml`` under ``extensions`` named
       for it, which :meth:`register` adds. The base class's :meth:`set_parameter`,
       :meth:`get_parameter` and :meth:`load_parameters` work from them, converting types and astropy Quantities; a
       subclass that needs more (checks, aliases) overrides them and calls :meth:`convert_settings`.
@@ -296,10 +296,9 @@ class Extension:
 
     def own_keys(self) -> list[str]:
         """The parameter-file keys of the extension that are set, besides its switch."""
-        if not self.param_prefix:
-            return []
-        prefix = f"{self.param_prefix}_"
-        return [key for key in self._sim.param if key.startswith(prefix)]
+        declared = {p.key for p in self.parameters}
+        prefix = f"{self.param_prefix}_" if self.param_prefix else None
+        return [key for key in self._sim.param if key in declared or (prefix is not None and key.startswith(prefix))]
 
     def load_parameters(self) -> None:
         """
@@ -385,20 +384,19 @@ _YAML_BOOLEAN_WORDS = frozenset({"y", "n", "yes", "no", "on", "off", "true", "fa
 
 def _schema_parameters(name: str) -> tuple[Parameter, ...]:
     """
-    The settings of extension ``name`` that the parameter schema (``parameters.yaml``) holds: the keys with its prefix
-    in the section named for it, each with its argument, the key without the prefix in lower case
-    (``RINGMOONS_R_OUTER`` is ``r_outer``).
+    The settings of extension ``name`` that the parameter schema (``parameters.yaml``) holds: those under
+    ``extensions`` and its name, each with its argument, the last name of its path (``RINGMOONS_R_OUTER`` is
+    ``r_outer``).
     """
-    prefix = f"{name.upper()}_"
     return tuple(
-        dataclasses.replace(p, argument=p.key[len(prefix) :].lower())
+        dataclasses.replace(p, argument=p.path.rsplit(".", 1)[-1])
         for p in _params.schema().parameters
-        if p.section == name and p.key.startswith(prefix)
+        if p.path.startswith(f"extensions.{name}.")
     )
 
 
 def _complete_parameters(parameters: tuple[Parameter, ...], name: str) -> tuple[Parameter, ...]:
-    """The settings of extension ``name`` with their keys (prefix and argument) and section (the name) filled in."""
+    """The settings of extension ``name`` with their keys (prefix and argument) and path in ``param.yaml`` filled in."""
     prefix = name.upper()
     out = []
     for p in parameters:
@@ -413,7 +411,7 @@ def _complete_parameters(parameters: tuple[Parameter, ...], name: str) -> tuple[
         key = p.key or f"{prefix}_{p.argument.upper()}"
         if not key.startswith(f"{prefix}_"):
             raise ValueError(f"The key {key} of the {name} setting {p.argument} must start with {prefix}_")
-        out.append(dataclasses.replace(p, key=key, section=name))
+        out.append(dataclasses.replace(p, key=key, path=f"extensions.{name}.{p.argument.lower()}"))
     arguments = [p.argument for p in out]
     if len(set(arguments)) != len(arguments):
         raise ValueError(f"The {name} extension declares a setting twice")

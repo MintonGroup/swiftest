@@ -136,6 +136,9 @@ contains
          call swiftest_facet_radiation_resolve(nbody_system, param)
          ! The figures that respond start once the external perturbers that raise tides on them are set up
          call swiftest_figure_start(nbody_system, param)
+         if (param%lfigure_response .and. .not. param%ltides) then
+            write(param%display_unit, '(A)') " Bodies with a rheology respond to tides: physics.tides covers only equilibrium tides."
+         end if
          if (param%lyarkovsky_schach) call swiftest_radiation_check_eclipse_sources(nbody_system, param)
          if (param%lradiation .or. param%lyarkovsky) call swiftest_radiation_check_sources(nbody_system, param)
          ! Set up the thermal states that the initial conditions do not have, at the start time

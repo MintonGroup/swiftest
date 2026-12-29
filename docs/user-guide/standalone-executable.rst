@@ -46,9 +46,9 @@ The corresponding entries in ``param.yaml`` are shown below. Edit the existing s
      composition: PEFRL
    physics:
      gr: false
-     rotation: false
+     rotation: {enabled: false}
    checks:
-     chk_close: false
+     close: false
 
 Use ``sim.set_parameter(composition="FOREST_RUTH")`` to change the method and ``sim.composition`` to inspect it.
 Python and the standalone driver accept either case. Python retains ``tu4`` as the internal integrator name.

@@ -273,7 +273,7 @@ def _ringmoons_moon_run(simdir, as_seed, *, model, a0, moon_mass, k2, quality, t
     sim.add_body(name="Moon", a=a0, e=0.0, inc=0.0, mass=moon_mass, radius=0.05, rot=[0, 0, 0], Ip=[0.4] * 3)
     gm = sim.init_cond["Gmass"].values.ravel()[0]
     # A moon below the minimum fragment mass becomes a seed at the end of the first step
-    sim.set_parameter(minimum_fragment_gmass=(10.0 if as_seed else 0.1) * moon_mass * gm, gmtiny=1e-12 * gm, seed=1, verbose=False)
+    sim.set_parameter(fragment_min_gmass=(10.0 if as_seed else 0.1) * moon_mass * gm, gmtiny=1e-12 * gm, seed=1, verbose=False)
     sim.run()
     return sim
 

@@ -645,8 +645,8 @@ def test_restart_skips_ids_named_only_in_collision_records(tmp_path: Path):
         istep_out=1,
         dump_cadence=1,
         collision_model="fraggle",
-        nfrag_reduction=10.0,
-        minimum_fragment_gmass=0.01 * gmass[1],
+        fragment_reduction=10.0,
+        fragment_min_gmass=0.01 * gmass[1],
         gmtiny=0.50 * gmass[1],
         rotation=True,
         compute_conservation_values=True,
@@ -767,8 +767,8 @@ def test_fortran_arrow_fraggle_collisions_genealogy_and_encounters(tmp_path: Pat
         istep_out=1,
         dump_cadence=1,
         collision_model="fraggle",
-        nfrag_reduction=10.0,
-        minimum_fragment_gmass=0.01 * cfg["Gmass"][1],
+        fragment_reduction=10.0,
+        fragment_min_gmass=0.01 * cfg["Gmass"][1],
         gmtiny=0.50 * cfg["Gmass"][1],
         encounter_save="BOTH",
         rotation=True,
@@ -874,7 +874,7 @@ def test_fortran_arrow_ringmoons_and_restart(tmp_path: Path):
     sim = swiftest.Simulation(
         simdir=full_dir,
         integrator="symba",
-        extensions={"ringmoons": {"conversions": False}},
+        extensions={"ringmoons": {"conversions": False, "yarkovsky_schach": True}},
         MU2KG=m_cb,
         DU2M=r_cb,
         TU="yr",
@@ -882,7 +882,6 @@ def test_fortran_arrow_ringmoons_and_restart(tmp_path: Path):
         dt=20.0,
         istep_out=5,
         dump_cadence=2,
-        yarkovsky_schach=True,
     )
     sim.clean()
     sim.add_body(

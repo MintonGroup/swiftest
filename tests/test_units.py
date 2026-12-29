@@ -108,7 +108,7 @@ def test_recompute_false_keeps_every_number(tmp_path: Path):
 
 def test_parameters_follow_their_dimensions(tmp_path: Path):
     # U2: G-masses do not depend on the mass unit, and TSTART and NFRAG_REF_GMASS are converted too
-    sim = _sim(tmp_path, gmtiny=1e-10, tstart=1.0, tstop=10.0, dt=0.01, nfrag_reference_gmass=1e-9)
+    sim = _sim(tmp_path, gmtiny=1e-10, tstart=1.0, tstop=10.0, dt=0.01, fragment_reference_gmass=1e-9)
     sim.set_unit_system(MU="kg")
     assert sim.param["GMTINY"] == pytest.approx(1e-10, rel=1e-14)
     sim.set_unit_system(TU="d")
@@ -128,8 +128,8 @@ def test_parameter_round_trip_is_identity(tmp_path: Path):
         rmin=0.01,
         rmax=100.0,
         gmtiny=1e-10,
-        minimum_fragment_gmass=1e-11,
-        nfrag_reference_gmass=1e-9,
+        fragment_min_gmass=1e-11,
+        fragment_reference_gmass=1e-9,
     )
     scalars = [k for k in units.PARAM_UNITS if k != "CHK_QMIN_RANGE" and sim.param.get(k) is not None]
     before = {k: float(sim.param[k]) for k in scalars}

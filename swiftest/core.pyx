@@ -74,6 +74,9 @@ cdef extern from "core.h":
                                      const double *phi, const double *nc, const double *m, const double *mc,
                                      double *rf, double *rj, double *f, double *pi3, double *pic) nogil
     void bindings_rigid_body_free_flow(int n, const double *Ip, double *q, double *omega, const double *dt) nogil
+    void bindings_mesh_recoil(int nvert, int nface, const double *vert, const int *face, int nray, int nsun,
+                              const double *sun, double *force, double *torque, double *incident, double *view,
+                              int *ierr) nogil
 
 
 def driver(integrator, param_file_name, display_style):
@@ -1088,3 +1091,63 @@ def rigid_body_free_flow(Ip, q, omega, dt):
     if single:
         return qq[0], ww[0]
     return qq, ww
+
+
+def mesh_recoil(vertices, faces, sun, rays=256):
+    """
+    Photon forces and torques on a closed mesh without thermal inertia, as the solver's facet radiation applies them.
+
+    Each result covers the choices NONE, SHADOW, RECAPTURE and HEATING of ``mesh_self_interaction``, in that order, which
+    share their shadow rays.
+
+    Parameters
+    ----------
+    vertices : array-like, shape (nvert, 3)
+        Vertices about the center of mass
+    faces : array-like of int, shape (nface, 3)
+        Vertices of each face, counted from 0, counter-clockwise seen from outside
+    sun : array-like, shape (n, 3)
+        Vectors from the body toward the source in the mesh frame
+    rays : int
+        Rays traced from each face for the view factors
+
+    Returns
+    -------
+    force, torque : ndarray, shape (n, 4, 3)
+        Recoil of the light that leaves, diffuse, for each choice, per F / c with F the flux of the source
+    incident_force, incident_torque : ndarray, shape (n, 2, 3)
+        The same of the light that lands, without and with shadows
+    view : ndarray, shape (nface,)
+        Fraction of the light leaving each face that lands on the others
+    """
+    vv = np.ascontiguousarray(vertices, dtype=np.float64)
+    ff = np.ascontiguousarray(faces, dtype=np.intc)
+    ss = np.array(sun, dtype=np.float64, ndmin=2, order="C")
+    if vv.ndim != 2 or vv.shape[1] != 3 or ff.ndim != 2 or ff.shape[1] != 3 or ss.ndim != 2 or ss.shape[1] != 3:
+        raise ValueError("vertices, faces and sun must have three columns")
+    if int(rays) != rays or rays < 1:
+        raise ValueError("rays must be a whole number of at least 1")
+    length = np.linalg.norm(ss, axis=1, keepdims=True)
+    if not np.isfinite(ss).all() or np.any(length == 0.0):
+        raise ValueError("The directions of the source must be finite and not zero")
+    ss /= length
+    if vv.shape[0] == 0 or ff.shape[0] == 0 or ss.shape[0] == 0:
+        raise ValueError("vertices, faces and sun must not be empty")
+    cdef int nv = <int>vv.shape[0], nf = <int>ff.shape[0], ns = <int>ss.shape[0], nr = <int>rays, ierr = 0
+    force = np.empty((ns, 4, 3))
+    torque = np.empty((ns, 4, 3))
+    incident = np.empty((ns, 2, 6))
+    view = np.empty(nf)
+    cdef const double[:, ::1] v_v = vv
+    cdef const int[:, ::1] f_v = ff
+    cdef const double[:, ::1] s_v = ss
+    cdef double[:, :, ::1] fo_v = force
+    cdef double[:, :, ::1] to_v = torque
+    cdef double[:, :, ::1] in_v = incident
+    cdef double[::1] vi_v = view
+    with nogil:
+        bindings_mesh_recoil(nv, nf, &v_v[0, 0], &f_v[0, 0], nr, ns, &s_v[0, 0], &fo_v[0, 0, 0], &to_v[0, 0, 0],
+                             &in_v[0, 0, 0], &vi_v[0], &ierr)
+    if ierr != 0:
+        raise ValueError("The mesh must be closed and wound counter-clockwise seen from outside, without degenerate faces")
+    return force, torque, incident[:, :, :3].copy(), incident[:, :, 3:].copy(), view

@@ -24,7 +24,7 @@ or on an IAS15 simulation with ``close_encounter_check=True``, and turns on tide
     the fluid Roche limit, the step for Mars is a few hours. So this mode follows the start of a ring-moon cycle, not
     the whole cycle.
 
-Left unset, ``conversions`` is on whenever ``minimum_fragment_gmass`` is positive.
+Left unset, ``conversions`` is on whenever ``fragment_min_gmass`` is positive.
 
 In the parameter file, the extension and its settings are listed together under ``extensions``:
 
@@ -91,7 +91,7 @@ rigid Roche limit are broken up into ring material at the end of the first step.
     )
 
     gm_frag = sim.GU * (1e15 * u.kg).to_value(mars_mass)  # Seeds heavier than 1e15 kg become SyMBA bodies
-    sim.set_parameter(tstop=100.0, dt=5.9e-5, tstep_out=1.0, minimum_fragment_gmass=gm_frag, gmtiny=gm_frag)
+    sim.set_parameter(tstop=100.0, dt=5.9e-5, tstep_out=1.0, fragment_min_gmass=gm_frag, gmtiny=gm_frag)
     sim.run()
 
 The gallery examples :doc:`../auto_examples/05-ringmoons/5.2-mars_ring_cycle` and
@@ -148,16 +148,16 @@ The Yarkovsky–Schach torque
 ===========================
 
 A ring particle that passes through the planet's shadow cools on one side of its orbit and not the other. Its thermal
-emission then gives it a net torque, the Yarkovsky–Schach effect. Switch it on with ``yarkovsky_schach=True``, and give
-the ring particles their thermal properties with ``sim.ringmoons.set_parameter(albedo=..., emissivity=..., gamma=...,
-rot_k=...)``.
+emission then gives it a net torque, the Yarkovsky–Schach effect. Switch it on, and give
+the ring particles their thermal properties, with ``sim.ringmoons.set_parameter(yarkovsky_schach=True, albedo=...,
+emissivity=..., gamma=..., rot_k=...)``.
 
 The light comes from the bodies in the simulation that have a ``luminosity``. The central body does not count. For a
 planet's ring, put the Sun in an external perturber simulation and give it the solar luminosity:
 
 .. code-block:: python
 
-    sim = swiftest.Simulation(integrator="symba", extensions=["ringmoons"], ..., yarkovsky_schach=True)
+    sim = swiftest.Simulation(integrator="symba", extensions={"ringmoons": {"yarkovsky_schach": True, ...}}, ...)
     # ... the planet and its ring, as above ...
     import astropy.units as u
 
@@ -203,12 +203,12 @@ Seeds and massive bodies with conversions
 With ``conversions=True``, seeds and SyMBA bodies turn into each other at the end of each step. At that point the ring,
 seeds and bodies are all at the same time.
 
-* **Seed to body.** A seed becomes a SyMBA body when :math:`Gm` is at least ``minimum_fragment_gmass`` and it is outside
+* **Seed to body.** A seed becomes a SyMBA body when :math:`Gm` is at least ``fragment_min_gmass`` and it is outside
   the rigid Roche limit. The body starts on an equatorial orbit with a random node, argument of pericenter and mean
   anomaly. Its eccentricity is random, between 0 and the ratio of its surface escape speed to its orbital speed
   (Salmon & Canup 2019, https://doi.org/10.3847/1538-4357/ab2b96). The seed's radius becomes the body's semi-latus
   rectum, so the body keeps the seed's angular momentum.
-* **Body to seed.** A body becomes a seed when :math:`Gm` falls below half of ``minimum_fragment_gmass``, or when its
+* **Body to seed.** A body becomes a seed when :math:`Gm` falls below half of ``fragment_min_gmass``, or when its
   semimajor axis is inside the rigid Roche limit. A seed in the rigid Roche limit is then spread into the ring. The
   gap between the two mass thresholds keeps a body near the cut-off from switching back and forth. Its eccentricity,
   inclination and spin are lost. Unbound and retrograde bodies are left to SyMBA.
@@ -223,7 +223,7 @@ seeds and bodies are all at the same time.
   inside the rigid Roche limit, its mass becomes ring material; otherwise it becomes one seed with its total mass, as if
   its members had gathered into one body. Outside the ring a swarm does not feel the ring as one body.
 
-Set ``gmtiny`` to ``minimum_fragment_gmass`` to make every SyMBA body interact fully with the others. A smaller
+Set ``gmtiny`` to ``fragment_min_gmass`` to make every SyMBA body interact fully with the others. A smaller
 ``gmtiny`` makes the lighter bodies semi-interacting, as in SyMBA.
 
 Energy, angular momentum and mass

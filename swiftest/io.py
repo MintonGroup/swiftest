@@ -15,6 +15,7 @@ import os
 import re
 import sys
 import warnings
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any, Literal
 
@@ -430,11 +431,11 @@ def write_yaml_param(param: dict, param_file_name: os.PathLike | str) -> None:
     """
     Write a parameter dictionary as a Swiftest YAML parameter file (``param.yaml``).
 
-    The keys are grouped in the sections of the parameter schema, in lower case. The extensions that are switched on
-    are listed in an ``extensions`` block, each with its settings under it without its prefix (``RINGMOONS_NBINS`` is
-    ``nbins`` under ``ringmoons``), as in the ``extensions`` argument of :class:`swiftest.Simulation`. Any other key the
-    schema does not know goes in an ``extra`` block, which the Fortran reader passes on like the classic parameter file
-    does.
+    Each key goes to its path in the parameter schema: a section, and the groups nested in it (``TIDE_MODEL`` is
+    ``model`` in ``physics``, ``tides``). The master switch of radiation is on if any of its effects is. The extensions that are switched on are listed in an
+    ``extensions`` block, each with its settings under it without its prefix (``RINGMOONS_NBINS`` is ``nbins`` under
+    ``ringmoons``), as in the ``extensions`` argument of :class:`swiftest.Simulation`. Any other key the schema does not
+    know goes in an ``extra`` block, which the Fortran reader passes on like the classic parameter file does.
 
     Parameters
     ----------
@@ -445,45 +446,129 @@ def write_yaml_param(param: dict, param_file_name: os.PathLike | str) -> None:
     """
     from . import extensions
 
-    blocks: dict[str, list[tuple[str, Any]]] = {section: [] for section in _SCHEMA.sections}
-    # The extensions that are switched on, each with its settings without its prefix; those that are off, and their
-    # settings, are left out
-    ext_on = {name: [] for name in extensions.Extension.available() if extensions._truthy(param.get(name.upper(), False))}
-    for key, value in param.items():
+    # The extensions that are switched on; those that are off, and their settings, are left out
+    ext_on = {name for name in extensions.Extension.available() if extensions._truthy(param.get(name.upper(), False))}
+    entries: list[tuple[str, str]] = []  # path and formatted value
+    param = dict(param)
+    off = param.pop("RADIATION_ENABLED", None) is False
+    radiation = not off and any(extensions._truthy(param.get(key, False)) for key in _params.RADIATION_SWITCHES)
+    if off or radiation or "FACET_RADIATION" in param:  # else it depends on the bodies, and is left to the solver
+        param["RADIATION_ENABLED"] = radiation
+        if (off or radiation) == extensions._truthy(param.get("FACET_RADIATION", False)):
+            param.pop("FACET_RADIATION", None)  # Meshes follow the master switch unless the file says otherwise
+    order = {p.key: i for i, p in enumerate(_SCHEMA.parameters)}
+    for key, value in sorted(param.items(), key=lambda kv: order.get(kv[0], len(order))):
         if key == "! VERSION" or value is None or (isinstance(value, str) and value == ""):
             continue
         ext = extensions.extension_block_of(key)
-        if ext is not None:
-            if ext in ext_on and key != ext.upper():
-                ext_on[ext].append((key, value))
-            continue
         p = _SCHEMA.by_key.get(key)
-        if p is not None:
-            blocks[p.section].append((key, value))
+        if ext is not None:
+            if ext not in ext_on or key == ext.upper():
+                continue
+            path = f"extensions.{ext}.{key[len(ext) + 1 :].lower()}"
+        elif p is not None:
+            path = p.path
+            if path.startswith("extensions.") and path.split(".")[1] not in ext_on:
+                continue
         else:
-            blocks.setdefault("extra", []).append((key, value))
-    order = {p.key: i for i, p in enumerate(_SCHEMA.parameters)}
+            path = f"extra.{key.lower()}"
+        entries.append((path, _yaml_value(key, value)))
+    entries += [
+        (f"extensions.{ext}", "{}") for ext in sorted(ext_on) if not any(p.startswith(f"extensions.{ext}.") for p, _ in entries)
+    ]
+
+    top = [p.path for p in _SCHEMA.parameters if not p.section]
+    tree: dict[str, Any] = {name: {} for name in (*top, *_SCHEMA.sections, "extra")}
+    for path, text in entries:
+        *groups, name = path.split(".")
+        node = tree
+        for group in groups:
+            node = node.setdefault(group, {})
+        node[name] = text
+
+    def lines(node: dict[str, Any], indent: str = "") -> Iterator[str]:
+        for name, value in node.items():
+            if isinstance(value, str):
+                yield f"{indent}{name}: {value}"
+            elif value:
+                yield f"{indent}{name}:"
+                yield from lines(value, indent + "  ")
+
     with atomic_open(param_file_name) as outfile:
         print(f"# Swiftest parameters (schema {_SCHEMA.version})", file=outfile)
-        for section, entries in blocks.items():
-            if not entries:
-                continue
-            print(f"{section}:", file=outfile)
-            for key, value in sorted(entries, key=lambda kv: order.get(kv[0], len(order))):
-                print(f"  {key.lower()}: {_yaml_value(key, value)}", file=outfile)
-        if ext_on:
-            print("extensions:", file=outfile)
-            for name, settings in ext_on.items():
-                if not settings:
-                    print(f"  {name}: {{}}", file=outfile)
-                    continue
-                print(f"  {name}:", file=outfile)
-                for key, value in sorted(settings, key=lambda kv: order.get(kv[0], len(order))):
-                    print(f"    {key[len(name) + 1 :].lower()}: {_yaml_value(key, value)}", file=outfile)
+        for line in lines(tree):
+            print(line, file=outfile)
     return
 
 
-def read_yaml_param(param_file_name: os.PathLike | str, param: dict, verbose: bool = True) -> dict:
+def _flatten_yaml_param(raw: dict, source: Any, flat_form: bool = False) -> tuple[dict[str, Any], set[str]]:
+    """
+    The parameters of a parsed YAML parameter file by their keys, and the keys that switch an extension.
+
+    With ``flat_form``, a setting of a core section is found by its key wherever it is, as in the files that development
+    versions wrote before the sections had groups.
+    """
+    flat: dict[str, Any] = {}
+    switches: set[str] = set()
+
+    def walk(node: dict, path: str) -> None:
+        for name, value in node.items():
+            here = f"{path}.{str(name).lower()}"
+            p = _SCHEMA.by_path.get(here)
+            if p is None and flat_form:
+                p = _SCHEMA.by_key.get(str(name).upper())
+            if p is not None:
+                if isinstance(value, dict):
+                    raise ValueError(f"{source}: {here} takes a value, not a group of settings")
+                flat[p.key] = value
+            elif here in _SCHEMA.groups and (value is None or isinstance(value, dict)):
+                walk(value or {}, here)
+            elif here in _SCHEMA.groups:
+                raise ValueError(f"{source}: {here} is a group of settings, indented under it")
+            else:
+                raise ValueError(f"{source}: {_SCHEMA.misplaced(here)}")
+
+    for name, value in raw.items():
+        section = str(name).lower()
+        if section == "extensions":
+            # Each entry switches an extension on (unless it is false), with its settings under it without the prefix
+            if not isinstance(value, dict):
+                raise ValueError(f"{source}: extensions is a mapping of extension names to their settings")
+            for ext, settings in value.items():
+                ext_key = str(ext).upper()
+                switches.add(ext_key)
+                if isinstance(settings, bool):
+                    flat[ext_key] = settings
+                    continue
+                if settings is not None and not isinstance(settings, dict):
+                    raise ValueError(f"{source}: the extension {ext} takes its settings as a mapping, or true or false")
+                flat[ext_key] = True
+                for key, val in (settings or {}).items():
+                    if isinstance(val, dict):
+                        raise ValueError(f"{source}: the settings of an extension do not nest ({ext}.{key})")  # noqa: TRY004
+                    known = _SCHEMA.by_path.get(f"extensions.{ext_key.lower()}.{str(key).lower()}")
+                    flat[known.key if known is not None else f"{ext_key}_{str(key).upper()}"] = val
+        elif section in _SCHEMA.sections or (flat_form and section in ("collisions", "ringmoons")):
+            if value is not None and not isinstance(value, dict):
+                raise ValueError(f"{source}: {section} is a section, with its settings indented under it")
+            walk(value or {}, section)
+        elif section in _SCHEMA.by_path:  # a setting at the top of the file
+            if isinstance(value, dict):
+                raise ValueError(f"{source}: {section} takes a value, not a group of settings")  # noqa: TRY004
+            flat[_SCHEMA.by_path[section].key] = value
+        elif isinstance(value, dict):  # the block of an extension that Python does not know
+            for key, val in value.items():
+                if isinstance(val, dict):
+                    raise ValueError(f"{source}: the block {name} nests only one level deep ({name}.{key})")  # noqa: TRY004
+                flat[str(key).upper()] = val
+        elif flat_form:
+            flat[section.upper()] = value
+        else:
+            raise ValueError(f"{source}: {_SCHEMA.misplaced(section)}")
+    return flat, switches
+
+
+def read_yaml_param(param_file_name: os.PathLike | str, param: dict, verbose: bool = True, *, flat_form: bool = False) -> dict:
     """
     Read a Swiftest YAML parameter file (``param.yaml``) into a parameter dictionary.
 
@@ -499,11 +584,19 @@ def read_yaml_param(param_file_name: os.PathLike | str, param: dict, verbose: bo
         The dictionary to store the parameters in.
     verbose : bool, default True
         Print out information about the file being read.
+    flat_form : bool, default False
+        Also accept the form that development versions wrote before the sections had groups. ``swiftest-migrate --param``
+        uses it to convert such a file.
 
     Returns
     -------
     dict
         The parameter dictionary.
+
+    Raises
+    ------
+    ValueError
+        A setting is unknown or out of its place.
     """
     import yaml
 
@@ -515,34 +608,7 @@ def read_yaml_param(param_file_name: os.PathLike | str, param: dict, verbose: bo
     raw = yaml.safe_load(text) or {}
     if not isinstance(raw, dict):
         raise ValueError(f"{param_file_name}: a parameter file is a mapping of sections and keys")  # noqa: TRY004 (a malformed file)
-    flat: dict[str, Any] = {}
-    switches = set()
-    for name, value in raw.items():
-        if str(name).lower() == "extensions":
-            # Each entry switches an extension on (unless it is false), with its settings under it without the prefix
-            if not isinstance(value, dict):
-                raise ValueError(f"{param_file_name}: extensions is a mapping of extension names to their settings")  # noqa: TRY004 (a malformed file)
-            for ext, settings in value.items():
-                ext_key = str(ext).upper()
-                switches.add(ext_key)
-                if isinstance(settings, bool):
-                    flat[ext_key] = settings
-                    continue
-                if settings is not None and not isinstance(settings, dict):
-                    raise ValueError(f"{param_file_name}: the extension {ext} takes its settings as a mapping, or true or false")  # noqa: TRY004 (a malformed file)
-                flat[ext_key] = True
-                for key, val in (settings or {}).items():
-                    if isinstance(val, dict):
-                        raise ValueError(f"{param_file_name}: the settings of an extension do not nest ({ext}.{key})")  # noqa: TRY004 (a malformed file)
-                    flat[f"{ext_key}_{str(key).upper()}"] = val
-            continue
-        if isinstance(value, dict):
-            for key, val in value.items():
-                if isinstance(val, dict):
-                    raise ValueError(f"{param_file_name}: sections nest only one level deep ({name}.{key})")  # noqa: TRY004 (a malformed file)
-                flat[str(key).upper()] = val
-        else:
-            flat[str(name).upper()] = value
+    flat, switches = _flatten_yaml_param(raw, param_file_name, flat_form)
 
     param["! VERSION"] = "Swiftest parameter input file"
     for key, value in flat.items():
@@ -575,6 +641,18 @@ def read_yaml_param(param_file_name: os.PathLike | str, param: dict, verbose: bo
             param[key] = " ".join(str(v) for v in value)
         else:
             param[key] = str(value)
+    # The master switch of radiation is kept only when it turns off effects that the file switches on: otherwise it follows
+    # from their switches (see write_yaml_param). The values that param came with, such as the defaults, do not count
+    given = {key for key in (*_params.RADIATION_SWITCHES, "BYORP_FILE") if flat.get(key) is not None}
+    enabled = param.pop("RADIATION_ENABLED", None) if flat.get("RADIATION_ENABLED") is not None else None
+    param.pop("RADIATION_ENABLED", None)
+    if enabled is False:
+        if any(param[key] for key in given):
+            param["RADIATION_ENABLED"] = False
+        else:
+            param["FACET_RADIATION"] = False
+    elif enabled and "FACET_RADIATION" not in given:
+        param["FACET_RADIATION"] = True
     return param
 
 

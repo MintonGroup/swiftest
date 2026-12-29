@@ -4,6 +4,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+import yaml
 
 import swiftest
 
@@ -136,59 +137,68 @@ def test_log_is_the_same_for_every_display_style(tmp_path):
     assert len(rows) == 5
 
 
-def _log_params(log: Path) -> dict[str, str]:
-    """The parameters echoed at the top of a log, before its start banner."""
-    params = {}
-    for line in log.read_text().splitlines():
-        if "*****" in line:
-            break
-        fields = line.split()
-        if fields:
-            params[fields[0]] = " ".join(fields[1:])
-    return params
+def _log_params(log: Path) -> dict:
+    """The parameter file recorded at the top of a log."""
+    header = log.read_text().split("\n\n", 1)[0]
+    assert header.startswith("# Swiftest parameters in use, from param")
+    return yaml.safe_load(header)
 
 
+@pytest.mark.parametrize("param_file", ["param.yaml", "param.in"])
 @pytest.mark.parametrize(
     ("integrator", "features", "shown", "hidden"),
     [
         (
             "whm",
             {},
-            ["CHK_CLOSE", "TIDES", "YARKOVSKY", "RADIATION", "COARRAY"],
-            [
-                "TIDE_MODEL",
-                "YARKOVSKY_MODEL",
-                "YARKOVSKY_NLAYER",
-                "RADIATION_SHADOW_MIN_RADIUS",
-                "COLLISION_MODEL",
-                "GMTINY",
-                "ENCOUNTER_CHECK_PLPL",
-                "ENCOUNTER_CHECK_PLTP",
-                "ENCOUNTER_SAVE",
-            ],
+            {
+                "gr": True,
+                "extra_force": False,
+                "rotation": {"enabled": True, "rigid": False},
+                "tides": {"enabled": False},
+                "radiation": {"enabled": False},
+            },
+            ["COLLISION_MODEL", "TIDE_MODEL", "GMTINY", "ENCOUNTER_CHECK_PLPL", "YARKOVSKY", "ENCOUNTER_SAVE"],
         ),
         (
             "symba",
-            {"tides": True},
-            ["TIDE_MODEL", "GMTINY", "COLLISION_MODEL", "ENCOUNTER_CHECK_PLPL", "ENCOUNTER_SAVE"],
-            ["YARKOVSKY_MODEL", "YARKOVSKY_RHO_CP", "COARRAY"],
+            {"tides": True, "general_relativity": False},
+            {"gr": False, "tides": {"enabled": True, "model": "CONSTANT_TIME_LAG"}, "radiation": {"enabled": False}},
+            ["YARKOVSKY", "YARKOVSKY_MODEL", "RADIATION", "YORP", "COARRAY"],
         ),
     ],
 )
-def test_log_echoes_only_parameters_in_use(tmp_path, integrator, features, shown, hidden):
+@pytest.mark.filterwarnings("ignore:The classic parameter file:FutureWarning")
+def test_log_records_the_parameters_in_use(tmp_path, integrator, features, shown, hidden, param_file):
     """
-    The log echoes a parameter that configures a feature only when the feature is in use; param.resolved.in, which a
-    restart compares against, keeps every parameter.
+    The log records the parameter file as nested YAML, from either form of the file, with the features that are
+    off shown as off, without their settings; param.resolved.in, which a restart compares against, keeps every parameter.
     """
-    sim = swiftest.Simulation(simdir=tmp_path, integrator=integrator, tstop=0.02, dt=0.01, **features, verbose=False)
+    sim = swiftest.Simulation(
+        simdir=tmp_path, param_file=param_file, integrator=integrator, tstop=0.02, dt=0.01, **features, verbose=False
+    )
     sim.add_body(name="Sun", mass=1.0, radius=0.00465, rh=[0, 0, 0], vh=[0, 0, 0], rot=[0, 0, 1.0], Ip=[0.07] * 3)
     sim.add_body(name="Jup", a=5.2, e=0.05, inc=1.0, mass=1e-3, radius=4.7e-4, rot=[0, 0, 1.0], Ip=[0.25] * 3)
     sim.run()
 
     logged = _log_params(tmp_path / "swiftest.log")
     resolved = swiftest.io.read_swiftest_param(tmp_path / "data.swiftest" / "param.resolved.in", {}, verbose=False)
-    for key in shown:
-        assert key in logged, key
+    assert logged["time"]["tstop"] == 0.02
+    assert logged["track_energy_and_momentum"] is True
+    assert {k: logged["physics"].get(k) for k in shown} == shown
+    assert ("gmtiny" in logged["physics"]) == (integrator == "symba")
+    # What is recorded is a parameter file in the present layout
+    (tmp_path / "logged.yaml").write_text(yaml.safe_dump(logged))
+    logged_keys = swiftest.io.read_yaml_param(tmp_path / "logged.yaml", {}, verbose=False)
+    given = (
+        swiftest.io.read_swiftest_param(tmp_path / param_file, {}, verbose=False)
+        if param_file == "param.in"
+        else (swiftest.io.read_yaml_param(tmp_path / param_file, {}, verbose=False))
+    )
+    for key, value in logged_keys.items():
+        if key == "FACET_RADIATION":
+            continue  # follows from the master switch of radiation
+        assert np.all(value == given[key]), key
     for key in hidden:
-        assert key not in logged, key
+        assert key not in logged_keys, key
         assert key in resolved, key

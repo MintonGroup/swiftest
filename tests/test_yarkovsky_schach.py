@@ -125,11 +125,10 @@ def _mars(simdir: Path, yarkovsky_schach: bool = True, **kwargs) -> swiftest.Sim
     sim = swiftest.Simulation(
         simdir=simdir,
         integrator="symba",
-        extensions={"ringmoons": {"conversions": False}},
+        extensions={"ringmoons": {"conversions": False, "yarkovsky_schach": yarkovsky_schach}},
         MU2KG=m_cb,
         DU2M=r_cb,
         TU="yr",
-        yarkovsky_schach=yarkovsky_schach,
         verbose=False,
         **kwargs,
     )

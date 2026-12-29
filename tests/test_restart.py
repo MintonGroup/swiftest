@@ -59,9 +59,9 @@ collision_type = [
 ]
 
 # ----------------------------------------------------------------------------------------------------------------------
-# To increase the number of bodies generated in each collision type, decrease the value of the corresponding nfrag_reduction number
+# To increase the number of bodies generated in each collision type, decrease the value of the corresponding fragment_reduction number
 # ----------------------------------------------------------------------------------------------------------------------
-nfrag_reduction = {
+fragment_reduction = {
     "disruption_headon": 10.0,
     "disruption_off_axis": 10.0,
     "supercatastrophic_headon": 10.0,
@@ -472,13 +472,13 @@ class TestSwiftestRestart(unittest.TestCase):
             )
 
             # Set fragmentation parameters
-            minimum_fragment_gmass = 0.01 * body_Gmass[style][1]
+            fragment_min_gmass = 0.01 * body_Gmass[style][1]
             gmtiny = 0.50 * body_Gmass[style][1]
             sim.set_parameter(
                 encounter_save=encounter_save,
                 gmtiny=gmtiny,
-                minimum_fragment_gmass=minimum_fragment_gmass,
-                nfrag_reduction=nfrag_reduction[style],
+                fragment_min_gmass=fragment_min_gmass,
+                fragment_reduction=fragment_reduction[style],
             )
             try:
                 sim.run(dt=tstop[style] / 4, tstop=tstop[style], istep_out=1, dump_cadence=2)
@@ -503,8 +503,8 @@ class TestSwiftestRestart(unittest.TestCase):
             sim_repeat.set_parameter(
                 encounter_save=encounter_save,
                 gmtiny=gmtiny,
-                minimum_fragment_gmass=minimum_fragment_gmass,
-                nfrag_reduction=nfrag_reduction[style],
+                fragment_min_gmass=fragment_min_gmass,
+                fragment_reduction=fragment_reduction[style],
             )
             try:
                 sim_repeat.run(dt=tstop[style] / 4, tstop=tstop[style], istep_out=1, dump_cadence=2)

@@ -121,7 +121,7 @@ archive model can be read at a coarser resolution, or simplified first.
 Choosing the collision geometry
 ===============================
 
-``collision_geometry`` (``COLLISION_GEOMETRY`` in ``param.yaml``) chooses what stands in for each body:
+``collision_geometry`` (``geometry`` under ``physics``, ``collisions`` in ``param.yaml``) chooses what stands in for each body:
 
 ``"SPHERE"`` (default)
     Every body is its sphere, as before. The fastest.

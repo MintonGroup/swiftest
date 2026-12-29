@@ -177,8 +177,8 @@ tables. Its settings then take astropy Quantities (``sim.mine.set_parameter(dens
 their units in the output, and convert with ``to_units``, just as the core's do. A G*mass may be given as a mass
 Quantity. The base class's ``set_parameter``, ``get_parameter`` and ``load_parameters`` work from ``parameters``; an
 extension that needs more (checks, aliases) overrides ``set_parameter`` and converts with ``convert_settings``. The
-settings of an extension that ships with Swiftest, such as Ringmoons, are entries of ``parameters.yaml`` in the section
-named for it, with their units, and ``Extension.register`` takes them from there; one declared again in ``parameters``
+settings of an extension that ships with Swiftest, such as Ringmoons, are entries of ``parameters.yaml`` under
+``extensions`` and its name, with their units, and ``Extension.register`` takes them from there; one declared again in ``parameters``
 is an error. A setting's name is a key of ``param.yaml``, so it may not be one that YAML reads as a boolean (``on``,
 ``yes``, ``n``).
 

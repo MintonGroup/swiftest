@@ -565,7 +565,7 @@ class TestSwiftestIO(unittest.TestCase):
         rot_vectors = [np.array([0.0, 0.0, 0.0]), np.array([0.0, 0.0, 0.0])]
         body_Gmass = [1e-7, 1e-9]
         tstop = 2.0e-3
-        nfrag_reduction = 10.0
+        fragment_reduction = 10.0
         density = 3000 * swiftest.AU2M**3 / swiftest.MSun
         GU = swiftest.GMSun * swiftest.YR2S**2 / swiftest.AU2M**3
         body_radius = [((Gmass / GU) / (4.0 / 3.0 * np.pi * density)) ** (1.0 / 3.0) for Gmass in body_Gmass]
@@ -575,7 +575,7 @@ class TestSwiftestIO(unittest.TestCase):
         sim.add_body(name=names, Gmass=body_Gmass, radius=body_radius, rh=pos_vectors, vh=vel_vectors, rot=rot_vectors)
 
         # Set fragmentation parameters
-        minimum_fragment_gmass = 0.01 * body_Gmass[1]
+        fragment_min_gmass = 0.01 * body_Gmass[1]
         gmtiny = 0.50 * body_Gmass[1]
         sim.set_parameter(
             collision_model="fraggle",
@@ -583,8 +583,8 @@ class TestSwiftestIO(unittest.TestCase):
             # reading back every encounter substep.
             encounter_save="closest",
             gmtiny=gmtiny,
-            minimum_fragment_gmass=minimum_fragment_gmass,
-            nfrag_reduction=nfrag_reduction,
+            fragment_min_gmass=fragment_min_gmass,
+            fragment_reduction=fragment_reduction,
         )
         sim.run(dt=tstop / 4, tstop=tstop, istep_out=1, dump_cadence=0)
 

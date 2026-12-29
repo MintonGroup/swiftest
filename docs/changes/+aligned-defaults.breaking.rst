@@ -5,4 +5,4 @@ when the file does not give them; logical parameters can now be turned off as we
 leaving ``GR`` out). For the Python frontend, a new simulation has no ``rmax`` or ``eject`` (``CHK_RMAX`` and ``CHK_EJECT``
 are -1, which turns the checks off) instead of 10000 AU, so a body is discarded for its distance only when one is set; an
 unset bound of ``CHK_QMIN_RANGE`` leaves the range open on that side; and ``MIN_GMFRAG`` is -1, which makes Fraggle use
-``GMTINY``, instead of 0. A negative ``minimum_fragment_gmass`` asks for the same.
+``GMTINY``, instead of 0. A negative ``fragment_min_gmass`` asks for the same.

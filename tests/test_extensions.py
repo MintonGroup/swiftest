@@ -252,7 +252,7 @@ def test_mass_for_a_gmass(tmp_path):
     import astropy.units as u
 
     sim = _sim(tmp_path, integrator="symba")
-    sim.set_parameter(gmtiny=1e-9 * u.Msun, minimum_fragment_gmass=3e-10 * u.Msun)
+    sim.set_parameter(gmtiny=1e-9 * u.Msun, fragment_min_gmass=3e-10 * u.Msun)
     assert sim.param["GMTINY"] == pytest.approx(1e-9 * sim.GU, rel=1e-12)
     assert sim.param["MIN_GMFRAG"] == pytest.approx(3e-10 * sim.GU, rel=1e-12)
 
