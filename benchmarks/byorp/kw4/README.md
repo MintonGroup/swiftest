@@ -42,8 +42,9 @@ With the full trajectories on disk, only the two analysis commands are needed.
 
 ## Four solar revolutions
 
-Gallery example 3.10 follows the inward orientation for 751.56 days
-(about 1,035 mutual periods). Use the following from this directory.
+These runs follow the inward orientation for 751.56 days (about 1,035 mutual periods). Gallery example 3.10 follows
+the same arc with general relativity, both polyhedra, thermal inertia, self-heating and mutual heating. Use the
+following from this directory.
 
 ```sh
 python compare.py long
@@ -57,9 +58,8 @@ the first and last 16 mutual periods. The individual fits are consecutive
 segments of the same trajectories. They share the phase differences
 accumulated in earlier segments.
 
-To reuse the runs for the gallery, set `SWIFTEST_KW4_RUNS` to the
-absolute path of the runs directory before rendering. By default the
-downloadable Python script and notebook run all eight integrations.
+The gallery example does not use these trajectories. It keeps its own in the directory named by
+`SWIFTEST_KW4_RUNS`, if that is set.
 
 ## Physical setup
 

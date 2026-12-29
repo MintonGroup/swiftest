@@ -4,14 +4,21 @@ Sunlight and rubble-pile tides on Moshup and Squannit
 
 How much does the mutual orbit of (66391) 1999 KW4 expand as the binary
 passes perihelion? In example 3.9 we saw why the leading hemisphere
-matters. Here both radar shapes rotate freely. Swiftest sums photon
-forces and torques on their illuminated triangles without imposing
-synchronization or a BYORP rate.
+matters. Here we turn on all the physics that Swiftest has for such a pair:
+
+- the exact gravity of both radar shapes,
+- free rotation of both bodies, with no synchronization imposed,
+- general relativity,
+- tides in two rubble piles, and
+- photon forces and torques summed over the triangles of both meshes, with
+  eclipses, shadows, thermal inertia, the light that facets exchange and the
+  light that each body sends to the other. No BYORP rate is prescribed.
 
 We compare with the roughly **7 cm per year** expansion predicted by
-`McMahon & Scheeres (2010) <https://doi.org/10.1016/j.icarus.2010.05.016>`_.
-That secular estimate concerns radiation alone. We will also let both bodies
-dissipate tidal energy and change the degree of the gravity expansion.
+`McMahon & Scheeres (2010) <https://doi.org/10.1016/j.icarus.2010.05.016>`_
+for radiation alone, and with the **1.2 ± 0.3 cm per year** that
+`Scheirich et al. (2021) <https://arxiv.org/abs/1912.06456>`_ measured
+from two decades of mutual events.
 """
 
 import hashlib
@@ -108,19 +115,38 @@ P = 2 * np.pi / N
 Z = np.array([0.0, 0.0, 1.0])
 
 
-orbits, steps = 4, 128
+orbits, steps, samples = 4, 128, 4
 duration = orbits * YEAR
 dt = duration / round(duration / P * steps)
 
 # %%
-# At this separation, mesh harmonics to degrees 16 and 12 closely
-# reproduce the polyhedral fields. Each acts at the companion's centre
-# of mass. In the degree-two comparison Squannit's principal moments
-# supply its quadrupole. The radiation meshes stay the same.
+# Every effect at once
+# --------------------
+#
+# With ``shape_gravity`` a body near the other feels the gravity of its uniform
+# polyhedron. The two settings ``shape_gravity_inner`` and ``shape_gravity_outer``
+# move the change to spherical harmonics outside the orbit. The rubble-pile
+# preset from example 3.8 supplies the response of both bodies to tides.
+#
+# The heat that a surface stores delays its emission. Moshup's thermal inertia
+# is not well known. We take 150 in SI units, the mean that `Rozitis et al.
+# <https://www.asu.cas.cz/~didymos/contents/abstracts/pdf/abstracts_0014.pdf>`_
+# found for seven binary near-Earth asteroids, with an assumed Bond albedo
+# of 0.1 and emissivity of 0.9.
+#
+# ``light`` picks one of three models. *Dark* has no sunlight, *simple* has
+# shadows on surfaces that give off at once all that they absorb, and *full*
+# adds the rest. General relativity and the Sun's gravity act in all of them.
 
 
-def integrate(high, tides, lit):
+def integrate(light, tides):
     response = {"rheology": "rubble_pile"} if tides else {}
+    settings = {}
+    if light == "full":
+        response.update(gamma=150.0, albedo=0.1, emissivity=0.9)
+        settings = {"mesh_mutual_heating": True}
+    elif light == "simple":
+        settings = {"mesh_self_interaction": "SHADOW"}
     with tempfile.TemporaryDirectory() as root:
         sim = swiftest.Simulation(
             simdir=root,
@@ -128,19 +154,23 @@ def integrate(high, tides, lit):
             DU="m",
             MU="kg",
             TU="s",
-            general_relativity=False,
+            general_relativity=True,
             rotation=True,
-            mesh_radiation=lit,
+            shape_gravity_inner=10.0,
+            shape_gravity_outer=11.0,
+            mesh_radiation=light != "dark",
             dt=dt,
             tstop=duration,
-            istep_out=steps // 16,
+            istep_out=steps // samples,
             verbose=False,
+            **settings,
         )
         sim.add_body(
             name="Moshup",
             mass=MA,
             shape=alpha,
-            shape_lmax=16 if high else 2,
+            shape_lmax=16,
+            shape_gravity=True,
             rh=Z * 0,
             vh=Z * 0,
             rot=alpha_rot.apply(Z) * 360 / (2.7645 * 3600),
@@ -151,7 +181,8 @@ def integrate(high, tides, lit):
             name="Squannit",
             mass=MB,
             shape=beta,
-            shape_lmax=12 if high else 0,
+            shape_lmax=12,
+            shape_gravity=True,
             rh=[A * (1 - E), 0, 0],
             vh=[0, N * A * np.sqrt((1 + E) / (1 - E)), 0],
             rot=Z * np.degrees(N),
@@ -177,39 +208,32 @@ def integrate(high, tides, lit):
 # Matched experiments
 # -------------------
 #
-# For each field run four combinations of sunlight and tidal response.
-# The illuminated cases include incident momentum, instantaneous Lambertian
-# emission, self-shadowing and eclipses. The rubble-pile preset from
-# example 3.8 supplies estimated material properties for both bodies.
-#
-# The eight integrations can take tens of minutes. To reuse benchmark
-# trajectories set ``SWIFTEST_KW4_RUNS`` to the directory produced by
-# ``benchmarks/byorp/kw4/compare.py long``. Otherwise run from scratch.
+# The integrations take tens of minutes in all, and each one with the full
+# light model needs 12 GB of temporary disk space for the temperatures under
+# all the facets. Set ``SWIFTEST_KW4_RUNS`` to a directory to keep the
+# trajectories there and use them again.
 
 
-def trajectory(high, tides, lit):
+def trajectory(light, tides):
     cache = os.getenv("SWIFTEST_KW4_RUNS")
     if not cache:
-        return integrate(high, tides, lit)
-    model = ("harm" if high else "quad") + ("tide" if tides else "")
-    state = "in" if lit else "dark_in"
-    path = Path(cache) / f"{model}_{state}_{steps}_{duration / 86400:g}d_k{steps}.npz"
+        return integrate(light, tides)
+    path = Path(cache) / f"{light}_{'tide' if tides else 'rigid'}.npz"
+    if not path.exists():
+        time, values = integrate(light, tides)
+        np.savez(path, t=time, a=values)
     with np.load(path) as run:
-        if int(run["multiplier"]) != steps:
-            raise ValueError("Unexpected outer step")
         return run["t"], run["a"]
 
 
 axis = {}
-for high in (False, True):
-    for tides in (False, True):
-        for lit in (False, True):
-            time, values = trajectory(high, tides, lit)
-            if not axis:
-                t = time
-            if not np.array_equal(time, t) or not np.isclose(time[-1], duration) or not np.isfinite(values).all():
-                raise ValueError("Expected complete trajectories on the same grid")
-            axis[high, tides, lit] = values
+for case in [("dark", False), ("dark", True), ("simple", True), ("full", False), ("full", True)]:
+    time, values = trajectory(*case)
+    if not axis:
+        t = time
+    if not np.array_equal(time, t) or not np.isclose(time[-1], duration) or not np.isfinite(values).all():
+        raise ValueError("Expected complete trajectories on the same grid")
+    axis[case] = values
 
 # %%
 # Separate the two contributions
@@ -235,41 +259,56 @@ def average(values):
     return [values[group].mean() for group in groups]
 
 
-fig, panels = plt.subplots(2, 1, figsize=(9, 6), layout="constrained", sharex=True)
-for high, label, color in [(False, "Degree two", "#ae4b17"), (True, "Degrees 16 and 12", "#086978")]:
-    rigid = 100 * (axis[high, False, True] - axis[high, False, False])
-    tidal = 100 * (axis[high, True, False] - axis[high, False, False])
-    recoil = 100 * (axis[high, True, True] - axis[high, True, False])
-    rates = [np.polyfit(x, y, 1)[0] for x, y in [(exposure, rigid), (years, tidal), (exposure, recoil)]]
-    print(
-        f"{label} (cm/yr)   radiation alone {rates[0]:+.2f}   tides alone {rates[1]:+.2f}   "
-        f"radiation with tides {rates[2]:+.2f}   sum {rates[1] + rates[2]:+.2f}"
-    )
-    panels[0].plot(average(years), average(rigid), color=color, label=label)
-    panels[1].plot(average(years), average(tidal + recoil), color=color, label=label)
-panels[0].plot(years, 7 * exposure, "--", color="0.35", label="Secular estimate at matched exposure")
-panels[1].plot(average(years), average(tidal), "--", color="0.35", label="Tides alone, degrees 16 and 12")
-for panel, title in zip(panels, ["Radiation alone", "Radiation and rubble-pile tides"], strict=True):
-    for passage in range(orbits):
-        panel.axvline((passage + 0.5) * YEAR / Julian_year, color="0.75", ls=":", zorder=0)
-    panel.set(title=title, ylabel="Change relative to control (cm)", xlim=(0, years[-1]))
-    panel.legend(frameon=False, loc="upper left")
-panels[1].set_xlabel("Julian years from aphelion")
+def rate(x, y):
+    return np.polyfit(x, y, 1)[0]
+
+
+tidal = 100 * (axis["dark", True] - axis["dark", False])
+print(f"Tides alone                 {rate(years, tidal):+.2f} cm/yr")
+recoil = {}
+for light, tides, label in [
+    ("simple", True, "Simple light, with tides"),
+    ("full", False, "Full light, rigid bodies"),
+    ("full", True, "Full light, with tides"),
+]:
+    recoil[light, tides] = 100 * (axis[light, tides] - axis["dark", tides])
+    print(f"{label:<27} {rate(exposure, recoil[light, tides]):+.2f} cm/yr")
+total = rate(years, tidal) + rate(exposure, recoil["full", True])
+print(f"Full light and tides        {total:+.2f} cm/yr")
+
+fig, ax = plt.subplots(figsize=(9, 5.5), layout="constrained")
+ax.plot(average(years), average(tidal + recoil["full", True]), lw=2, color="#086978", label="All physics")
+ax.plot(average(years), average(recoil["full", True]), color="#d1702a", label="Full light alone")
+ax.plot(average(years), average(recoil["simple", True]), ":", lw=2.5, color="#5b2a0c", label="Simple light alone")
+ax.plot(average(years), average(tidal), color="#7a4a9e", label="Tides alone")
+ax.plot(years, 7 * exposure, "--", color="0.35", label="McMahon & Scheeres (2010), light alone, at matched exposure")
+ax.fill_between(years, 0.9 * years, 1.5 * years, color="0.75", label="Observed, Scheirich et al. (2021)")
+for passage in range(orbits):
+    ax.axvline((passage + 0.5) * YEAR / Julian_year, color="0.75", ls=":", zorder=0)
+ax.set(xlabel="Julian years from aphelion", ylabel="Change of the semimajor axis (cm)", xlim=(0, years[-1]))
+ax.legend(frameon=False, loc="upper left")
 plt.show()
 
 # %%
-# The dotted lines mark perihelia. The dashed curve in the first panel
-# distributes the paper's mean rate according to solar exposure. The
-# second panel compares each illuminated, deformable system with its own
-# rigid dark control. Changing the field at fixed initial position and
-# velocity changes the mutual phase and libration. These slopes describe
-# this initial state over four solar revolutions. A prediction for the
-# observed binary would require fitting the initial state and attitude.
+# The dotted lines mark perihelia. The dashed curve distributes
+# the paper's mean rate according to solar exposure.
 #
-# In the higher-degree rigid run, fitting each revolution separately
-# gives +12.35, +4.27, +5.12 and +11.20 cm/yr. The full fit gives
-# +6.97 cm/yr, close to the secular estimate. The first passage alone
-# would have suggested much faster expansion. With tides the combined
-# fit is +7.83 cm/yr. Comparing averages over the first and last 16
-# mutual periods gives +8.50 cm/yr, an indication of the sensitivity
-# to short-period structure even over this longer arc.
+# Sunlight alone expands the orbit by 6.9 cm/yr, close to the secular
+# estimate. Thermal inertia and the exchange of light change that by about
+# 0.1 cm/yr here, probably because these shapes have few deep hollows. Tides
+# add 0.85 cm/yr, for a sum of +7.7 cm/yr.
+#
+# That is about six times the observed expansion, so the physics that the
+# secular theory leaves out does not explain why the real binary drifts so
+# slowly. What remains uncertain is mostly the input. The BYORP effect
+# depends on details of the shape finer than the radar models resolve, and
+# tides depend on the poorly known rheology.
+#
+# These are fits to a short arc. The four revolutions taken one at a time
+# give +12.4, +4.4, +4.4 and +10.9 cm/yr for the full light model with
+# tides, because the mutual phase and libration of the lit and dark runs
+# drift apart. Over the first revolution halving the time step changes the
+# rate by less than 1%, and thermal inertias from 0 to 480 give rates from
+# +12.1 to +12.6 cm/yr. The starting phases are choices for the
+# experiment. A prediction for the observed binary would require fitting
+# the initial state and attitude.
