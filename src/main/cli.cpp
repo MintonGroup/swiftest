@@ -30,6 +30,8 @@
 #endif
 #endif
 
+extern "C" int swiftest_param_path(const char *key, int nkey, char *path, int npath);
+
 namespace {
 namespace fs = std::filesystem;
 using namespace std;
@@ -497,8 +499,16 @@ void analyze(const fs::path &dir, const string &mode, const Strings &names, cons
     throw runtime_error("cannot write CSV");
 }
 
-// A flat YAML mapping is part of Swiftest's YAML profile. Keep compound
-// classic values together so the solver's parameter parser can split them.
+// The place of a classic key in param.yaml, from the table that the solver reads the file with.
+string yaml_path(const string &key) {
+  char path[96] = {};
+  if (swiftest_param_path(key.c_str(), int(key.size()), path, int(sizeof path)))
+    throw runtime_error("unknown parameter: " + key +
+                        ". swiftest-migrate from the Swiftest Python package converts the settings of extensions");
+  return path;
+}
+
+// Convert a classic parameter file to the nested YAML that the solver and Python read.
 void migrate_param(fs::path source) {
   if (fs::is_directory(source))
     source /= "param.in";
@@ -506,8 +516,7 @@ void migrate_param(fs::path source) {
   if (!in || source.extension() != ".in")
     throw runtime_error("expected a classic .in file: " + source.string());
   string line;
-  ostringstream yaml;
-  set<string> keys;
+  map<string, string> settings; // By path, which brings the settings of each group together
   while (getline(in, line)) {
     line = trim(line.substr(0, line.find_first_of("!#")));
     if (line.empty())
@@ -518,10 +527,9 @@ void migrate_param(fs::path source) {
     string key = line.substr(0, pos), value = trim(line.substr(pos));
     for (char &c : key)
       c = char(tolower(static_cast<unsigned char>(c)));
-    if (!keys.insert(key).second ||
-        key.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789_") != string::npos)
-      throw runtime_error("duplicate or invalid parameter: " + key);
-    yaml << key << ": ";
+    if (key.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789_") != string::npos)
+      throw runtime_error("invalid parameter: " + key);
+    ostringstream yaml;
     if (key == "seed") {
       istringstream fields(value);
       int n;
@@ -538,6 +546,13 @@ void migrate_param(fs::path source) {
       if (!fields.eof())
         throw runtime_error("unexpected seed values");
       yaml << "]";
+    } else if (key == "chk_qmin_range" || key == "ext_pert_direct") {
+      istringstream fields(value);
+      yaml << "[";
+      string item;
+      for (bool more = false; fields >> item; more = true)
+        yaml << (more ? ", " : "") << item;
+      yaml << "]";
     } else if (value.find_first_of("'\"") != string::npos)
       throw runtime_error("unsupported quoted value: " + value);
     else if (value.find_first_not_of("0123456789+-eE.") == string::npos)
@@ -546,10 +561,24 @@ void migrate_param(fs::path source) {
       yaml << ((value == "YES" || value == "T") ? "true" : "false");
     else
       yaml << "'" << value << "'";
-    yaml << "\n";
+    if (!settings.emplace(yaml_path(key), yaml.str()).second)
+      throw runtime_error("duplicate parameter: " + key);
   }
-  if (in.bad() || keys.empty())
+  if (in.bad() || settings.empty())
     throw runtime_error("cannot read parameters");
+  ostringstream yaml;
+  string previous;
+  for (auto &[path, value] : settings) {
+    size_t depth = 0, first = 0;
+    for (auto dot = path.find('.'); dot != string::npos; dot = path.find('.', first)) {
+      if (previous.compare(0, dot + 1, path, 0, dot + 1))
+        yaml << string(2 * depth, ' ') << path.substr(first, dot - first) << ":\n";
+      ++depth;
+      first = dot + 1;
+    }
+    yaml << string(2 * depth, ' ') << path.substr(first) << ": " << value << "\n";
+    previous = path;
+  }
   auto target = source.replace_extension(".yaml").string();
   FILE *out = fopen(target.c_str(), "wx");
   if (!out)

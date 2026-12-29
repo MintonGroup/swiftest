@@ -69,8 +69,8 @@ contains
       self%nface = nf
       self%nray = nray
       if (allocated(self%first)) deallocate(self%first, self%col, self%view, self%area, self%sky, self%recoil, &
-                                            self%recoil_all)
-      allocate(self%first(nf + 1), self%area(nf), self%sky(nf), self%recoil(6, nf), self%recoil_all(6, nf))
+                                            self%recoil_all, self%work)
+      allocate(self%first(nf + 1), self%area(nf), self%sky(nf), self%recoil(6, nf), self%recoil_all(6, nf), self%work(nf))
       do i = 1, nf
          a(:) = mesh%tri(4:6, i) - mesh%tri(1:3, i)
          b(:) = mesh%tri(7:9, i) - mesh%tri(1:3, i)
@@ -220,60 +220,78 @@ contains
    end subroutine body_shape_exchange_setup
 
 
-   module subroutine body_shape_exchange_incident(self, radiosity, flux)
+   module subroutine body_shape_exchange_bounce(self, source, reflectivity, radiosity, total, change, largest)
       !! author: David A. Minton
       !!
-      !! Product of the sparse F with the flux leaving the faces
+      !! Product of the sparse F with the flux leaving the faces. All of an iteration shares one team of threads, as waking
+      !! it takes about as long as the work of a thread.
       implicit none
       ! Arguments
-      class(body_shape_exchange), intent(in)  :: self
-      real(DP), dimension(:),     intent(in)  :: radiosity
-      real(DP), dimension(:),     intent(out) :: flux
+      class(body_shape_exchange), intent(in)    :: self
+      real(DP), dimension(:),     intent(in)    :: source
+      real(DP),                   intent(in)    :: reflectivity
+      real(DP), dimension(:),     intent(in)    :: radiosity
+      real(DP), dimension(:),     intent(inout) :: total
+      real(DP),                   intent(out)   :: change
+      real(DP),                   intent(out)   :: largest
       ! Internals
       integer(I4B) :: i
       integer(I8B) :: k
       real(DP)     :: s
 
-      !$omp parallel do schedule(static) default(none) private(i, k, s) shared(self, radiosity, flux) &
+      change = 0.0_DP
+      largest = 0.0_DP
+      !$omp parallel do schedule(static) default(none) private(i, k, s) &
+      !$omp shared(self, source, reflectivity, radiosity, total) reduction(max:change, largest) &
       !$omp if(self%nface > PARALLEL_MIN)
       do i = 1, self%nface
          s = 0.0_DP
          do k = self%first(i), self%first(i + 1) - 1_I8B
             s = s + self%view(k) * radiosity(self%col(k))
          end do
-         flux(i) = s
+         s = source(i) + reflectivity * s
+         change = max(change, abs(s - total(i)))
+         largest = max(largest, abs(s))
+         total(i) = s
       end do
       !$omp end parallel do
 
       return
-   end subroutine body_shape_exchange_incident
+   end subroutine body_shape_exchange_bounce
 
 
-   module subroutine body_shape_exchange_solve(self, source, reflectivity, total)
+   module subroutine body_shape_exchange_solve(self, source, reflectivity, total, lguess)
       !! author: David A. Minton
       !!
       !! Follows the light from bounce to bounce (Jacobi iteration), which converges because some of it escapes each time
       implicit none
       ! Arguments
-      class(body_shape_exchange), intent(in)  :: self
-      real(DP), dimension(:),     intent(in)  :: source
-      real(DP),                   intent(in)  :: reflectivity
-      real(DP), dimension(:),     intent(out) :: total
+      class(body_shape_exchange), intent(inout) :: self
+      real(DP), dimension(:),     intent(in)    :: source
+      real(DP),                   intent(in)    :: reflectivity
+      real(DP), dimension(:),     intent(inout) :: total
+      logical, optional,          intent(in)    :: lguess
       ! Internals
       integer(I4B) :: n
-      real(DP)     :: change
-      real(DP), dimension(:), allocatable :: next
+      real(DP)     :: change, largest
+      logical      :: lstart
 
-      total(:) = source(:)
+      lstart = .false.
+      if (present(lguess)) lstart = lguess
+      if ((reflectivity <= 0.0_DP) .or. (size(self%view) == 0)) lstart = .false.
+      if (.not. lstart) total(:) = source(:)
       if ((reflectivity <= 0.0_DP) .or. (size(self%view) == 0)) return
-      allocate(next(self%nface))
+      ! total and work take turns as the last iterate and the one before it, which the change is measured from
+      self%work(:) = total(:)
       do n = 1, MAX_BOUNCE
-         call self%incident(total, next)
-         next(:) = source(:) + reflectivity * next(:)
-         change = maxval(abs(next(:) - total(:)))
-         total(:) = next(:)
-         if (change <= TOL_BOUNCE * maxval(abs(total(:)))) exit
+         if (mod(n, 2) == 1) then
+            call self%bounce(source, reflectivity, total, self%work, change, largest)
+         else
+            call self%bounce(source, reflectivity, self%work, total, change, largest)
+         end if
+         if (change <= TOL_BOUNCE * largest) exit
       end do
+      if (mod(min(n, MAX_BOUNCE), 2) == 1) total(:) = self%work(:)
 
       return
    end subroutine body_shape_exchange_solve
@@ -293,7 +311,8 @@ contains
       real(DP), dimension(NDIM) :: n, e1, e2
       real(DP)                  :: s, phi
 
-      u(:) = modulo(0.5_DP + real(int(i - 1, I8B) * nray + r, DP) * GOLDEN(:), 1.0_DP)
+      u(:) = 0.5_DP + real(int(i - 1, I8B) * nray + r, DP) * GOLDEN(:)
+      u(:) = u(:) - aint(u(:)) ! modulo(u, 1), exactly, as u > 0, without its call to fmod
       s = sqrt(u(1))
       x(:) = (1.0_DP - s) * mesh%tri(1:3, i) + s * (1.0_DP - u(2)) * mesh%tri(4:6, i) + s * u(2) * mesh%tri(7:9, i)
       n(:) = mesh%pnorm(1:3, i)

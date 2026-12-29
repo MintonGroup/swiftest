@@ -63,6 +63,7 @@ SET(STRICT_MATH_FILES
             ${SRC}/rmvs/rmvs_step.f90
             ${SRC}/shgrav/shgrav_accel.f90
             ${SRC}/shgrav/shgrav_pot.f90
+            ${SRC}/body_shape/body_shape_beam.f90
             ${SRC}/body_shape/body_shape_ellipsoid.f90
             ${SRC}/body_shape/body_shape_exchange.f90
             ${SRC}/body_shape/body_shape_field.f90

@@ -41,7 +41,8 @@ module param_yaml
    use globals
    implicit none
    private
-   public :: param_yaml_is_yaml, param_yaml_to_lines, param_yaml_from_line, param_yaml_write, PARAM_YAML_CORE_SECTIONS
+   public :: param_yaml_is_yaml, param_yaml_to_lines, param_yaml_from_line, param_yaml_write, param_yaml_path, &
+             PARAM_YAML_CORE_SECTIONS
 
    character(len=*), parameter :: PARAM_YAML_CORE_SECTIONS(*) = [character(len=24) :: &
       "time", "input", "output", "units", "checks", "physics", "algorithms", "random", "external_perturbers", &
@@ -723,6 +724,18 @@ contains
          end if
       end do
    end function rank_of
+
+
+   pure function param_yaml_path(key) result(path)
+      !! The path of a core setting with a parameter key in either case, or nothing for one the schema does not have or that
+      !! belongs to an extension.
+      implicit none
+      character(len=*), intent(in) :: key !! The key
+      character(len=:), allocatable :: path !! The path
+
+      path = path_of(to_upper(key))
+      if (index(path, "extensions.") == 1) path = ""
+   end function param_yaml_path
 
 
    pure function path_of(key) result(path)

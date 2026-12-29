@@ -77,3 +77,37 @@ program main
    call base_util_exit(SUCCESS)
 
 end program main
+
+
+function swiftest_param_path(key, nkey, path, npath) result(ierr) bind(C)
+   !! author: David A. Minton
+   !!
+   !! The path in param.yaml of a parameter of the classic file, for the native command line (cli.cpp)
+   use iso_c_binding, only: c_char, c_int, c_null_char
+   use param_yaml, only: param_yaml_path
+   implicit none
+   ! Arguments
+   integer(c_int), value,                         intent(in)  :: nkey  !! Length of the key
+   character(kind=c_char), dimension(nkey),       intent(in)  :: key   !! The parameter's key
+   integer(c_int), value,                         intent(in)  :: npath !! Room for the path, with its closing null
+   character(kind=c_char), dimension(npath),      intent(out) :: path  !! The path, padded with nulls
+   integer(c_int)                                             :: ierr  !! 1 if the key is not that of a core setting
+   ! Internals
+   character(len=nkey) :: name
+   character(len=:), allocatable :: found
+   integer :: i
+
+   do i = 1, nkey
+      name(i:i) = key(i)
+   end do
+   found = param_yaml_path(name)
+   path(:) = c_null_char
+   ierr = 1
+   if (len(found) == 0 .or. len(found) >= npath) return
+   do i = 1, len(found)
+      path(i) = found(i:i)
+   end do
+   ierr = 0
+
+   return
+end function swiftest_param_path

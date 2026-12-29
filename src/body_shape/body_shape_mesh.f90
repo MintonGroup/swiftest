@@ -30,6 +30,10 @@ submodule (body_shape) s_body_shape_mesh
    real(DP),     parameter :: FOLD_NORM = 0.45_DP !! A side whose pseudonormal (the sum of its faces' unit normals) is
                                                   !! shorter than this is folded: the normals are more than about 154
                                                   !! degrees apart
+   real(DP),     parameter :: TINY_STEP = 1.0e-200_DP
+      !! A component of a segment's step smaller than this counts as this, which keeps its inverse finite
+   real(DP),     parameter :: BOX_MARGIN = 8 * epsilon(1.0_DP)
+      !! Relative margin on where a segment enters and leaves a box, for the rounding of the test
    real(DP), dimension(NDIM), parameter :: RAY_DIR = [0.5345224838248488_DP, 0.6681531047810609_DP, &
                                                       0.5175491695067657_DP] !! Unit direction of the parity rays, off
                                                                              !! the axes and the diagonals
@@ -377,7 +381,7 @@ contains
       if (len <= 0.0_DP) return
 
       if (reff <= 0.0_DP) then
-         call segment_bvh(self, p0, d, t, ib)
+         call segment_bvh(self, p0, d, .false., t, ib)
          lhit = (ib > 0)
          if (.not. lhit) t = 1.0_DP
          return
@@ -581,7 +585,7 @@ contains
       real(DP), intent(in) :: x(3), sun(3)
       real(DP) :: t
       integer(I4B) :: hit
-      call segment_bvh(self, x, 3 * self%r_out * sun, t, hit, i)
+      call segment_bvh(self, x, 3 * self%r_out * sun, .true., t, hit, i)
       body_shape_mesh_shadowed = hit > 0
    end function body_shape_mesh_shadowed
 
@@ -599,35 +603,45 @@ contains
       integer(I4B),              intent(out) :: hit
       real(DP),                  intent(out) :: dist
 
-      call segment_bvh(self, x, 3 * self%r_out * dir, dist, hit, i)
+      call segment_bvh(self, x, 3 * self%r_out * dir, .false., dist, hit, i)
       dist = 3 * self%r_out * dist
 
       return
    end subroutine body_shape_mesh_first_hit
 
 
-   subroutine segment_bvh(mesh, p0, d, tbest, ibest, ignore)
-      !! First crossing of the segment p0 + t d, 0 <= t <= 1, with a face (Moller and Trumbore 1997), through the hierarchy
+   subroutine segment_bvh(mesh, p0, d, lany, tbest, ibest, ignore)
+      !! First crossing of the segment p0 + t d, 0 <= t <= 1, with a face (Moller and Trumbore 1997), through the hierarchy,
+      !! or any crossing at all
       implicit none
       type(body_shape_mesh),     intent(in)  :: mesh  !! The mesh
       real(DP), dimension(NDIM), intent(in)  :: p0    !! Start
       real(DP), dimension(NDIM), intent(in)  :: d     !! Step
+      logical,                   intent(in)  :: lany  !! Any crossing will do
       real(DP),                  intent(out) :: tbest !! Fraction of the step at the crossing
       integer(I4B), optional,    intent(in) :: ignore
       integer(I4B),              intent(out) :: ibest !! Index in the hierarchy's order of the face crossed (0: none)
       ! Internals
       integer(I4B), dimension(STACK_SIZE) :: stack
       integer(I4B)                        :: nstack, node, i, c1
-      real(DP)                            :: tt
+      real(DP)                            :: tt, t1, t2
+      real(DP), dimension(STACK_SIZE)     :: tstack
+      real(DP), dimension(NDIM)           :: rd
 
       tbest = 1.0_DP
       ibest = 0
+      where (abs(d(:)) > TINY_STEP)
+         rd(:) = 1.0_DP / d(:)
+      elsewhere
+         rd(:) = 1.0_DP / TINY_STEP
+      end where
       nstack = 1
       stack(1) = 1
+      tstack(1) = segment_enters_box(mesh%nbox(:, 1), p0, rd)
       do while (nstack > 0)
          node = stack(nstack)
          nstack = nstack - 1
-         if (.not. segment_meets_box(mesh%nbox(:, node), p0, d, tbest)) cycle
+         if (tstack(nstack + 1) > tbest) cycle
          if (mesh%nchild(node) == 0) then
             do i = mesh%nfirst(node), mesh%nfirst(node) + mesh%ncount(node) - 1
                if (present(ignore)) then
@@ -639,16 +653,65 @@ contains
                   ibest = i
                end if
             end do
+            if (lany .and. (ibest > 0)) return
          else
+            ! The child that the segment enters first goes on top, so that a crossing found there rules out much of the other
             c1 = mesh%nchild(node)
-            nstack = nstack + 2
-            stack(nstack - 1) = c1 + 1
-            stack(nstack) = c1
+            t1 = segment_enters_box(mesh%nbox(:, c1), p0, rd)
+            t2 = segment_enters_box(mesh%nbox(:, c1 + 1), p0, rd)
+            if (t1 <= t2) then
+               call push(c1 + 1, t2)
+               call push(c1, t1)
+            else
+               call push(c1, t1)
+               call push(c1 + 1, t2)
+            end if
          end if
       end do
 
       return
+
+   contains
+
+      subroutine push(child, t)
+         !! Puts a node on the stack if the segment enters it before the nearest crossing so far
+         implicit none
+         integer(I4B), intent(in) :: child !! The node
+         real(DP),     intent(in) :: t     !! Fraction of the step at which the segment enters it
+
+         if (t > tbest) return
+         nstack = nstack + 1
+         stack(nstack) = child
+         tstack(nstack) = t
+
+         return
+      end subroutine push
+
    end subroutine segment_bvh
+
+
+   pure function segment_enters_box(box, p0, rd) result(t)
+      !! Fraction of the step at which the segment p0 + t d, 0 <= t <= 1, enters the box, or 2 if it does not meet it. The
+      !! box is taken a few roundings larger than it is, so that no face on its border is missed.
+      implicit none
+      real(DP), dimension(6),    intent(in) :: box !! Low corner, high corner
+      real(DP), dimension(NDIM), intent(in) :: p0  !! Start
+      real(DP), dimension(NDIM), intent(in) :: rd  !! One over each component of the step
+      real(DP)                              :: t   !! Fraction of the step
+      real(DP) :: a1, a2, a3, b1, b2, b3, t1
+
+      a1 = (box(1) - p0(1)) * rd(1)
+      b1 = (box(4) - p0(1)) * rd(1)
+      a2 = (box(2) - p0(2)) * rd(2)
+      b2 = (box(5) - p0(2)) * rd(2)
+      a3 = (box(3) - p0(3)) * rd(3)
+      b3 = (box(6) - p0(3)) * rd(3)
+      t = max(0.0_DP, min(a1, b1), min(a2, b2), min(a3, b3)) * (1.0_DP - BOX_MARGIN)
+      t1 = min(1.0_DP, max(a1, b1), max(a2, b2), max(a3, b3)) * (1.0_DP + BOX_MARGIN)
+      if (t > t1) t = 2.0_DP
+
+      return
+   end function segment_enters_box
 
 
    function ray_crossings(mesh, x) result(ncross)
@@ -687,7 +750,7 @@ contains
    end function ray_crossings
 
 
-   function segment_crosses_triangle(tri, p0, d, tt) result(lcross)
+   module function segment_crosses_triangle(tri, p0, d, tt) result(lcross)
       !! Whether the segment p0 + t d, 0 <= t <= 1, crosses a triangle (Moller and Trumbore 1997), and where
       implicit none
       real(DP), dimension(9),    intent(in)  :: tri    !! The triangle's three vertices

@@ -55,7 +55,7 @@ def impact(tmp_path_factory):
     sim.add_solar_system_body("Sun")
     sim.add_body(name=["Target", "Projectile"], Gmass=[1e-7, 1e-8], rh=[[1.0, -5e-5, 0.0], [1.0, 5e-5, 0.0]],
                  vh=[[0.0, 6.28, 0.0], [0.0, -1.9, 0.0]], rot=[[0.0, 0.0, 6e4], [0.0, 0.0, 0.0]], density=[3000.0] * 2)  # fmt: skip
-    sim.run(dt=5e-6, tstop=1e-4, istep_out=1, gmtiny=1e-11, minimum_fragment_gmass=1e-11)
+    sim.run(dt=5e-6, tstop=1e-4, istep_out=1, gmtiny=1e-11, fragment_min_gmass=1e-11)
     return sim
 
 

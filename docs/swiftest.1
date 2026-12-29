@@ -151,14 +151,13 @@ Create
 in the same directory:
 .Bd -literal -offset indent
 algorithms: {integrator: whm, interaction_loops: triangular}
-time: {t0: 0, tstop: 0.04, dt: 0.01}
+time: {t0: 0, tstop: 0.04, dt: 0.01, istep_out: 1}
 units:
   mu2kg: 1.988409870698051e30
   du2m: 149597870700
   tu2s: 31557600
 input: {in_type: ARROW, in_form: XV, nc_in: init_cond.swiftest}
 output:
-  istep_out: 1
   bin_out: data.swiftest
   out_type: ARROW
   out_form: XV

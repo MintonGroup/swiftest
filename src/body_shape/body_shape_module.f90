@@ -24,7 +24,7 @@ module body_shape
    private
 
    public :: body_shape_geometry, body_shape_ellipsoid, body_shape_mesh, body_shape_path, body_shape_field, &
-             body_shape_exchange
+             body_shape_exchange, body_shape_beam
 
    type, abstract :: body_shape_path
       !! A path through a step, which a shape is tested against (body_shape_path_hit). An extension holds what the path
@@ -147,11 +147,43 @@ module body_shape
       real(DP),     dimension(:,:), allocatable :: recoil_all
          !! The same when every face re-emits all that lands on it, summed over every bounce: per unit area and unit flux
          !! first absorbed
+      real(DP),     dimension(:),   allocatable :: work
+         !! Work array of the solution for the bounces (nface)
    contains
       procedure :: setup    => body_shape_exchange_setup
-      procedure :: incident => body_shape_exchange_incident
+      procedure :: bounce   => body_shape_exchange_bounce
       procedure :: solve    => body_shape_exchange_solve
    end type body_shape_exchange
+
+   type :: body_shape_beam
+      !! The faces of a mesh in a parallel beam of light: how each is turned toward it, and which are in the shadow of
+      !! others. It depends only on the mesh and the direction of the beam in the body's frame, so it is kept until the beam
+      !! is aimed in another direction. Faces are in the order of the mesh's hierarchy.
+      logical                                   :: lset = .false.
+         !! The beam has been aimed
+      logical                                   :: lshadow = .false.
+         !! The faces shadow each other
+      real(DP), dimension(NDIM)                 :: dir = 0.0_DP
+         !! Unit vector toward the source
+      real(DP), dimension(:), allocatable       :: cosine
+         !! Flux landing on each face per unit flux of the beam: the cosine of the angle of incidence, 0 for a face that is
+         !! turned away or in shadow (nface)
+      real(DP), dimension(NDIM)                 :: force  = 0.0_DP
+         !! Force of the light landing on the body, per unit of the beam's flux over c
+      real(DP), dimension(NDIM)                 :: torque = 0.0_DP
+         !! Its torque about the origin
+      ! Work arrays: the faces sorted into the cells of a square grid across the beam
+      integer(I4B), dimension(:,:), allocatable :: span
+         !! First and last cell of each face along both axes of the grid (4, nface)
+      integer(I4B), dimension(:),   allocatable :: first
+         !! First entry of each cell in list
+      integer(I4B), dimension(:),   allocatable :: list
+         !! The faces that each cell may hold a part of
+      real(DP),     dimension(:,:), allocatable :: box
+         !! Bounds of each face across the beam, low and high along both axes, and the highest along it (5, nface)
+   contains
+      procedure :: aim => body_shape_beam_aim
+   end type body_shape_beam
 
    type :: body_shape_field
       !! The gravity of a uniform body bounded by a closed, outward-wound triangle mesh, in closed form, valid outside, on
@@ -328,21 +360,46 @@ module body_shape
          integer(I4B),               intent(in)    :: nray !! Rays traced from each face
       end subroutine body_shape_exchange_setup
 
-      module subroutine body_shape_exchange_incident(self, radiosity, flux)
-         !! Flux that lands on each face from the others, $\sum_j F_{ij} B_j$
+      module function segment_crosses_triangle(tri, p0, d, tt) result(lcross)
+         !! Whether the segment p0 + t d, 0 <= t <= 1, crosses a triangle (Moller and Trumbore 1997), and where
          implicit none
-         class(body_shape_exchange), intent(in)  :: self      !! The exchange
-         real(DP), dimension(:),     intent(in)  :: radiosity !! Flux leaving each face, $B$
-         real(DP), dimension(:),     intent(out) :: flux      !! Flux landing on each face
-      end subroutine body_shape_exchange_incident
+         real(DP), dimension(9),    intent(in)  :: tri    !! The triangle's three vertices
+         real(DP), dimension(NDIM), intent(in)  :: p0     !! Start
+         real(DP), dimension(NDIM), intent(in)  :: d      !! Step
+         real(DP),                  intent(out) :: tt     !! Fraction of the step at the crossing
+         logical                                :: lcross !! Whether it crosses
+      end function segment_crosses_triangle
 
-      module subroutine body_shape_exchange_solve(self, source, reflectivity, total)
+      module subroutine body_shape_beam_aim(self, mesh, area, dir, lshadow)
+         !! Finds the light on each face, unless the beam already has this direction
+         implicit none
+         class(body_shape_beam),    intent(inout) :: self    !! The beam
+         type(body_shape_mesh),     intent(in)    :: mesh    !! The mesh, set up. Always the same one for a beam
+         real(DP), dimension(:),    intent(in)    :: area    !! Area of each face
+         real(DP), dimension(NDIM), intent(in)    :: dir     !! Unit vector toward the source in the body's frame
+         logical,                   intent(in)    :: lshadow !! The faces shadow each other
+      end subroutine body_shape_beam_aim
+
+      module subroutine body_shape_exchange_bounce(self, source, reflectivity, radiosity, total, change, largest)
+         !! One bounce: the flux landing on each face, from outside and from the others, $s_i + \rho \sum_j F_{ij} B_j$
+         implicit none
+         class(body_shape_exchange), intent(in)    :: self         !! The exchange
+         real(DP), dimension(:),     intent(in)    :: source       !! Flux from outside, $s$
+         real(DP),                   intent(in)    :: reflectivity !! Factor of the flux from the others, $\rho$
+         real(DP), dimension(:),     intent(in)    :: radiosity    !! Flux leaving each face, $B$
+         real(DP), dimension(:),     intent(inout) :: total        !! Flux landing on each face: its last value, then the new
+         real(DP),                   intent(out)   :: change       !! Largest change of total
+         real(DP),                   intent(out)   :: largest      !! Largest value of total
+      end subroutine body_shape_exchange_bounce
+
+      module subroutine body_shape_exchange_solve(self, source, reflectivity, total, lguess)
          !! Total flux landing on each face with every bounce, $x = s + \rho F x$
          implicit none
-         class(body_shape_exchange), intent(in)  :: self         !! The exchange
-         real(DP), dimension(:),     intent(in)  :: source       !! Flux from outside, $s$
-         real(DP),                   intent(in)  :: reflectivity !! Fraction of what lands that leaves again, $\rho$
-         real(DP), dimension(:),     intent(out) :: total        !! Total flux, $x$
+         class(body_shape_exchange), intent(inout) :: self         !! The exchange
+         real(DP), dimension(:),     intent(in)    :: source       !! Flux from outside, $s$
+         real(DP),                   intent(in)    :: reflectivity !! Fraction of what lands that leaves again, $\rho$
+         real(DP), dimension(:),     intent(inout) :: total        !! Total flux, $x$
+         logical, optional,          intent(in)    :: lguess       !! Start from the values in total (default: from $s$)
       end subroutine body_shape_exchange_solve
 
       module function body_shape_mesh_segment_hit(self, p0, p1, radius, t, dev) result(lhit)
