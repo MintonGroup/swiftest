@@ -91,7 +91,7 @@ jobs:
           arch: x64
 
       - name: Build and test wheels
-        uses: pypa/cibuildwheel@v4.3.5
+        uses: pypa/cibuildwheel@v4.4.0
 
       # Saved as soon as the dependencies are complete, even if a wheel fails to build or test afterwards.
       - name: Save the dependency cache
